@@ -1,0 +1,92 @@
+package com.skalda.feature.p2p
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.IBinder
+import androidx.core.app.NotificationCompat
+
+/**
+ * Foreground Service keeping active LAN P2P sessions & SHA-256 chunk transfers alive,
+ * exposing Android 16 Live Update / progress status and a one-tap Stop P2P action.
+ */
+class P2PForegroundService : Service() {
+    companion object {
+        const val CHANNEL_ID = "skalda_p2p_live"
+        const val NOTIF_ID = 4201
+        const val ACTION_STOP = "com.skalda.p2p.ACTION_STOP"
+        const val EXTRA_STATUS = "status"
+        const val EXTRA_PROGRESS = "progress"
+
+        fun start(context: Context, status: String, progress: Int = -1) {
+            val intent = Intent(context, P2PForegroundService::class.java).apply {
+                putExtra(EXTRA_STATUS, status)
+                putExtra(EXTRA_PROGRESS, progress)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        }
+
+        fun stop(context: Context) {
+            context.stopService(Intent(context, P2PForegroundService::class.java))
+        }
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        ensureChannel()
+        val status = intent?.getStringExtra(EXTRA_STATUS) ?: "LAN P2P session active"
+        val progress = intent?.getIntExtra(EXTRA_PROGRESS, -1) ?: -1
+
+        val stopIntent = PendingIntent.getService(
+            this,
+            0,
+            Intent(this, P2PForegroundService::class.java).apply { action = ACTION_STOP },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle("Skalda LAN P2P")
+            .setContentText(status)
+            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .addAction(android.R.drawable.ic_media_pause, "Stop P2P", stopIntent)
+
+        if (progress in 0..100) {
+            builder.setProgress(100, progress, false)
+        }
+
+        startForeground(NOTIF_ID, builder.build())
+        return START_STICKY
+    }
+
+    private fun ensureChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = getSystemService(NotificationManager::class.java)
+            if (nm.getNotificationChannel(CHANNEL_ID) == null) {
+                nm.createNotificationChannel(
+                    NotificationChannel(
+                        CHANNEL_ID,
+                        "Skalda LAN P2P",
+                        NotificationManager.IMPORTANCE_LOW
+                    )
+                )
+            }
+        }
+    }
+}

@@ -22,9 +22,11 @@ include(
     ":core-crypto",
     ":core-database",
     ":core-storage",
+    ":core-p2p",
     ":core-designsystem",
     ":feature-workspace",
     ":feature-editor",
     ":feature-database",
+    ":feature-p2p",
     ":feature-settings"
 )

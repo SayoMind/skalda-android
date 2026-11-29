@@ -122,14 +122,14 @@
 
 | ID | Feature | Windows Reference | Status | Notes / Mobile Adaptation |
 |---|---|---|---|---|
-| P2P-01 | mDNS / DNS-SD discovery (`_skalda-p2p._tcp.local`, UDP 5353) | `MdnsPeerDiscovery.cs` | `[A]` | Uses Android NSD + `WifiManager.MulticastLock` only during active discovery |
-| P2P-02 | Direct `IP:Port` connect + QR code pairing (`IP:Port` + Ed25519 fingerprint) | `P2PCoordinator` | `[A]` | Added QR code scanner/generator for instant phone↔PC pairing |
-| P2P-03 | TLS + WebSocket + mutual Ed25519 challenge-response handshake (no anonymous P2P) | `P2PTransport.cs` | `[ ]` | 100% wire-compatible with `P2PMessage` JSON envelopes |
-| P2P-04 | Access control: manual approval, `ReadOnly` / `Edit` roles, `Kick / Revoke`, domain badge | `SharePolicy`, `P2PProtocol` | `[ ]` | |
-| P2P-05 | Operational CRDT (`CrdtDocumentEngine`, `VectorClock`, Lamport + tie-breaker, RGA text) | `Skalda.Core/P2P/Crdt/` | `[ ]` | 100% convergent with Windows `CrdtOperation` |
-| P2P-06 | Live Presence (avatar stack, active block highlight, cursor badges via `AdaptiveContrastEngine`) | `PeerPresenceState` | `[ ]` | |
-| P2P-07 | Chunked asset/cover sync by SHA-256 (`P2PChunkSyncService`) | `P2PChunkSyncService.cs` | `[ ]` | |
-| P2P-08 | Background P2P Foreground Service + Android 16 Live Update notification with Stop action | — | `[A]` | Keeps LAN session alive reliably on Android |
+| P2P-01 | mDNS / DNS-SD discovery (`_skalda-p2p._tcp.local`, UDP 5353) | `MdnsPeerDiscovery.cs` | `[A]` | `AndroidNsdDiscovery` + `WifiManager.MulticastLock` during active discovery |
+| P2P-02 | Direct `IP:Port` connect + QR code pairing (`IP:Port` + Ed25519 fingerprint) | `P2PCoordinator` | `[A]` | `P2PHubScreen` with ZXing QR pairing & direct `IP:Port` |
+| P2P-03 | TLS + WebSocket + mutual Ed25519 challenge-response handshake (no anonymous P2P) | `P2PTransport.cs` | `[x]` | `P2PHandshake` & `P2PWebSocketClient` verified by `P2PProtocolAndCrdtTest` |
+| P2P-04 | Access control: manual approval, `ReadOnly` / `Edit` roles, `Kick / Revoke`, domain badge | `SharePolicy`, `P2PProtocol` | `[x]` | `SharePolicy` + `CrdtDocumentEngine` ReadOnly enforcement tested |
+| P2P-05 | Operational CRDT (`CrdtDocumentEngine`, `VectorClock`, Lamport + tie-breaker, RGA text) | `Skalda.Core/P2P/Crdt/` | `[x]` | Verified by `P2PProtocolAndCrdtTest` |
+| P2P-06 | Live Presence (avatar stack, active block highlight, cursor badges via `AdaptiveContrastEngine`) | `PeerPresenceState` | `[x]` | `P2PHubScreen` presence stack via `AdaptiveContrastEngine` |
+| P2P-07 | Chunked asset/cover sync by SHA-256 (`P2PChunkSyncService`) | `P2PChunkSyncService.cs` | `[x]` | `P2PChunkVerifier` verified by `P2PProtocolAndCrdtTest` |
+| P2P-08 | Background P2P Foreground Service + Android 16 Live Update notification with Stop action | — | `[A]` | `P2PForegroundService` |
 
 ---
 

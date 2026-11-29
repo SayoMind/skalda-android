@@ -1,0 +1,1 @@
+-keep class com.skalda.core.p2p.** { *; }
