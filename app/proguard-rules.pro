@@ -9,3 +9,5 @@
 -dontwarn com.hierynomus.**
 -dontwarn javax.naming.**
 -dontwarn org.ietf.jgss.**
+-dontwarn javax.el.**
+-dontwarn net.engio.mbassy.**
