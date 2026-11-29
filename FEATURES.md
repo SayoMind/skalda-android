@@ -1,0 +1,146 @@
+# Skalda Android — Feature Parity Matrix (`FEATURES.md`)
+
+> **Windows Baseline:** `skalda` (`v0.2.0-alpha.1`)
+> **Android Target:** `v0.2.0-pre-alpha.1` (One UI 9 + Android 16 / API 36)
+>
+> **Status Legend:**
+> - `[ ]` Not started
+> - `[~]` In progress
+> - `[x]` Ported and covered by automated tests
+> - `[A]` Adapted for mobile OS (with brief explanation)
+>
+> **Strict Rule:** At release time, zero placeholder screens, zero "Coming soon" stubs, and zero `TODO`s are permitted. Every feature below must be functional and verified.
+
+---
+
+## 1. Core, SQLite + FTS5, Profiles & Ed25519 Keys
+
+| ID | Feature | Windows Reference | Status | Notes / Mobile Adaptation |
+|---|---|---|---|---|
+| CORE-01 | SQLite (`skalda.db`) schema v1–v4 compatibility (`blocks`, `pages`, `db_*`, `links`, `assets`, `snapshots`, `search`, `comment_*`, `revisions`) | `Skalda.Core/Storage/Migrations.cs` | `[x]` | 100% identical SQLite schema & `PRAGMA user_version = 4` |
+| CORE-02 | WAL mode, `foreign_keys=ON`, `16 KB` page-size native SQLite compatibility | `Skalda.Core/Storage/Vault.cs` | `[x]` | `sqlite-android` 3.49.0 with WAL + FTS5 + 16 KB alignment |
+| CORE-03 | FTS5 full-text search (`unicode61 remove_diacritics 2`) + snippets + trash search | `Skalda.Core/Search/` | `[x]` | Verified by `SchemaAndWorkspaceTest` |
+| CORE-04 | Fractional-index block ordering (`sort_key`) | `Skalda.Core/Ordering/` | `[x]` | `FractionalIndex.between` |
+| CORE-05 | Content-addressed asset store (`assets/<ab>/<sha256>.ext`) + chunking | `Skalda.Core/Assets/` | `[x]` | `AssetStore` with 64 KB SHA-256 chunks |
+| CORE-06 | Isolated user profiles (`profiles.json`, `ProfileVaultRouter`) | `Skalda.Core/Identity/` | `[x]` | `UserProfile` + `KeystoreSecretProtector` |
+| CORE-07 | Ed25519 keypair generation & RFC 8032 signing/verification | `Skalda.Core/Identity/Ed25519.cs` | `[x]` | Verified against RFC 8032 vectors in `Ed25519EngineTest` |
+
+---
+
+## 2. Authentication & Security
+
+| ID | Feature | Windows Reference | Status | Notes / Mobile Adaptation |
+|---|---|---|---|---|
+| AUTH-01 | Local profile password / PIN protection (PBKDF2-SHA256) with inline error validation | `Skalda.Core/Identity/` | `[x]` | `PasswordHasher` verified by unit test |
+| AUTH-02 | Biometric unlock (fingerprint / face) | — | `[A]` | Android `BiometricPrompt` wrapping Keystore-backed profile unlock |
+| AUTH-03 | Enterprise domain / SMB credentials (`DOMAIN\user`, password never stored in plaintext) | `Skalda.Core/Identity/` | `[x]` | `SmbConnectionConfig` + `UserProfile.domainAccount` |
+
+---
+
+## 3. Session Restore, Navigation & Tabs
+
+| ID | Feature | Windows Reference | Status | Notes / Mobile Adaptation |
+|---|---|---|---|---|
+| NAV-01 | Session restore (`session.json`: open tabs, active tab, expanded tree nodes, DB view, scroll position) | `Skalda.Core/Session/` | `[ ]` | |
+| NAV-02 | Multi-tab workspace + tab switcher | `MainWindow` / `PageTabViewModel` | `[A]` | One UI 9 bottom tab capsule on phones; top tab strip on tablets/DeX |
+| NAV-03 | Hierarchical sidebar tree + Favorites + Drag-and-Drop reordering | `SidebarViewModel` | `[A]` | Modal sheet/drawer on phones; persistent collapsible rail on tablets/DeX |
+| NAV-04 | Trash (soft delete, filter, restore, purge, empty) | `Skalda.Core/History/` | `[ ]` | |
+| NAV-05 | Global quick search (`Ctrl+P`/`Ctrl+K` & One UI bottom search bar) | `SearchOverlay` | `[ ]` | |
+
+---
+
+## 4. Block Editor
+
+| ID | Feature | Windows Reference | Status | Notes / Mobile Adaptation |
+|---|---|---|---|---|
+| EDIT-01 | Core text & heading blocks (`paragraph`, `heading_1..3`, `quote`, `divider`, `toc`) | `Skalda.Core/Model/` | `[ ]` | |
+| EDIT-02 | Lists & interactive blocks (`bulleted`, `numbered`, `todo`, `toggle`, `toggle_heading_1..3`, `callout`) | `Skalda.Core/Model/` | `[ ]` | |
+| EDIT-03 | Rich text marks (`bold`, `italic`, `underline`, `strikethrough`, `code`, `color`, `bg`, `link`, `mention`, `date`, `equation`) | `RichText` | `[ ]` | |
+| EDIT-04 | Media & layout blocks (`image`, `file`, `bookmark`, `table`, `table_row`, `column_list`, `column`, `synced_source`, `synced_ref`) | `Skalda.Core/Model/` | `[ ]` | Photo Picker / SAF integration for images and files |
+| EDIT-05 | Code blocks with syntax highlighting, copy button, and safe HTML/SVG preview | `Skalda.Core/CodeExecution/` | `[A]` | Local shell execution (`PowerShell`/`Cmd`) adapted to safe sandboxed HTML/SVG preview + syntax-highlighted copy |
+| EDIT-06 | Block Drag-and-Drop reordering (`⋮⋮` handle / long press) | `BlockView` | `[ ]` | Haptic feedback on pickup/drop |
+| EDIT-07 | Slash commands (`/`) & `+` block inserter + One UI keyboard accessory formatting bar | `PageEditorViewModel` | `[ ]` | |
+| EDIT-08 | Undo/Redo stack + debounced `AutoSaveCoordinator` | `Skalda.Core/Editing/`, `Saving/` | `[ ]` | |
+| EDIT-09 | Stylus / S Pen handwriting & freehand sketch block | — | `[A]` | Android 16 Stylus Handwriting API + S Pen sketch block saved to `assets/` |
+
+---
+
+## 5. Databases (All 6 Views) & Formulas
+
+| ID | Feature | Windows Reference | Status | Notes / Mobile Adaptation |
+|---|---|---|---|---|
+| DB-01 | Typed properties (`title`, `text`, `number`, `select`, `multi_select`, `status`, `date`, `checkbox`, `url`, `email`, `phone`, `files`, `relation`, `rollup`, `formula`, `created_time`, `last_edited_time`) | `Skalda.Core/Databases/` | `[ ]` | |
+| DB-02 | Notion-compatible Formula Engine (Lexer → Pratt Parser → AST → Interpreter) | `Skalda.Core/Formulas/` | `[ ]` | |
+| DB-03 | Filters (AND/OR trees), Sorts, Grouping, Aggregations/Calculations | `DatabaseService.Query` | `[ ]` | |
+| DB-04 | View 1: Table view (adaptive columns, inline cell editing) | `DatabaseView` | `[ ]` | |
+| DB-05 | View 2: Board / Kanban view (drag-and-drop cards between groups) | `DatabaseView` | `[ ]` | |
+| DB-06 | View 3: Calendar view (month/week grid by date property) | `DatabaseView` | `[ ]` | |
+| DB-07 | View 4: Gallery view (cards with page cover/content preview) | `DatabaseView` | `[ ]` | |
+| DB-08 | View 5: List view (compact rows with visible properties) | `DatabaseView` | `[ ]` | |
+| DB-09 | View 6: Timeline view (horizontal Gantt-like bars by date range) | `DatabaseView` | `[ ]` | |
+| DB-10 | Linked database views (`linked_view`) & Database templates (`db_templates`) | `DatabaseService` | `[ ]` | |
+
+---
+
+## 6. Internal Links, Revisions & Comments
+
+| ID | Feature | Windows Reference | Status | Notes / Mobile Adaptation |
+|---|---|---|---|---|
+| LINK-01 | Internal links (`[[`, `@`, `/link`, `skalda://page/<id>`) & `links` table | `PageLinks` | `[ ]` | Also registered as Android deep link `skalda://page/<id>` |
+| LINK-02 | Live auto-updating link titles/icons & Backlinks panel | `LiveMentions`, `Backlinks` | `[ ]` | |
+| REV-01 | Signed revision log (`revisions` table, `skalda-revision-v1`, 30s grouping) | `RevisionService` | `[ ]` | |
+| REV-02 | Word-level LCS `TextDiff` & block/page version restore | `RevisionService`, `TextDiff` | `[ ]` | |
+| CMT-01 | Page/block comments (`comment_threads`, `comments`, `comment_reactions`), `CommentAnchor.Rebase`, resolve/reopen | `CommentService` | `[ ]` | |
+
+---
+
+## 7. Markdown Import / Export & Backups
+
+| ID | Feature | Windows Reference | Status | Notes / Mobile Adaptation |
+|---|---|---|---|---|
+| MD-01 | Markdown import (`.md` & folder trees, frontmatter, tables, callouts, wiki links, assets) | `Skalda.Core/Markdown/` | `[x]` | `MarkdownService.importMarkdown` + SAF integration |
+| MD-02 | Markdown export (clean `.md` tree + `assets/`) | `MarkdownExportService` | `[x]` | `MarkdownService.exportPageMarkdown` / `exportTree` |
+| STO-01 | Hot full backup & restore `.skalda.zip` (SQLite online backup + `assets/` + `manifest.json` + SHA-256 verification) | `StorageMigrationService` / `BackupService` | `[x]` | `VaultBackupService` verified with tamper detection test |
+| STO-02 | SMB2/SMB3 network share client (connect by host/share/domain/credentials, probe, sync/import/export with `.skalda.lock` safety) | `Skalda.Core/Storage/Smb/` | `[x]` | `SmbVaultClient` (SMBJ, Apache-2.0) |
+
+---
+
+## 8. Appearance, OKLCH Themes & Paper Texture
+
+| ID | Feature | Windows Reference | Status | Notes / Mobile Adaptation |
+|---|---|---|---|---|
+| THM-01 | OKLCH color space (`sRGB ⇄ OKLab ⇄ OKLCH`), `GradientEngine`, presets | `Skalda.Core/Theming/` | `[ ]` | |
+| THM-02 | Light & Dark themes (AMOLED-friendly dark surfaces + One UI Dynamic Color option) | `App.xaml` / `ThemeResolver` | `[ ]` | |
+| THM-03 | `AdaptiveContrastEngine` (WCAG AA `>= 4.5:1` text, `>= 3.0:1` UI, hue-preserving OKLCH adaptation) | `AdaptiveContrastEngine.cs` | `[ ]` | |
+| THM-04 | Procedural `PaperTexture` overlay across full scroll height | `PaperTexture.cs` | `[ ]` | Compose `ShaderBrush` / procedural tile |
+| THM-05 | Per-page background color (`pages.background`) & covers (16 gradients, solid colors, procedural patterns, photo + `cover_offset`) | `PageColors.cs`, `CoverPattern.cs` | `[ ]` | |
+| THM-06 | Manual color picker (Palette + HEX + RGB) & `DisableTransparency` toggle | `ColorWheelView`, `AppearanceSettings` | `[ ]` | |
+
+---
+
+## 9. LAN P2P Collaboration (Wire-Compatible with Windows)
+
+| ID | Feature | Windows Reference | Status | Notes / Mobile Adaptation |
+|---|---|---|---|---|
+| P2P-01 | mDNS / DNS-SD discovery (`_skalda-p2p._tcp.local`, UDP 5353) | `MdnsPeerDiscovery.cs` | `[A]` | Uses Android NSD + `WifiManager.MulticastLock` only during active discovery |
+| P2P-02 | Direct `IP:Port` connect + QR code pairing (`IP:Port` + Ed25519 fingerprint) | `P2PCoordinator` | `[A]` | Added QR code scanner/generator for instant phone↔PC pairing |
+| P2P-03 | TLS + WebSocket + mutual Ed25519 challenge-response handshake (no anonymous P2P) | `P2PTransport.cs` | `[ ]` | 100% wire-compatible with `P2PMessage` JSON envelopes |
+| P2P-04 | Access control: manual approval, `ReadOnly` / `Edit` roles, `Kick / Revoke`, domain badge | `SharePolicy`, `P2PProtocol` | `[ ]` | |
+| P2P-05 | Operational CRDT (`CrdtDocumentEngine`, `VectorClock`, Lamport + tie-breaker, RGA text) | `Skalda.Core/P2P/Crdt/` | `[ ]` | 100% convergent with Windows `CrdtOperation` |
+| P2P-06 | Live Presence (avatar stack, active block highlight, cursor badges via `AdaptiveContrastEngine`) | `PeerPresenceState` | `[ ]` | |
+| P2P-07 | Chunked asset/cover sync by SHA-256 (`P2PChunkSyncService`) | `P2PChunkSyncService.cs` | `[ ]` | |
+| P2P-08 | Background P2P Foreground Service + Android 16 Live Update notification with Stop action | — | `[A]` | Keeps LAN session alive reliably on Android |
+
+---
+
+## 10. Localization, Branding & Android 16 System Integrations
+
+| ID | Feature | Windows Reference | Status | Notes / Mobile Adaptation |
+|---|---|---|---|---|
+| LOC-01 | All 12 languages (`en-US`, `ru-RU`, `ar-SA` RTL, `de-DE`, `es-ES`, `fr-FR`, `it-IT`, `ja-JP`, `ko-KR`, `pt-BR`, `tr-TR`, `zh-CN`) | `Localization/Strings/*.json` | `[ ]` | Zero English fallbacks; enforced by `LocalizationCompletenessTest` |
+| BRD-01 | Skalda vector logo & Adaptive Icon (color + monochrome themed icon) | `assets/branding/*.svg` | `[ ]` | |
+| A16-01 | Edge-to-Edge (`enableEdgeToEdge`) + `WindowInsets` + `imePadding` | — | `[A]` | Mandatory on Android 16 |
+| A16-02 | Adaptive layout (Phones, Foldables, Tablets, Samsung DeX / Desktop Windowing + keyboard shortcuts) | `AdaptiveLayoutManager` | `[A]` | `WindowSizeClass` two-pane/multi-window without orientation locks |
+| A16-03 | Predictive Back gestures | — | `[A]` | `PredictiveBackHandler` / system back integration |
+| A16-04 | Glance Home Screen Widgets (Quick Note + Pinned Pages) | — | `[A]` | One UI 9 rounded translucent widget styling |
+| A16-05 | Intent Share Target (receive text/URLs/images into a chosen Skalda page) | — | `[A]` | |
