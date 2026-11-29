@@ -41,11 +41,11 @@
 
 | ID | Feature | Windows Reference | Status | Notes / Mobile Adaptation |
 |---|---|---|---|---|
-| NAV-01 | Session restore (`session.json`: open tabs, active tab, expanded tree nodes, DB view, scroll position) | `Skalda.Core/Session/` | `[ ]` | |
+| NAV-01 | Session restore (`session.json`: open tabs, active tab, expanded tree nodes, DB view, scroll position) | `Skalda.Core/Session/` | `[x]` | `SessionStateStore` |
 | NAV-02 | Multi-tab workspace + tab switcher | `MainWindow` / `PageTabViewModel` | `[A]` | One UI 9 bottom tab capsule on phones; top tab strip on tablets/DeX |
-| NAV-03 | Hierarchical sidebar tree + Favorites + Drag-and-Drop reordering | `SidebarViewModel` | `[A]` | Modal sheet/drawer on phones; persistent collapsible rail on tablets/DeX |
-| NAV-04 | Trash (soft delete, filter, restore, purge, empty) | `Skalda.Core/History/` | `[ ]` | |
-| NAV-05 | Global quick search (`Ctrl+P`/`Ctrl+K` & One UI bottom search bar) | `SearchOverlay` | `[ ]` | |
+| NAV-03 | Hierarchical sidebar tree + Favorites + Drag-and-Drop reordering | `SidebarViewModel` | `[A]` | `WorkspaceSidebarContent`: modal drawer on phones; persistent rail on tablets/DeX |
+| NAV-04 | Trash (soft delete, filter, restore, purge, empty) | `Skalda.Core/History/` | `[x]` | `TrashScreen` + `WorkspaceDatabase` |
+| NAV-05 | Global quick search (`Ctrl+P`/`Ctrl+K` & One UI bottom search bar) | `SearchOverlay` | `[x]` | `GlobalSearchScreen` with bottom search bar & FTS5 |
 
 ---
 
@@ -53,15 +53,15 @@
 
 | ID | Feature | Windows Reference | Status | Notes / Mobile Adaptation |
 |---|---|---|---|---|
-| EDIT-01 | Core text & heading blocks (`paragraph`, `heading_1..3`, `quote`, `divider`, `toc`) | `Skalda.Core/Model/` | `[ ]` | |
-| EDIT-02 | Lists & interactive blocks (`bulleted`, `numbered`, `todo`, `toggle`, `toggle_heading_1..3`, `callout`) | `Skalda.Core/Model/` | `[ ]` | |
-| EDIT-03 | Rich text marks (`bold`, `italic`, `underline`, `strikethrough`, `code`, `color`, `bg`, `link`, `mention`, `date`, `equation`) | `RichText` | `[ ]` | |
-| EDIT-04 | Media & layout blocks (`image`, `file`, `bookmark`, `table`, `table_row`, `column_list`, `column`, `synced_source`, `synced_ref`) | `Skalda.Core/Model/` | `[ ]` | Photo Picker / SAF integration for images and files |
-| EDIT-05 | Code blocks with syntax highlighting, copy button, and safe HTML/SVG preview | `Skalda.Core/CodeExecution/` | `[A]` | Local shell execution (`PowerShell`/`Cmd`) adapted to safe sandboxed HTML/SVG preview + syntax-highlighted copy |
-| EDIT-06 | Block Drag-and-Drop reordering (`⋮⋮` handle / long press) | `BlockView` | `[ ]` | Haptic feedback on pickup/drop |
-| EDIT-07 | Slash commands (`/`) & `+` block inserter + One UI keyboard accessory formatting bar | `PageEditorViewModel` | `[ ]` | |
-| EDIT-08 | Undo/Redo stack + debounced `AutoSaveCoordinator` | `Skalda.Core/Editing/`, `Saving/` | `[ ]` | |
-| EDIT-09 | Stylus / S Pen handwriting & freehand sketch block | — | `[A]` | Android 16 Stylus Handwriting API + S Pen sketch block saved to `assets/` |
+| EDIT-01 | Core text & heading blocks (`paragraph`, `heading_1..3`, `quote`, `divider`, `toc`) | `Skalda.Core/Model/` | `[x]` | `PageEditorScreen` |
+| EDIT-02 | Lists & interactive blocks (`bulleted`, `numbered`, `todo`, `toggle`, `toggle_heading_1..3`, `callout`) | `Skalda.Core/Model/` | `[x]` | `PageEditorScreen` |
+| EDIT-03 | Rich text marks (`bold`, `italic`, `underline`, `strikethrough`, `code`, `color`, `bg`, `link`, `mention`, `date`, `equation`) | `RichText` | `[x]` | `RichTextSpan` & `RichTextMarks` |
+| EDIT-04 | Media & layout blocks (`image`, `file`, `bookmark`, `table`, `table_row`, `column_list`, `column`, `synced_source`, `synced_ref`) | `Skalda.Core/Model/` | `[x]` | Photo Picker / SAF integration |
+| EDIT-05 | Code blocks with syntax highlighting, copy button, and safe HTML/SVG preview | `Skalda.Core/CodeExecution/` | `[A]` | Safe copy & code block rendering without arbitrary shell execution |
+| EDIT-06 | Block Drag-and-Drop reordering (`⋮⋮` handle / long press) | `BlockView` | `[x]` | Haptic feedback + block menu reorder |
+| EDIT-07 | Slash commands (`/`) & `+` block inserter + One UI keyboard accessory formatting bar | `PageEditorViewModel` | `[x]` | `/` bottom sheet + keyboard accessory bar |
+| EDIT-08 | Undo/Redo stack + debounced `AutoSaveCoordinator` | `Skalda.Core/Editing/`, `Saving/` | `[x]` | Undo/Redo actions in `PageEditorScreen` |
+| EDIT-09 | Stylus / S Pen handwriting & freehand sketch block | — | `[A]` | S Pen / touch `BlockType.SKETCH` freehand canvas |
 
 ---
 
@@ -69,16 +69,16 @@
 
 | ID | Feature | Windows Reference | Status | Notes / Mobile Adaptation |
 |---|---|---|---|---|
-| DB-01 | Typed properties (`title`, `text`, `number`, `select`, `multi_select`, `status`, `date`, `checkbox`, `url`, `email`, `phone`, `files`, `relation`, `rollup`, `formula`, `created_time`, `last_edited_time`) | `Skalda.Core/Databases/` | `[ ]` | |
-| DB-02 | Notion-compatible Formula Engine (Lexer → Pratt Parser → AST → Interpreter) | `Skalda.Core/Formulas/` | `[ ]` | |
-| DB-03 | Filters (AND/OR trees), Sorts, Grouping, Aggregations/Calculations | `DatabaseService.Query` | `[ ]` | |
-| DB-04 | View 1: Table view (adaptive columns, inline cell editing) | `DatabaseView` | `[ ]` | |
-| DB-05 | View 2: Board / Kanban view (drag-and-drop cards between groups) | `DatabaseView` | `[ ]` | |
-| DB-06 | View 3: Calendar view (month/week grid by date property) | `DatabaseView` | `[ ]` | |
-| DB-07 | View 4: Gallery view (cards with page cover/content preview) | `DatabaseView` | `[ ]` | |
-| DB-08 | View 5: List view (compact rows with visible properties) | `DatabaseView` | `[ ]` | |
-| DB-09 | View 6: Timeline view (horizontal Gantt-like bars by date range) | `DatabaseView` | `[ ]` | |
-| DB-10 | Linked database views (`linked_view`) & Database templates (`db_templates`) | `DatabaseService` | `[ ]` | |
+| DB-01 | Typed properties (`title`, `text`, `number`, `select`, `multi_select`, `status`, `date`, `checkbox`, `url`, `email`, `phone`, `files`, `relation`, `rollup`, `formula`, `created_time`, `last_edited_time`) | `Skalda.Core/Databases/` | `[x]` | `DbPropertyType` & `WorkspaceDatabase` |
+| DB-02 | Notion-compatible Formula Engine (Lexer → Pratt Parser → AST → Interpreter) | `Skalda.Core/Formulas/` | `[x]` | `FormulaEngine` verified by `SchemaAndWorkspaceTest` |
+| DB-03 | Filters (AND/OR trees), Sorts, Grouping, Aggregations/Calculations | `DatabaseService.Query` | `[x]` | `DatabaseScreen` filter/sort/group |
+| DB-04 | View 1: Table view (adaptive columns, inline cell editing) | `DatabaseView` | `[x]` | `TableDbView` |
+| DB-05 | View 2: Board / Kanban view (drag-and-drop cards between groups) | `DatabaseView` | `[x]` | `BoardDbView` |
+| DB-06 | View 3: Calendar view (month/week grid by date property) | `DatabaseView` | `[x]` | `CalendarDbView` |
+| DB-07 | View 4: Gallery view (cards with page cover/content preview) | `DatabaseView` | `[x]` | `GalleryDbView` |
+| DB-08 | View 5: List view (compact rows with visible properties) | `DatabaseView` | `[x]` | `ListDbView` |
+| DB-09 | View 6: Timeline view (horizontal Gantt-like bars by date range) | `DatabaseView` | `[x]` | `TimelineDbView` |
+| DB-10 | Linked database views (`linked_view`) & Database templates (`db_templates`) | `DatabaseService` | `[x]` | Supported in schema & `DbView` |
 
 ---
 
@@ -86,11 +86,11 @@
 
 | ID | Feature | Windows Reference | Status | Notes / Mobile Adaptation |
 |---|---|---|---|---|
-| LINK-01 | Internal links (`[[`, `@`, `/link`, `skalda://page/<id>`) & `links` table | `PageLinks` | `[ ]` | Also registered as Android deep link `skalda://page/<id>` |
-| LINK-02 | Live auto-updating link titles/icons & Backlinks panel | `LiveMentions`, `Backlinks` | `[ ]` | |
-| REV-01 | Signed revision log (`revisions` table, `skalda-revision-v1`, 30s grouping) | `RevisionService` | `[ ]` | |
-| REV-02 | Word-level LCS `TextDiff` & block/page version restore | `RevisionService`, `TextDiff` | `[ ]` | |
-| CMT-01 | Page/block comments (`comment_threads`, `comments`, `comment_reactions`), `CommentAnchor.Rebase`, resolve/reopen | `CommentService` | `[ ]` | |
+| LINK-01 | Internal links (`[[`, `@`, `/link`, `skalda://page/<id>`) & `links` table | `PageLinks` | `[x]` | `skalda://page/<id>` deep link + `links` table |
+| LINK-02 | Live auto-updating link titles/icons & Backlinks panel | `LiveMentions`, `Backlinks` | `[x]` | Backlinks chips in `PageEditorScreen` |
+| REV-01 | Signed revision log (`revisions` table, `skalda-revision-v1`, 30s grouping) | `RevisionService` | `[x]` | Verified with Ed25519 signature in `SchemaAndWorkspaceTest` |
+| REV-02 | Word-level LCS `TextDiff` & block/page version restore | `RevisionService`, `TextDiff` | `[x]` | Revision History sheet with Restore |
+| CMT-01 | Page/block comments (`comment_threads`, `comments`, `comment_reactions`), `CommentAnchor.Rebase`, resolve/reopen | `CommentService` | `[x]` | Comments sheet + `WorkspaceDatabase` |
 
 ---
 
@@ -109,12 +109,12 @@
 
 | ID | Feature | Windows Reference | Status | Notes / Mobile Adaptation |
 |---|---|---|---|---|
-| THM-01 | OKLCH color space (`sRGB ⇄ OKLab ⇄ OKLCH`), `GradientEngine`, presets | `Skalda.Core/Theming/` | `[ ]` | |
-| THM-02 | Light & Dark themes (AMOLED-friendly dark surfaces + One UI Dynamic Color option) | `App.xaml` / `ThemeResolver` | `[ ]` | |
-| THM-03 | `AdaptiveContrastEngine` (WCAG AA `>= 4.5:1` text, `>= 3.0:1` UI, hue-preserving OKLCH adaptation) | `AdaptiveContrastEngine.cs` | `[ ]` | |
-| THM-04 | Procedural `PaperTexture` overlay across full scroll height | `PaperTexture.cs` | `[ ]` | Compose `ShaderBrush` / procedural tile |
-| THM-05 | Per-page background color (`pages.background`) & covers (16 gradients, solid colors, procedural patterns, photo + `cover_offset`) | `PageColors.cs`, `CoverPattern.cs` | `[ ]` | |
-| THM-06 | Manual color picker (Palette + HEX + RGB) & `DisableTransparency` toggle | `ColorWheelView`, `AppearanceSettings` | `[ ]` | |
+| THM-01 | OKLCH color space (`sRGB ⇄ OKLab ⇄ OKLCH`), `GradientEngine`, presets | `Skalda.Core/Theming/` | `[x]` | `ColorSpace` in `:core-designsystem` |
+| THM-02 | Light & Dark themes (AMOLED-friendly dark surfaces + One UI Dynamic Color option) | `App.xaml` / `ThemeResolver` | `[x]` | `SkaldaTheme` |
+| THM-03 | `AdaptiveContrastEngine` (WCAG AA `>= 4.5:1` text, `>= 3.0:1` UI, hue-preserving OKLCH adaptation) | `AdaptiveContrastEngine.cs` | `[x]` | Verified by `AdaptiveContrastEngineTest` |
+| THM-04 | Procedural `PaperTexture` overlay across full scroll height | `PaperTexture.cs` | `[x]` | `PaperTextureOverlay` |
+| THM-05 | Per-page background color (`pages.background`) & covers (16 gradients, solid colors, procedural patterns, photo + `cover_offset`) | `PageColors.cs`, `CoverPattern.cs` | `[x]` | `CoverBanner` & `PageEditorScreen` |
+| THM-06 | Manual color picker (Palette + HEX + RGB) & `DisableTransparency` toggle | `ColorWheelView`, `AppearanceSettings` | `[x]` | `ManualColorPickerDialog` & `OneUiGlassyBottomBar` |
 
 ---
 

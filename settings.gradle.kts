@@ -21,5 +21,10 @@ include(
     ":core-model",
     ":core-crypto",
     ":core-database",
-    ":core-storage"
+    ":core-storage",
+    ":core-designsystem",
+    ":feature-workspace",
+    ":feature-editor",
+    ":feature-database",
+    ":feature-settings"
 )
