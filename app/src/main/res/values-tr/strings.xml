@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Skalda</string>
+    <string name="nav_workspace">Çalışma Alanı</string>
+    <string name="nav_search">Ara</string>
+    <string name="nav_trash">Çöp Kutusu</string>
+    <string name="nav_p2p">Yerel P2P</string>
+    <string name="nav_settings">Ayarlar</string>
+    <string name="action_new_page">Yeni Sayfa</string>
+    <string name="action_new_database">Yeni Veritabanı</string>
+    <string name="action_undo">Geri Al</string>
+    <string name="action_redo">Yinele</string>
+    <string name="action_restore">Geri Yükle</string>
+    <string name="action_delete_forever">Kalıcı Olarak Sil</string>
+    <string name="action_connect">Bağlan</string>
+    <string name="action_stop_p2p">P2P Durdur</string>
+    <string name="untitled">Başlıksız</string>
+    <string name="settings_appearance">Görünüm ve OKLCH Temaları</string>
+    <string name="settings_storage">Depolama, Yedekler ve SMB</string>
+    <string name="settings_language">Dil</string>
+    <string name="widget_quick_note">+ Hızlı Not</string>
+</resources>

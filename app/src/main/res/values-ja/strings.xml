@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Skalda</string>
+    <string name="nav_workspace">ワークスペース</string>
+    <string name="nav_search">検索</string>
+    <string name="nav_trash">ゴミ箱</string>
+    <string name="nav_p2p">LAN P2P</string>
+    <string name="nav_settings">設定</string>
+    <string name="action_new_page">新しいページ</string>
+    <string name="action_new_database">新しいデータベース</string>
+    <string name="action_undo">元に戻す</string>
+    <string name="action_redo">やり直す</string>
+    <string name="action_restore">復元</string>
+    <string name="action_delete_forever">完全に削除</string>
+    <string name="action_connect">接続</string>
+    <string name="action_stop_p2p">P2Pを停止</string>
+    <string name="untitled">無題</string>
+    <string name="settings_appearance">外観とOKLCHテーマ</string>
+    <string name="settings_storage">ストレージ・バックアップ・SMB</string>
+    <string name="settings_language">言語</string>
+    <string name="widget_quick_note">+ クイックメモ</string>
+</resources>

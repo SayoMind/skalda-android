@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Skalda</string>
+    <string name="nav_workspace">Espacio de trabajo</string>
+    <string name="nav_search">Buscar</string>
+    <string name="nav_trash">Papelera</string>
+    <string name="nav_p2p">P2P local</string>
+    <string name="nav_settings">Ajustes</string>
+    <string name="action_new_page">Nueva página</string>
+    <string name="action_new_database">Nueva base de datos</string>
+    <string name="action_undo">Deshacer</string>
+    <string name="action_redo">Rehacer</string>
+    <string name="action_restore">Restaurar</string>
+    <string name="action_delete_forever">Eliminar definitivamente</string>
+    <string name="action_connect">Conectar</string>
+    <string name="action_stop_p2p">Detener P2P</string>
+    <string name="untitled">Sin título</string>
+    <string name="settings_appearance">Apariencia y temas OKLCH</string>
+    <string name="settings_storage">Almacenamiento, copias y SMB</string>
+    <string name="settings_language">Idioma</string>
+    <string name="widget_quick_note">+ Nota rápida</string>
+</resources>

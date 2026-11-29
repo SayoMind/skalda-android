@@ -28,5 +28,6 @@ include(
     ":feature-editor",
     ":feature-database",
     ":feature-p2p",
-    ":feature-settings"
+    ":feature-settings",
+    ":app"
 )

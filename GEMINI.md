@@ -21,7 +21,7 @@
 
 ## 3. Clean-Room, Legal & Brand Hygiene
 - **Permissive Licenses Only:** `MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`. Document every dependency in `THIRD-PARTY-NOTICES.md`.
-- **Zero Forbidden References:** Never mention old project names (`Kerno`), specific AI provider/model names (`Claude`, etc.), real corporate domains, local machine paths, or keystore secrets in code, resources, docs, or git history.
+- **Zero Forbidden References:** Never mention legacy project names, specific AI provider/model names, real corporate domains, local machine paths, or keystore secrets in code, resources, docs, or git history.
 - **Keystore Security:** Release keystores and `keystore.properties` must NEVER be committed to git (stored in `%USERPROFILE%\.skalda-signing\`).
 
 ## 4. Verification Gate

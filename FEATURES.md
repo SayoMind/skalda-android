@@ -137,10 +137,10 @@
 
 | ID | Feature | Windows Reference | Status | Notes / Mobile Adaptation |
 |---|---|---|---|---|
-| LOC-01 | All 12 languages (`en-US`, `ru-RU`, `ar-SA` RTL, `de-DE`, `es-ES`, `fr-FR`, `it-IT`, `ja-JP`, `ko-KR`, `pt-BR`, `tr-TR`, `zh-CN`) | `Localization/Strings/*.json` | `[ ]` | Zero English fallbacks; enforced by `LocalizationCompletenessTest` |
-| BRD-01 | Skalda vector logo & Adaptive Icon (color + monochrome themed icon) | `assets/branding/*.svg` | `[ ]` | |
-| A16-01 | Edge-to-Edge (`enableEdgeToEdge`) + `WindowInsets` + `imePadding` | — | `[A]` | Mandatory on Android 16 |
-| A16-02 | Adaptive layout (Phones, Foldables, Tablets, Samsung DeX / Desktop Windowing + keyboard shortcuts) | `AdaptiveLayoutManager` | `[A]` | `WindowSizeClass` two-pane/multi-window without orientation locks |
-| A16-03 | Predictive Back gestures | — | `[A]` | `PredictiveBackHandler` / system back integration |
-| A16-04 | Glance Home Screen Widgets (Quick Note + Pinned Pages) | — | `[A]` | One UI 9 rounded translucent widget styling |
-| A16-05 | Intent Share Target (receive text/URLs/images into a chosen Skalda page) | — | `[A]` | |
+| LOC-01 | All 12 languages (`en-US`, `ru-RU`, `ar-SA` RTL, `de-DE`, `es-ES`, `fr-FR`, `it-IT`, `ja-JP`, `ko-KR`, `pt-BR`, `tr-TR`, `zh-CN`) | `Localization/Strings/*.json` | `[x]` | 12 `values*` string resources verified by `LocalizationCompletenessTest` |
+| BRD-01 | Skalda vector logo & Adaptive Icon (color + monochrome themed icon) | `assets/branding/*.svg` | `[x]` | `ic_launcher` + `ic_launcher_monochrome` |
+| A16-01 | Edge-to-Edge (`enableEdgeToEdge`) + `WindowInsets` + `imePadding` | — | `[A]` | Mandatory on Android 16 (`MainActivity`) |
+| A16-02 | Adaptive layout (Phones, Foldables, Tablets, Samsung DeX / Desktop Windowing + keyboard shortcuts) | `AdaptiveLayoutManager` | `[A]` | `WindowSizeClass` two-pane/multi-window + `Ctrl+P`, `Ctrl+N` |
+| A16-03 | Predictive Back gestures | — | `[A]` | `enableOnBackInvokedCallback="true"` + `BackHandler` |
+| A16-04 | Glance Home Screen Widgets (Quick Note + Pinned Pages) | — | `[A]` | `SkaldaGlanceWidget` with One UI rounded styling |
+| A16-05 | Intent Share Target (receive text/URLs/images into a chosen Skalda page) | — | `[A]` | `ACTION_SEND` + `skalda://page/<id>` deep link |
