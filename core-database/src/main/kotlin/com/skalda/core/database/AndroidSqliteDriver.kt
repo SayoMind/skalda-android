@@ -10,12 +10,20 @@ class AndroidSqliteDriver(dbPath: String) : SkaldaSqlDriver {
     init {
         File(dbPath).parentFile?.mkdirs()
         db = SQLiteDatabase.openOrCreateDatabase(dbPath, null)
-        db.execSQL("PRAGMA journal_mode=WAL")
-        db.execSQL("PRAGMA foreign_keys=ON")
-        db.execSQL("PRAGMA busy_timeout=5000")
+        db.enableWriteAheadLogging()
+        db.setForeignKeyConstraintsEnabled(true)
+        db.rawQuery("PRAGMA busy_timeout=5000", null).use { it.moveToFirst() }
     }
 
     override fun exec(sql: String, args: Array<Any?>) {
+        val trimmed = sql.trimStart()
+        val isRowReturningPragma = trimmed.startsWith("PRAGMA", ignoreCase = true) &&
+            !Regex("^PRAGMA\\s+user_version\\s*=\\s*\\d+", RegexOption.IGNORE_CASE).containsMatchIn(trimmed)
+        if (isRowReturningPragma) {
+            val strArgs = if (args.isEmpty()) null else Array(args.size) { i -> args[i]?.toString() }
+            db.rawQuery(sql, strArgs).use { it.moveToFirst() }
+            return
+        }
         if (args.isEmpty()) {
             db.execSQL(sql)
         } else {

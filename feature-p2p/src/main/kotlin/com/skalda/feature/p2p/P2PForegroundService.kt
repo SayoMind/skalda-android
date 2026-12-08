@@ -6,9 +6,11 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 
 /**
  * Foreground Service keeping active LAN P2P sessions & SHA-256 chunk transfers alive,
@@ -22,20 +24,27 @@ class P2PForegroundService : Service() {
         const val EXTRA_STATUS = "status"
         const val EXTRA_PROGRESS = "progress"
 
+        @Volatile
+        var onStopRequested: (() -> Unit)? = null
+
         fun start(context: Context, status: String, progress: Int = -1) {
             val intent = Intent(context, P2PForegroundService::class.java).apply {
                 putExtra(EXTRA_STATUS, status)
                 putExtra(EXTRA_PROGRESS, progress)
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
             }
         }
 
         fun stop(context: Context) {
-            context.stopService(Intent(context, P2PForegroundService::class.java))
+            runCatching {
+                context.stopService(Intent(context, P2PForegroundService::class.java))
+            }
         }
     }
 
@@ -43,6 +52,7 @@ class P2PForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            onStopRequested?.invoke()
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
@@ -71,7 +81,14 @@ class P2PForegroundService : Service() {
             builder.setProgress(100, progress, false)
         }
 
-        startForeground(NOTIF_ID, builder.build())
+        runCatching {
+            val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            } else {
+                0
+            }
+            ServiceCompat.startForeground(this, NOTIF_ID, builder.build(), fgsType)
+        }
         return START_STICKY
     }
 

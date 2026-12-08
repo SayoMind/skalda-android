@@ -1,13 +1,55 @@
+# Keep native methods (JNI for requery sqlite-android, etc.)
+-keepclasseswithmembernames,includedescriptorclasses class * {
+    native <methods>;
+}
+
+# Requery SQLite Android (16 KB aligned native SQLite + FTS5)
+-keep class io.requery.android.database.** { *; }
+
+# Entry points, Services, Glance Widgets
+-keep class com.skalda.android.MainActivity { *; }
+-keep class com.skalda.android.widget.** { *; }
+-keep class com.skalda.feature.p2p.P2PForegroundService { *; }
+
+# Kotlinx Serialization models & generated serializers
+-keepattributes *Annotation*, InnerClasses, Signature
 -keep class com.skalda.core.model.** { *; }
 -keep class com.skalda.core.p2p.** { *; }
 -keep class com.skalda.core.storage.BackupManifest { *; }
 -keep class com.skalda.core.storage.AssetChunkManifest { *; }
+-keep class com.skalda.feature.workspace.** { *; }
 -keepclassmembers class * {
     @kotlinx.serialization.SerialName <fields>;
 }
+-keepclassmembers class kotlinx.serialization.json.** {
+    *** Companion;
+}
+-keepclasseswithmembers class * {
+    public static ** serializer(...);
+}
+-keepclassmembers class *$$serializer {
+    *;
+}
+
+# Ed25519 / BouncyCastle / TLS ephemeral certs
+-keep class org.bouncycastle.crypto.** { *; }
+-keep class org.bouncycastle.jce.** { *; }
+-keep class org.bouncycastle.cert.** { *; }
+-keep class org.bouncycastle.operator.** { *; }
+-keep class org.bouncycastle.asn1.** { *; }
+
+# ZXing QR & CameraX
+-keep class com.google.zxing.** { *; }
+-keep class androidx.camera.** { *; }
+
+# SMBJ (SMB2/SMB3)
+-keep class com.hierynomus.** { *; }
+
 -dontwarn org.bouncycastle.**
 -dontwarn com.hierynomus.**
 -dontwarn javax.naming.**
 -dontwarn org.ietf.jgss.**
 -dontwarn javax.el.**
 -dontwarn net.engio.mbassy.**
+-dontwarn org.slf4j.**
+-dontwarn java.lang.invoke.**
