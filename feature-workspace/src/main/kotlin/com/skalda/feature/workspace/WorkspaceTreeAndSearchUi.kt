@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
@@ -15,27 +17,35 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.skalda.core.designsystem.AdaptiveContrastEngine
 import com.skalda.core.designsystem.OneUiCollapsibleHeader
 import com.skalda.core.designsystem.OneUiSquircleIsland
+import com.skalda.core.designsystem.Rgb
 import com.skalda.core.model.BlockRecord
 import com.skalda.core.model.PageMeta
 import com.skalda.core.model.PageTreeNode
 import com.skalda.core.model.SearchHit
+import com.skalda.core.p2p.RemoteSectionStatus
+import com.skalda.core.p2p.SectionTreeSyncPayload
 
 @Composable
 fun WorkspaceSidebarContent(
     vaultName: String,
     tree: List<PageTreeNode>,
+    remoteSections: List<SectionTreeSyncPayload> = emptyList(),
+    remoteStatuses: Map<String, RemoteSectionStatus> = emptyMap(),
     activePageId: String?,
     expandedIds: Set<String>,
     onToggleExpand: (String) -> Unit,
     onSelectPage: (String) -> Unit,
     onCreatePage: (parentId: String?, isDatabase: Boolean) -> Unit,
+    onDisconnectRemoteSection: (String) -> Unit = {},
     onOpenSearch: () -> Unit,
     onOpenTrash: () -> Unit,
     onOpenP2P: () -> Unit,
@@ -43,7 +53,18 @@ fun WorkspaceSidebarContent(
     modifier: Modifier = Modifier
 ) {
     val haptics = LocalHapticFeedback.current
-    val favorites = remember(tree) {
+    val remotePageIds = remember(remoteSections) {
+        remoteSections.flatMap { it.pages.map { p -> p.pageId } }.toSet()
+    }
+    // Strictly separate local workspace pages from remote P2P sections
+    val localTree = remember(tree, remotePageIds) {
+        fun filterLocal(nodes: List<PageTreeNode>): List<PageTreeNode> =
+            nodes.filter { !remotePageIds.contains(it.page.id) }
+                .map { it.copy(children = filterLocal(it.children)) }
+        filterLocal(tree)
+    }
+
+    val favorites = remember(localTree) {
         val list = mutableListOf<PageMeta>()
         fun walk(nodes: List<PageTreeNode>) {
             for (n in nodes) {
@@ -51,7 +72,7 @@ fun WorkspaceSidebarContent(
                 walk(n.children)
             }
         }
-        walk(tree)
+        walk(localTree)
         list.sortedBy { it.favoriteKey }
     }
 
@@ -60,6 +81,7 @@ fun WorkspaceSidebarContent(
             .fillMaxHeight()
             .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
+            .navigationBarsPadding()
             .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
         Row(
@@ -127,7 +149,7 @@ fun WorkspaceSidebarContent(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                 )
                 OneUiSquircleIsland {
-                    if (tree.isEmpty()) {
+                    if (localTree.isEmpty()) {
                         Text(
                             text = "No pages yet",
                             style = MaterialTheme.typography.bodyMedium,
@@ -135,7 +157,7 @@ fun WorkspaceSidebarContent(
                             modifier = Modifier.padding(16.dp)
                         )
                     } else {
-                        tree.forEach { node ->
+                        localTree.forEach { node ->
                             SidebarTreeBranch(
                                 node = node,
                                 depth = 0,
@@ -145,6 +167,116 @@ fun WorkspaceSidebarContent(
                                 onSelectPage = onSelectPage,
                                 onAddChild = { onCreatePage(it, false) }
                             )
+                        }
+                    }
+                }
+            }
+
+            // Dedicated "Shared over network" section grouped by host
+            if (remoteSections.isNotEmpty()) {
+                item {
+                    Text(
+                        text = "Shared over network",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                    )
+                }
+                items(remoteSections, key = { it.sectionPageId }) { sec ->
+                    val status = remoteStatuses[sec.sectionPageId] ?: RemoteSectionStatus.ONLINE
+                    val statusBg = when (status) {
+                        RemoteSectionStatus.ONLINE -> Rgb(5, 150, 105)
+                        RemoteSectionStatus.RECONNECTING -> Rgb(217, 119, 6)
+                        RemoteSectionStatus.OFFLINE -> Rgb(100, 116, 139)
+                    }
+                    val statusInk = AdaptiveContrastEngine.selectBestInk(statusBg)
+                    val statusLabel = when (status) {
+                        RemoteSectionStatus.ONLINE -> "Online"
+                        RemoteSectionStatus.RECONNECTING -> "Reconnecting"
+                        RemoteSectionStatus.OFFLINE -> "Offline"
+                    }
+
+                    OneUiSquircleIsland {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.WifiTethering,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(14.dp),
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = "${sec.hostDisplayName} (${sec.hostMachineName})",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Spacer(Modifier.height(2.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = Color(statusBg.toComposeInt())
+                                ) {
+                                    Text(
+                                        text = statusLabel,
+                                        color = Color(statusInk.toComposeInt()),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = { onDisconnectRemoteSection(sec.sectionPageId) },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(Icons.Outlined.LinkOff, contentDescription = "Disconnect", modifier = Modifier.size(16.dp))
+                            }
+                        }
+
+                        sec.pages.forEach { remotePage ->
+                            val isSelected = remotePage.pageId == activePageId
+                            val bg = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface
+                            val depth = if (remotePage.parentPageId == null || remotePage.pageId == sec.sectionPageId) 0 else 1
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(bg)
+                                    .clickable { onSelectPage(remotePage.pageId) }
+                                    .padding(start = (12 + depth * 14).dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (!remotePage.icon.isNullOrBlank() && !remotePage.icon!!.startsWith("asset:")) {
+                                    Text(text = remotePage.icon!!, modifier = Modifier.padding(end = 8.dp))
+                                } else {
+                                    Icon(
+                                        imageVector = if (remotePage.isDatabase) Icons.Outlined.TableChart else Icons.Outlined.Public,
+                                        contentDescription = null,
+                                        modifier = Modifier.padding(end = 8.dp).size(16.dp),
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                Text(
+                                    text = remotePage.title.ifBlank { "Untitled" },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                         }
                     }
                 }
@@ -287,6 +419,13 @@ fun GlobalSearchScreen(
     onSelectHit: (SearchHit) -> Unit,
     onClose: () -> Unit
 ) {
+    val listState = rememberLazyListState()
+    val collapsedFraction by remember {
+        derivedStateOf {
+            if (listState.firstVisibleItemIndex > 0) 1f
+            else (listState.firstVisibleItemScrollOffset / 200f).coerceIn(0f, 1f)
+        }
+    }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -297,6 +436,7 @@ fun GlobalSearchScreen(
         OneUiCollapsibleHeader(
             title = "Search",
             subtitle = "${hits.size} results",
+            collapsedFraction = collapsedFraction,
             actions = {
                 IconButton(onClick = onClose) {
                     Icon(Icons.Outlined.Close, contentDescription = "Close")
@@ -305,6 +445,7 @@ fun GlobalSearchScreen(
         )
 
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .weight(1f)
                 .padding(horizontal = 16.dp),
@@ -377,15 +518,24 @@ fun TrashScreen(
     onPurge: (String) -> Unit,
     onClose: () -> Unit
 ) {
+    val listState = rememberLazyListState()
+    val collapsedFraction by remember {
+        derivedStateOf {
+            if (listState.firstVisibleItemIndex > 0) 1f
+            else (listState.firstVisibleItemScrollOffset / 200f).coerceIn(0f, 1f)
+        }
+    }
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
+            .navigationBarsPadding()
     ) {
         OneUiCollapsibleHeader(
             title = "Trash",
             subtitle = "${items.size} deleted items",
+            collapsedFraction = collapsedFraction,
             actions = {
                 IconButton(onClick = onClose) {
                     Icon(Icons.Outlined.Close, contentDescription = "Close")
@@ -393,9 +543,11 @@ fun TrashScreen(
             }
         )
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 16.dp),
+            contentPadding = PaddingValues(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             items(items, key = { it.first.id }) { (block, title) ->

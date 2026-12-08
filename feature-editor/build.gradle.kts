@@ -29,6 +29,7 @@ android {
 dependencies {
     implementation(project(":core-model"))
     implementation(project(":core-database"))
+    implementation(project(":core-p2p"))
     implementation(project(":core-designsystem"))
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)

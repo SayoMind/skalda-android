@@ -19,4 +19,11 @@
     <string name="settings_storage">Хранилище, бэкапы и SMB2/SMB3</string>
     <string name="settings_language">Язык</string>
     <string name="widget_quick_note">+ Быстрая заметка</string>
+    <string name="p2p_disconnect">Отключиться</string>
+    <string name="p2p_edit">Редактирование</string>
+    <string name="p2p_quick_share">Отправить копию поблизости (Quick Share)…</string>
+    <string name="p2p_read_only">Только чтение</string>
+    <string name="p2p_save_local_copy">Сохранить копию к себе</string>
+    <string name="p2p_scan_qr">Сканировать QR-код</string>
+    <string name="p2p_shared_over_network">Общие по сети</string>
 </resources>

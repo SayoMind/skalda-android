@@ -19,4 +19,11 @@
     <string name="settings_storage">التخزين والنسخ الاحتياطي وSMB</string>
     <string name="settings_language">اللغة</string>
     <string name="widget_quick_note">+ ملاحظة سريعة</string>
+    <string name="p2p_disconnect">قطع الاتصال</string>
+    <string name="p2p_edit">تحرير</string>
+    <string name="p2p_quick_share">إرسال نسخة قريبة (Quick Share)…</string>
+    <string name="p2p_read_only">للقراءة فقط</string>
+    <string name="p2p_save_local_copy">حفظ نسخة في مخزني</string>
+    <string name="p2p_scan_qr">مسح رمز QR</string>
+    <string name="p2p_shared_over_network">مشترك عبر الشبكة</string>
 </resources>

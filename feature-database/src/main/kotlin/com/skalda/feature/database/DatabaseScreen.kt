@@ -58,6 +58,8 @@ fun DatabaseScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
+            .navigationBarsPadding()
+            .imePadding()
     ) {
         OneUiCollapsibleHeader(
             title = databasePage.title.ifBlank { "Database" },

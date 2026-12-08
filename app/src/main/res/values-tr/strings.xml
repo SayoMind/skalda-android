@@ -19,4 +19,11 @@
     <string name="settings_storage">Depolama, Yedekler ve SMB</string>
     <string name="settings_language">Dil</string>
     <string name="widget_quick_note">+ Hızlı Not</string>
+    <string name="p2p_disconnect">Bağlantıyı kes</string>
+    <string name="p2p_edit">Düzenle</string>
+    <string name="p2p_quick_share">Yakına kopya gönder (Quick Share)…</string>
+    <string name="p2p_read_only">Salt okunur</string>
+    <string name="p2p_save_local_copy">Yerel kopya kaydet</string>
+    <string name="p2p_scan_qr">QR kod tara</string>
+    <string name="p2p_shared_over_network">Ağda paylaşılanlar</string>
 </resources>

@@ -19,4 +19,11 @@
     <string name="settings_storage">Almacenamiento, copias y SMB</string>
     <string name="settings_language">Idioma</string>
     <string name="widget_quick_note">+ Nota rápida</string>
+    <string name="p2p_disconnect">Desconectar</string>
+    <string name="p2p_edit">Editar</string>
+    <string name="p2p_quick_share">Enviar copia cerca (Quick Share)…</string>
+    <string name="p2p_read_only">Solo lectura</string>
+    <string name="p2p_save_local_copy">Guardar copia en mi bóveda</string>
+    <string name="p2p_scan_qr">Escanear código QR</string>
+    <string name="p2p_shared_over_network">Compartido en red</string>
 </resources>

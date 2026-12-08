@@ -19,4 +19,11 @@
     <string name="settings_storage">存储、备份与 SMB2/SMB3</string>
     <string name="settings_language">语言</string>
     <string name="widget_quick_note">+ 快速笔记</string>
+    <string name="p2p_disconnect">断开连接</string>
+    <string name="p2p_edit">编辑</string>
+    <string name="p2p_quick_share">附近发送副本 (Quick Share)…</string>
+    <string name="p2p_read_only">只读</string>
+    <string name="p2p_save_local_copy">保存副本到本地</string>
+    <string name="p2p_scan_qr">扫描二维码</string>
+    <string name="p2p_shared_over_network">网络共享</string>
 </resources>

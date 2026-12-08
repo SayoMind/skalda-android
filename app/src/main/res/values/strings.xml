@@ -19,4 +19,11 @@
     <string name="settings_storage">Storage, Backups &amp; SMB2/SMB3</string>
     <string name="settings_language">Language</string>
     <string name="widget_quick_note">+ Quick Note</string>
+    <string name="p2p_disconnect">Disconnect</string>
+    <string name="p2p_edit">Edit</string>
+    <string name="p2p_quick_share">Send copy nearby (Quick Share)…</string>
+    <string name="p2p_read_only">Read-Only</string>
+    <string name="p2p_save_local_copy">Save copy to my vault</string>
+    <string name="p2p_scan_qr">Scan QR code</string>
+    <string name="p2p_shared_over_network">Shared over network</string>
 </resources>

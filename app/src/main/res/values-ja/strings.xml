@@ -19,4 +19,11 @@
     <string name="settings_storage">ストレージ・バックアップ・SMB</string>
     <string name="settings_language">言語</string>
     <string name="widget_quick_note">+ クイックメモ</string>
+    <string name="p2p_disconnect">切断</string>
+    <string name="p2p_edit">編集</string>
+    <string name="p2p_quick_share">近くにコピーを送信 (Quick Share)…</string>
+    <string name="p2p_read_only">読み取り専用</string>
+    <string name="p2p_save_local_copy">ローカルにコピーを保存</string>
+    <string name="p2p_scan_qr">QRコードをスキャン</string>
+    <string name="p2p_shared_over_network">ネットワーク共有</string>
 </resources>

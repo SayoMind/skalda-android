@@ -19,4 +19,11 @@
     <string name="settings_storage">Stockage, sauvegardes et SMB</string>
     <string name="settings_language">Langue</string>
     <string name="widget_quick_note">+ Note rapide</string>
+    <string name="p2p_disconnect">Déconnecter</string>
+    <string name="p2p_edit">Modification</string>
+    <string name="p2p_quick_share">Envoyer une copie à proximité (Quick Share)…</string>
+    <string name="p2p_read_only">Lecture seule</string>
+    <string name="p2p_save_local_copy">Enregistrer une copie locale</string>
+    <string name="p2p_scan_qr">Scanner un code QR</string>
+    <string name="p2p_shared_over_network">Partagé sur le réseau</string>
 </resources>
