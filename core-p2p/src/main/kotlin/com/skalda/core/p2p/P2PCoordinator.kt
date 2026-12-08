@@ -2,6 +2,7 @@ package com.skalda.core.p2p
 
 import com.skalda.core.model.UserProfile
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
 import java.io.Closeable
 import java.time.Instant
 import java.util.UUID
@@ -51,6 +52,7 @@ class P2PCoordinator(
     private val remoteSectionStatuses = ConcurrentHashMap<String, RemoteSectionStatus>()
     private val sessions = ConcurrentHashMap<String, ActiveSessionEntry>()
     private val pendingOutgoingSessions = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
+    private val connectionQueues = ConcurrentHashMap<String, Channel<P2PMessage>>()
     private val pendingRequests = ConcurrentHashMap<String, PendingRequestEntry>()
     private val presenceByPeer = ConcurrentHashMap<String, PeerPresenceState>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -401,9 +403,21 @@ class P2PCoordinator(
     }
 
     private fun onMessageReceived(conn: P2PConnection, msg: P2PMessage) {
-        scope.launch {
-            try {
-                when (msg.type) {
+        val queue = connectionQueues.computeIfAbsent(conn.connectionId) {
+            Channel<P2PMessage>(Channel.UNLIMITED).also { ch ->
+                scope.launch {
+                    for (queued in ch) {
+                        processMessage(conn, queued)
+                    }
+                }
+            }
+        }
+        queue.trySend(msg)
+    }
+
+    private suspend fun processMessage(conn: P2PConnection, msg: P2PMessage) {
+        try {
+            when (msg.type) {
                     P2PMessageType.ACCESS_REQUEST -> {
                         val req = msg.deserialize<AccessRequestPayload>()
                         handleAccessRequest(conn, req, msg.correlationId)
@@ -420,7 +434,7 @@ class P2PCoordinator(
                     }
                     P2PMessageType.CRDT_OPERATIONS -> {
                         pendingOutgoingSessions[conn.connectionId]?.await()
-                        val session = sessions[conn.connectionId] ?: return@launch
+                        val session = sessions[conn.connectionId] ?: return
                         if (session.info.isIncoming && session.accessLevel == ShareAccessLevel.READ_ONLY) {
                             conn.send(
                                 P2PMessage.create(
@@ -428,7 +442,7 @@ class P2PCoordinator(
                                     P2PErrorPayload("READ_ONLY", "Read-only peers cannot mutate shared sections.")
                                 )
                             )
-                            return@launch
+                            return
                         }
                         val payload = msg.deserialize<CrdtOperationsPayload>()
                         val appliedBatch = mutableListOf<CrdtOperation>()
@@ -451,7 +465,7 @@ class P2PCoordinator(
                     }
                     P2PMessageType.PRESENCE_UPDATE -> {
                         pendingOutgoingSessions[conn.connectionId]?.await()
-                        val session = sessions[conn.connectionId] ?: return@launch
+                        val session = sessions[conn.connectionId] ?: return
                         val p = msg.deserialize<PresenceUpdatePayload>()
                         val verified = p.state.copy(
                             peerId = conn.remotePeer.peerId,
@@ -472,20 +486,20 @@ class P2PCoordinator(
                         onStateChanged?.invoke()
                     }
                     P2PMessageType.SECTION_FORK_REQUEST -> {
-                        val provider = localSectionForkProvider ?: return@launch
-                        sessions[conn.connectionId] ?: return@launch
+                        val provider = localSectionForkProvider ?: return
+                        sessions[conn.connectionId] ?: return
                         val req = msg.deserialize<SectionForkRequestPayload>()
                         val resp = provider(req.pageId, req.includeSubpages)
                         conn.send(P2PMessage.create(P2PMessageType.SECTION_FORK_RESPONSE, resp, msg.correlationId))
                     }
                     P2PMessageType.CHUNK_MANIFEST_REQUEST -> {
-                        val cs = chunkSync ?: return@launch
+                        val cs = chunkSync ?: return
                         val req = msg.deserialize<ChunkManifestRequestPayload>()
                         val resp = cs.handleManifestRequest(req)
                         conn.send(P2PMessage.create(P2PMessageType.CHUNK_MANIFEST_RESPONSE, resp, msg.correlationId))
                     }
                     P2PMessageType.CHUNK_DATA_REQUEST -> {
-                        val cs = chunkSync ?: return@launch
+                        val cs = chunkSync ?: return
                         val req = msg.deserialize<ChunkDataRequestPayload>()
                         val resp = cs.handleChunkDataRequest(req)
                         conn.send(P2PMessage.create(P2PMessageType.CHUNK_DATA_RESPONSE, resp, msg.correlationId))
@@ -508,9 +522,8 @@ class P2PCoordinator(
                         onProtocolError?.invoke(err.code, err.message)
                     }
                 }
-            } catch (_: Exception) {
-                // Keep receive loop resilient
-            }
+        } catch (_: Exception) {
+            // Keep receive loop resilient
         }
     }
 
@@ -635,6 +648,7 @@ class P2PCoordinator(
     }
 
     private fun onConnectionDisconnected(conn: P2PConnection, reason: String?) {
+        connectionQueues.remove(conn.connectionId)?.close()
         val removed = sessions.remove(conn.connectionId)
         presenceByPeer.remove(conn.remotePeer.peerId)
         if (removed != null && !removed.info.isIncoming) {

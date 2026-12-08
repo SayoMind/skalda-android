@@ -127,80 +127,84 @@ class CrdtWorkspaceBridge(
     }
 
     fun onLocalBlockChanged(blockId: String) {
-        if (applyingRemote.get() > 0 || !coordinator.isAuthenticatedProfile) return
+        if (disposed.get() || !coordinator.isAuthenticatedProfile) return
         val profile = profileProvider() ?: return
-        val b = synchronized(gate) { db.getBlock(blockId) } ?: return
-        val pageId = if (b.type.isPageLike) b.id else (b.pageId ?: b.parentId ?: "")
-        val sectionId = coordinator.isSectionSharedOrRemote(pageId) ?: return
+        synchronized(gate) {
+            val b = db.getBlock(blockId) ?: return
+            val pageId = if (b.type.isPageLike) b.id else (b.pageId ?: b.parentId ?: "")
+            val sectionId = coordinator.isSectionSharedOrRemote(pageId) ?: return
 
-        if (b.deletedAt != null) {
-            if (knownType.remove(b.id) != null) {
-                knownText.remove(b.id)
-                coordinator.crdt.createBlockDelete(
-                    sectionId, pageId, b.id,
-                    profile.id, profile.displayName, profile.domainAccount, profile.publicKeyBase64
-                )
+            if (b.deletedAt != null) {
+                if (knownType.remove(b.id) != null) {
+                    knownText.remove(b.id)
+                    coordinator.crdt.createBlockDelete(
+                        sectionId, pageId, b.id,
+                        profile.id, profile.displayName, profile.domainAccount, profile.publicKeyBase64
+                    )
+                }
+                return
             }
-            return
-        }
 
-        val prevType = knownType[b.id]
-        if (prevType == null) {
-            knownType[b.id] = b.type.wireName
-            coordinator.crdt.createBlockInsert(
-                sectionId, pageId, b.id, b.parentId, b.sortKey, b.type.wireName,
-                profile.id, profile.displayName, profile.domainAccount, profile.publicKeyBase64, b.propsJson
-            )
-            val initText = b.plainText
-            knownText[b.id] = initText
-            if (initText.isNotEmpty()) {
-                coordinator.crdt.createTextInsert(
-                    sectionId, pageId, b.id, 0, initText,
-                    profile.id, profile.displayName, profile.domainAccount, profile.publicKeyBase64
-                )
-            }
-        } else {
-            if (prevType != b.type.wireName) {
+            val prevType = knownType[b.id]
+            if (prevType == null) {
                 knownType[b.id] = b.type.wireName
-                coordinator.crdt.createBlockTypeChange(
-                    sectionId, pageId, b.id, b.type.wireName,
-                    profile.id, profile.displayName, profile.domainAccount, profile.publicKeyBase64
+                coordinator.crdt.createBlockInsert(
+                    sectionId, pageId, b.id, b.parentId, b.sortKey, b.type.wireName,
+                    profile.id, profile.displayName, profile.domainAccount, profile.publicKeyBase64, b.propsJson
                 )
-            }
-            val newText = b.plainText
-            val oldText = knownText[b.id] ?: ""
-            if (oldText != newText) {
-                knownText[b.id] = newText
-                coordinator.syncTextDelta(sectionId, pageId, b.id, oldText, newText)
+                val initText = b.plainText
+                knownText[b.id] = initText
+                if (initText.isNotEmpty()) {
+                    coordinator.crdt.createTextInsert(
+                        sectionId, pageId, b.id, 0, initText,
+                        profile.id, profile.displayName, profile.domainAccount, profile.publicKeyBase64
+                    )
+                }
+            } else {
+                if (prevType != b.type.wireName) {
+                    knownType[b.id] = b.type.wireName
+                    coordinator.crdt.createBlockTypeChange(
+                        sectionId, pageId, b.id, b.type.wireName,
+                        profile.id, profile.displayName, profile.domainAccount, profile.publicKeyBase64
+                    )
+                }
+                val newText = b.plainText
+                val oldText = knownText[b.id] ?: ""
+                if (oldText != newText) {
+                    knownText[b.id] = newText
+                    coordinator.syncTextDelta(sectionId, pageId, b.id, oldText, newText)
+                }
             }
         }
     }
 
     fun onLocalPageMetaChanged(pageId: String) {
-        if (applyingRemote.get() > 0 || !coordinator.isAuthenticatedProfile) return
+        if (disposed.get() || !coordinator.isAuthenticatedProfile) return
         val profile = profileProvider() ?: return
-        val sectionId = coordinator.isSectionSharedOrRemote(pageId) ?: return
-        val meta = synchronized(gate) { db.getPageMeta(pageId) } ?: return
-        val prev = knownMeta[pageId]
-        if (prev?.first != meta.title) {
-            coordinator.crdt.createPageMetaUpdate(
-                sectionId, pageId, "title", meta.title,
-                profile.id, profile.displayName, profile.domainAccount, profile.publicKeyBase64
-            )
+        synchronized(gate) {
+            val sectionId = coordinator.isSectionSharedOrRemote(pageId) ?: return
+            val meta = db.getPageMeta(pageId) ?: return
+            val prev = knownMeta[pageId]
+            if (prev?.first != meta.title) {
+                coordinator.crdt.createPageMetaUpdate(
+                    sectionId, pageId, "title", meta.title,
+                    profile.id, profile.displayName, profile.domainAccount, profile.publicKeyBase64
+                )
+            }
+            if (prev?.second != meta.icon) {
+                coordinator.crdt.createPageMetaUpdate(
+                    sectionId, pageId, "icon", meta.icon,
+                    profile.id, profile.displayName, profile.domainAccount, profile.publicKeyBase64
+                )
+            }
+            if (prev?.third != meta.cover) {
+                coordinator.crdt.createPageMetaUpdate(
+                    sectionId, pageId, "cover", meta.cover,
+                    profile.id, profile.displayName, profile.domainAccount, profile.publicKeyBase64
+                )
+            }
+            knownMeta[pageId] = Triple(meta.title, meta.icon, meta.cover)
         }
-        if (prev?.second != meta.icon) {
-            coordinator.crdt.createPageMetaUpdate(
-                sectionId, pageId, "icon", meta.icon,
-                profile.id, profile.displayName, profile.domainAccount, profile.publicKeyBase64
-            )
-        }
-        if (prev?.third != meta.cover) {
-            coordinator.crdt.createPageMetaUpdate(
-                sectionId, pageId, "cover", meta.cover,
-                profile.id, profile.displayName, profile.domainAccount, profile.publicKeyBase64
-            )
-        }
-        knownMeta[pageId] = Triple(meta.title, meta.icon, meta.cover)
     }
 
     private fun onSectionTreeReceived(tree: SectionTreeSyncPayload) {

@@ -22,8 +22,8 @@ android {
         applicationId = "com.skalda.android"
         minSdk = 29
         targetSdk = 36
-        versionCode = 20001
-        versionName = "0.2.0-pre-alpha.1"
+        versionCode = 20201
+        versionName = "0.2.2-pre-alpha.1"
     }
 
     signingConfigs {

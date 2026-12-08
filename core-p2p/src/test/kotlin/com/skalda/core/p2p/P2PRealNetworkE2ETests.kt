@@ -272,11 +272,13 @@ class P2PRealNetworkE2ETests {
 
             // Concurrent edits from both nodes on the same block + SetPageMeta from guest
             val hostEdit = launch(Dispatchers.IO) {
-                host.db.updateBlock(block.id, content = listOf(RichTextSpan("Base + Alice")))
+                val cur = host.db.getBlock(block.id)?.plainText ?: "Base"
+                host.db.updateBlock(block.id, content = listOf(RichTextSpan("$cur + Alice")))
                 host.bridge.onLocalBlockChanged(block.id)
             }
             val guestEdit = launch(Dispatchers.IO) {
-                guest.db.updateBlock(block.id, content = listOf(RichTextSpan("Base + Bob")))
+                val cur = guest.db.getBlock(block.id)?.plainText ?: "Base"
+                guest.db.updateBlock(block.id, content = listOf(RichTextSpan("$cur + Bob")))
                 guest.bridge.onLocalBlockChanged(block.id)
                 val curMeta = guest.db.getPageMeta(page.id)!!
                 guest.db.updatePageMeta(curMeta.copy(title = "Synced Title", icon = "⚡", cover = "gradient:3"))
