@@ -15,18 +15,18 @@ class P2PProtocolAndCrdtTest {
     fun ed25519MutualHandshake_succeedsAndRejectsTampering() {
         val hostKp = Ed25519Engine.generateKeyPair()
         val clientKp = Ed25519Engine.generateKeyPair()
-        val hostId = PeerIdentity("host1", "PC Host", null, emptyList(), hostKp.publicKeyBase64, hostKp.keyFingerprint)
-        val clientId = PeerIdentity("cli1", "Android Phone", null, emptyList(), clientKp.publicKeyBase64, clientKp.keyFingerprint)
+        val hostId = PeerIdentity("host1", "PC Host", null, emptyList(), hostKp.publicKeyBase64, P2PHandshake.computeWireFingerprint(hostKp.publicKey))
+        val clientId = PeerIdentity("cli1", "Android Phone", null, emptyList(), clientKp.publicKeyBase64, P2PHandshake.computeWireFingerprint(clientKp.publicKey))
 
         val clientNonce = P2PHandshake.generateNonceBase64()
-        val challenge = P2PHandshake.buildHostChallenge(hostId, hostKp.privateSeed, clientNonce, "tls-thumb-1")
-        val proof = P2PHandshake.verifyHostChallengeAndBuildProof(clientKp.privateSeed, clientNonce, challenge)
+        val challenge = P2PHandshake.buildHostChallenge(hostId, hostKp.privateSeed, clientNonce, "TLS-THUMB-1")
+        val proof = P2PHandshake.verifyHostChallengeAndBuildProof(clientId, clientKp.privateSeed, clientNonce, challenge, "TLS-THUMB-1")
         assertNotNull(proof)
-        assertTrue(P2PHandshake.verifyClientProof(clientId, clientNonce, challenge.serverNonceBase64, "tls-thumb-1", proof!!))
+        assertTrue(P2PHandshake.verifyClientProof(clientId, clientNonce, challenge.serverNonceBase64, "TLS-THUMB-1", proof!!))
 
         // Tampered host signature must fail
         val tampered = challenge.copy(hostProofSignatureBase64 = Base64.getEncoder().encodeToString(ByteArray(64)))
-        assertNull(P2PHandshake.verifyHostChallengeAndBuildProof(clientKp.privateSeed, clientNonce, tampered))
+        assertNull(P2PHandshake.verifyHostChallengeAndBuildProof(clientId, clientKp.privateSeed, clientNonce, tampered, "TLS-THUMB-1"))
     }
 
     @Test
@@ -34,14 +34,18 @@ class P2PProtocolAndCrdtTest {
         val peerA = CrdtDocumentEngine("peerA")
         val peerB = CrdtDocumentEngine("peerB")
 
-        val op1 = peerA.createLocalOp(CrdtOpKind.BLOCK_INSERT, "sec1", "page1", "b1", "Alice", textValue = "Hello")
-        val op2 = peerB.createLocalOp(CrdtOpKind.TEXT_INSERT, "sec1", "page1", "b1", "Bob", textValue = " World")
+        val insertBlock = peerA.createBlockInsert("sec1", "page1", "b1", "page1", "a0", "paragraph", "peerA", "Alice")
+        assertTrue(peerB.applyOperation(insertBlock, ShareAccessLevel.EDIT))
 
-        // Apply in opposite order
-        assertTrue(peerA.applyOperation(op2, ShareAccessLevel.EDIT))
-        assertTrue(peerB.applyOperation(op1, ShareAccessLevel.EDIT))
+        val opsA = peerA.createTextInsert("sec1", "page1", "b1", 0, "Hello", "peerA", "Alice")
+        val opsB = peerB.createTextInsert("sec1", "page1", "b1", 0, "World", "peerB", "Bob")
+
+        // Apply in opposite orders
+        opsB.forEach { assertTrue(peerA.applyOperation(it, ShareAccessLevel.EDIT)) }
+        opsA.forEach { assertTrue(peerB.applyOperation(it, ShareAccessLevel.EDIT)) }
 
         assertEquals(peerA.getBlockText("b1"), peerB.getBlockText("b1"))
+        assertEquals(10, peerA.getBlockText("b1").length)
 
         // ReadOnly peer cannot mutate
         val forbiddenOp = CrdtOperation(
@@ -53,7 +57,7 @@ class P2PProtocolAndCrdtTest {
             authorId = "roPeer",
             authorName = "Viewer",
             timestampUtcMs = 0L,
-            textValue = " HACK"
+            textValue = "X"
         )
         assertFalse(peerA.applyOperation(forbiddenOp, ShareAccessLevel.READ_ONLY))
     }

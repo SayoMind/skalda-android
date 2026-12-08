@@ -1,5 +1,7 @@
 package com.skalda.core.p2p
 
+import com.skalda.core.model.RevisionAction
+import com.skalda.core.model.RevisionEntry
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -18,6 +20,10 @@ data class CrdtOpId(
         val pCmp = peerId.compareTo(other.peerId)
         if (pCmp != 0) return pCmp
         return seq.compareTo(other.seq)
+    }
+
+    companion object {
+        val ZERO = CrdtOpId(0L, "", 0L)
     }
 }
 
@@ -53,6 +59,7 @@ object CrdtOpKind {
     const val DATABASE_PROPERTY_UPSERT = 7
     const val DATABASE_CELL_SET = 8
     const val COMMENT_ADD = 9
+    const val PAGE_META_UPDATE = 10
 }
 
 @Serializable
@@ -81,25 +88,508 @@ data class CrdtOperation(
     val cellValueJson: String? = null,
     val commentId: String? = null,
     val commentBody: String? = null,
+    val metaKey: String? = null,
+    val metaValue: String? = null,
     val vectorClock: Map<String, Long>? = null
 )
 
 /**
- * Operational CRDT engine with Lamport + VectorClock + RGA-style deterministic convergence
- * and strict ReadOnly access enforcement.
+ * Replicated Growable Array (RGA) character buffer matching Windows `RgaTextBuffer`.
+ */
+class RgaTextBuffer {
+    private class Node(
+        val id: CrdtOpId,
+        val ch: Char,
+        var deleted: Boolean = false
+    )
+
+    private val nodes = mutableListOf<Node>()
+    private val indexById = HashMap<CrdtOpId, Int>()
+    private val pendingOrphans = mutableListOf<CrdtOperation>()
+
+    fun getText(): String {
+        val sb = StringBuilder(nodes.size)
+        for (n in nodes) {
+            if (!n.deleted) sb.append(n.ch)
+        }
+        return sb.toString()
+    }
+
+    val visibleLength: Int get() = nodes.count { !it.deleted }
+
+    fun getOpIdAtVisibleIndex(visibleIndex: Int): CrdtOpId? {
+        if (visibleIndex < 0) return null
+        var seen = 0
+        for (n in nodes) {
+            if (n.deleted) continue
+            if (seen == visibleIndex) return n.id
+            seen++
+        }
+        return null
+    }
+
+    fun applyInsert(id: CrdtOpId, anchorOpId: CrdtOpId?, ch: Char, caretRef: IntArray): Boolean {
+        if (indexById.containsKey(id)) return false
+        var insertAt = when {
+            anchorOpId == null -> 0
+            indexById.containsKey(anchorOpId) -> indexById[anchorOpId]!! + 1
+            else -> return false
+        }
+        while (insertAt < nodes.size && nodes[insertAt].id > id) {
+            insertAt++
+        }
+        var visibleBefore = 0
+        for (i in 0 until insertAt) {
+            if (!nodes[i].deleted) visibleBefore++
+        }
+        nodes.add(insertAt, Node(id, ch))
+        rebuildIndex()
+        if (visibleBefore <= caretRef[0]) caretRef[0]++
+        return true
+    }
+
+    fun applyDelete(targetOpId: CrdtOpId, caretRef: IntArray): Boolean {
+        val idx = indexById[targetOpId] ?: return false
+        val node = nodes[idx]
+        if (node.deleted) return true
+        var visibleBefore = 0
+        for (i in 0 until idx) {
+            if (!nodes[i].deleted) visibleBefore++
+        }
+        node.deleted = true
+        if (visibleBefore < caretRef[0] && caretRef[0] > 0) caretRef[0]--
+        return true
+    }
+
+    private fun rebuildIndex() {
+        indexById.clear()
+        for (i in nodes.indices) {
+            indexById[nodes[i].id] = i
+        }
+    }
+
+    internal fun queuePending(op: CrdtOperation) {
+        pendingOrphans.add(op)
+    }
+
+    internal fun drainPending(caretRef: IntArray) {
+        if (pendingOrphans.isEmpty()) return
+        var progressed: Boolean
+        do {
+            progressed = false
+            for (i in pendingOrphans.lastIndex downTo 0) {
+                val op = pendingOrphans[i]
+                val ok = when (op.kind) {
+                    CrdtOpKind.TEXT_INSERT -> !op.textValue.isNullOrEmpty() &&
+                        applyInsert(op.id, op.anchorOpId, op.textValue[0], caretRef)
+                    CrdtOpKind.TEXT_DELETE -> op.targetOpId != null &&
+                        applyDelete(op.targetOpId, caretRef)
+                    else -> false
+                }
+                if (ok) {
+                    pendingOrphans.removeAt(i)
+                    progressed = true
+                }
+            }
+        } while (progressed)
+    }
+}
+
+class CrdtBlockState(val blockId: String) {
+    var pageId: String = ""
+    var parentId: String? = null
+    var sortKey: String = "a0"
+    var blockType: String = "paragraph"
+    var propsJson: String = "{}"
+    var isDeleted: Boolean = false
+    val text: RgaTextBuffer = RgaTextBuffer()
+
+    internal var insertClock: CrdtOpId = CrdtOpId.ZERO
+    internal var moveClock: CrdtOpId = CrdtOpId.ZERO
+    internal var typeClock: CrdtOpId = CrdtOpId.ZERO
+    internal var deleteClock: CrdtOpId = CrdtOpId.ZERO
+}
+
+data class CrdtDbPropertyState(
+    val propertyId: String,
+    val databaseId: String,
+    val name: String,
+    val type: String,
+    val configJson: String,
+    val clock: CrdtOpId
+)
+
+data class CrdtDbCellState(
+    val pageId: String,
+    val propertyId: String,
+    val valueJson: String,
+    val clock: CrdtOpId
+)
+
+data class CrdtCommentState(
+    val commentId: String,
+    val pageId: String,
+    val blockId: String?,
+    val authorId: String,
+    val authorName: String,
+    val authorDomainAccount: String?,
+    val body: String,
+    val timestampUtcMs: Long
+)
+
+/**
+ * Operational CRDT engine 100% compatible with Windows `CrdtDocumentEngine.cs`:
+ * VectorClock + Lamport + deterministic PeerId tie-breaker, RGA text, blocks,
+ * page metadata (`SetPageMeta`), DB properties/cells, comments, deduplication, and RevisionEntry attribution.
  */
 class CrdtDocumentEngine(private val localPeerId: String) {
+    init {
+        require(localPeerId.isNotBlank()) { "Local peer ID is required." }
+    }
+
     private var lamport = 0L
     private var seq = 0L
     private val vectorClock = VectorClock()
     private val seenOpIds = HashSet<CrdtOpId>()
     private val log = mutableListOf<CrdtOperation>()
+    private val blocks = HashMap<String, CrdtBlockState>()
+    private val dbProperties = HashMap<String, CrdtDbPropertyState>()
+    private val dbCells = HashMap<Pair<String, String>, CrdtDbCellState>()
+    private val comments = HashMap<String, CrdtCommentState>()
+    private val gate = Any()
 
-    // Materialized block text state keyed by blockId
-    private val blockTexts = mutableMapOf<String, String>()
-    private val deletedBlocks = HashSet<String>()
+    @Volatile var onRevisionRecorded: ((RevisionEntry) -> Unit)? = null
+    @Volatile var onLocalOperationsGenerated: ((List<CrdtOperation>) -> Unit)? = null
 
-    @Synchronized
+    val lamportClock: Long get() = synchronized(gate) { lamport }
+
+    fun allOperations(): List<CrdtOperation> = synchronized(gate) { log.toList() }
+
+    fun getBlockText(blockId: String): String = synchronized(gate) { blocks[blockId]?.text?.getText() ?: "" }
+
+    fun getBlock(blockId: String): CrdtBlockState? = synchronized(gate) { blocks[blockId] }
+
+    fun nextOpId(): CrdtOpId = synchronized(gate) {
+        lamport++
+        seq++
+        vectorClock.increment(localPeerId)
+        CrdtOpId(lamport, localPeerId, seq)
+    }
+
+    fun createPageMetaUpdate(
+        sectionPageId: String,
+        pageId: String,
+        metaKey: String,
+        metaValue: String?,
+        authorId: String,
+        authorName: String,
+        authorDomainAccount: String? = null,
+        authorPublicKey: String? = null
+    ): CrdtOperation {
+        val op = synchronized(gate) {
+            val id = nextOpId()
+            CrdtOperation(
+                id = id,
+                kind = CrdtOpKind.PAGE_META_UPDATE,
+                sectionPageId = sectionPageId,
+                pageId = pageId,
+                blockId = pageId,
+                authorId = authorId,
+                authorName = authorName,
+                authorDomainAccount = authorDomainAccount,
+                authorPublicKey = authorPublicKey,
+                timestampUtcMs = System.currentTimeMillis(),
+                metaKey = metaKey,
+                metaValue = metaValue,
+                vectorClock = vectorClock.snapshot()
+            ).also { applyOperation(it, isRemote = false) }
+        }
+        onLocalOperationsGenerated?.invoke(listOf(op))
+        return op
+    }
+
+    fun createBlockInsert(
+        sectionPageId: String,
+        pageId: String,
+        blockId: String,
+        parentId: String?,
+        sortKey: String,
+        blockType: String,
+        authorId: String,
+        authorName: String,
+        authorDomainAccount: String? = null,
+        authorPublicKey: String? = null,
+        propsJson: String? = "{}"
+    ): CrdtOperation {
+        val op = synchronized(gate) {
+            val id = nextOpId()
+            CrdtOperation(
+                id = id,
+                kind = CrdtOpKind.BLOCK_INSERT,
+                sectionPageId = sectionPageId,
+                pageId = pageId,
+                blockId = blockId,
+                authorId = authorId,
+                authorName = authorName,
+                authorDomainAccount = authorDomainAccount,
+                authorPublicKey = authorPublicKey,
+                timestampUtcMs = System.currentTimeMillis(),
+                parentId = parentId,
+                sortKey = sortKey,
+                blockType = blockType,
+                propsJson = propsJson ?: "{}",
+                vectorClock = vectorClock.snapshot()
+            ).also { applyOperation(it, isRemote = false) }
+        }
+        onLocalOperationsGenerated?.invoke(listOf(op))
+        return op
+    }
+
+    fun createBlockMove(
+        sectionPageId: String,
+        pageId: String,
+        blockId: String,
+        parentId: String?,
+        sortKey: String,
+        authorId: String,
+        authorName: String,
+        authorDomainAccount: String? = null,
+        authorPublicKey: String? = null
+    ): CrdtOperation {
+        val op = synchronized(gate) {
+            val id = nextOpId()
+            CrdtOperation(
+                id = id,
+                kind = CrdtOpKind.BLOCK_MOVE,
+                sectionPageId = sectionPageId,
+                pageId = pageId,
+                blockId = blockId,
+                authorId = authorId,
+                authorName = authorName,
+                authorDomainAccount = authorDomainAccount,
+                authorPublicKey = authorPublicKey,
+                timestampUtcMs = System.currentTimeMillis(),
+                parentId = parentId,
+                sortKey = sortKey,
+                vectorClock = vectorClock.snapshot()
+            ).also { applyOperation(it, isRemote = false) }
+        }
+        onLocalOperationsGenerated?.invoke(listOf(op))
+        return op
+    }
+
+    fun createBlockDelete(
+        sectionPageId: String,
+        pageId: String,
+        blockId: String,
+        authorId: String,
+        authorName: String,
+        authorDomainAccount: String? = null,
+        authorPublicKey: String? = null
+    ): CrdtOperation {
+        val op = synchronized(gate) {
+            val id = nextOpId()
+            CrdtOperation(
+                id = id,
+                kind = CrdtOpKind.BLOCK_DELETE,
+                sectionPageId = sectionPageId,
+                pageId = pageId,
+                blockId = blockId,
+                authorId = authorId,
+                authorName = authorName,
+                authorDomainAccount = authorDomainAccount,
+                authorPublicKey = authorPublicKey,
+                timestampUtcMs = System.currentTimeMillis(),
+                vectorClock = vectorClock.snapshot()
+            ).also { applyOperation(it, isRemote = false) }
+        }
+        onLocalOperationsGenerated?.invoke(listOf(op))
+        return op
+    }
+
+    fun createBlockTypeChange(
+        sectionPageId: String,
+        pageId: String,
+        blockId: String,
+        blockType: String,
+        authorId: String,
+        authorName: String,
+        authorDomainAccount: String? = null,
+        authorPublicKey: String? = null
+    ): CrdtOperation {
+        val op = synchronized(gate) {
+            val id = nextOpId()
+            CrdtOperation(
+                id = id,
+                kind = CrdtOpKind.BLOCK_TYPE_CHANGE,
+                sectionPageId = sectionPageId,
+                pageId = pageId,
+                blockId = blockId,
+                authorId = authorId,
+                authorName = authorName,
+                authorDomainAccount = authorDomainAccount,
+                authorPublicKey = authorPublicKey,
+                timestampUtcMs = System.currentTimeMillis(),
+                blockType = blockType,
+                vectorClock = vectorClock.snapshot()
+            ).also { applyOperation(it, isRemote = false) }
+        }
+        onLocalOperationsGenerated?.invoke(listOf(op))
+        return op
+    }
+
+    fun createTextInsert(
+        sectionPageId: String,
+        pageId: String,
+        blockId: String,
+        visibleIndex: Int,
+        text: String,
+        authorId: String,
+        authorName: String,
+        authorDomainAccount: String? = null,
+        authorPublicKey: String? = null
+    ): List<CrdtOperation> {
+        if (text.isEmpty()) return emptyList()
+        val generated = mutableListOf<CrdtOperation>()
+        synchronized(gate) {
+            val block = getOrCreateBlock(pageId, blockId)
+            var anchor = if (visibleIndex <= 0) null else block.text.getOpIdAtVisibleIndex(visibleIndex - 1)
+            val caretRef = intArrayOf(visibleIndex)
+            for (ch in text) {
+                val id = nextOpId()
+                val op = CrdtOperation(
+                    id = id,
+                    kind = CrdtOpKind.TEXT_INSERT,
+                    sectionPageId = sectionPageId,
+                    pageId = pageId,
+                    blockId = blockId,
+                    authorId = authorId,
+                    authorName = authorName,
+                    authorDomainAccount = authorDomainAccount,
+                    authorPublicKey = authorPublicKey,
+                    timestampUtcMs = System.currentTimeMillis(),
+                    anchorOpId = anchor,
+                    textValue = ch.toString(),
+                    vectorClock = vectorClock.snapshot()
+                )
+                applyOperation(op, isRemote = false, caretRef = caretRef)
+                generated.add(op)
+                anchor = id
+            }
+        }
+        if (generated.isNotEmpty()) onLocalOperationsGenerated?.invoke(generated)
+        return generated
+    }
+
+    fun createTextDelete(
+        sectionPageId: String,
+        pageId: String,
+        blockId: String,
+        visibleIndex: Int,
+        length: Int,
+        authorId: String,
+        authorName: String,
+        authorDomainAccount: String? = null,
+        authorPublicKey: String? = null
+    ): List<CrdtOperation> {
+        if (length <= 0) return emptyList()
+        val generated = mutableListOf<CrdtOperation>()
+        synchronized(gate) {
+            val block = getOrCreateBlock(pageId, blockId)
+            val caretRef = intArrayOf(visibleIndex)
+            for (i in 0 until length) {
+                val target = block.text.getOpIdAtVisibleIndex(visibleIndex) ?: break
+                val id = nextOpId()
+                val op = CrdtOperation(
+                    id = id,
+                    kind = CrdtOpKind.TEXT_DELETE,
+                    sectionPageId = sectionPageId,
+                    pageId = pageId,
+                    blockId = blockId,
+                    authorId = authorId,
+                    authorName = authorName,
+                    authorDomainAccount = authorDomainAccount,
+                    authorPublicKey = authorPublicKey,
+                    timestampUtcMs = System.currentTimeMillis(),
+                    targetOpId = target,
+                    vectorClock = vectorClock.snapshot()
+                )
+                applyOperation(op, isRemote = false, caretRef = caretRef)
+                generated.add(op)
+            }
+        }
+        if (generated.isNotEmpty()) onLocalOperationsGenerated?.invoke(generated)
+        return generated
+    }
+
+    fun createDatabaseCellSet(
+        sectionPageId: String,
+        rowPageId: String,
+        propertyId: String,
+        valueJson: String,
+        authorId: String,
+        authorName: String,
+        authorDomainAccount: String? = null,
+        authorPublicKey: String? = null
+    ): CrdtOperation {
+        val op = synchronized(gate) {
+            val id = nextOpId()
+            CrdtOperation(
+                id = id,
+                kind = CrdtOpKind.DATABASE_CELL_SET,
+                sectionPageId = sectionPageId,
+                pageId = rowPageId,
+                blockId = rowPageId,
+                authorId = authorId,
+                authorName = authorName,
+                authorDomainAccount = authorDomainAccount,
+                authorPublicKey = authorPublicKey,
+                timestampUtcMs = System.currentTimeMillis(),
+                propertyId = propertyId,
+                cellValueJson = valueJson,
+                vectorClock = vectorClock.snapshot()
+            ).also { applyOperation(it, isRemote = false) }
+        }
+        onLocalOperationsGenerated?.invoke(listOf(op))
+        return op
+    }
+
+    fun createCommentAdd(
+        sectionPageId: String,
+        pageId: String,
+        blockId: String?,
+        commentId: String,
+        body: String,
+        authorId: String,
+        authorName: String,
+        authorDomainAccount: String? = null,
+        authorPublicKey: String? = null
+    ): CrdtOperation {
+        val op = synchronized(gate) {
+            val id = nextOpId()
+            CrdtOperation(
+                id = id,
+                kind = CrdtOpKind.COMMENT_ADD,
+                sectionPageId = sectionPageId,
+                pageId = pageId,
+                blockId = blockId ?: pageId,
+                authorId = authorId,
+                authorName = authorName,
+                authorDomainAccount = authorDomainAccount,
+                authorPublicKey = authorPublicKey,
+                timestampUtcMs = System.currentTimeMillis(),
+                commentId = commentId,
+                commentBody = body,
+                vectorClock = vectorClock.snapshot()
+            ).also { applyOperation(it, isRemote = false) }
+        }
+        onLocalOperationsGenerated?.invoke(listOf(op))
+        return op
+    }
+
+    /**
+     * Convenience wrapper preserving backward compatibility for unit tests.
+     */
     fun createLocalOp(
         kind: Int,
         sectionPageId: String,
@@ -109,70 +599,170 @@ class CrdtDocumentEngine(private val localPeerId: String) {
         textValue: String? = null,
         blockType: String? = null
     ): CrdtOperation {
-        lamport++
-        seq++
-        vectorClock.increment(localPeerId)
-        val op = CrdtOperation(
-            id = CrdtOpId(lamport, localPeerId, seq),
-            kind = kind,
-            sectionPageId = sectionPageId,
-            pageId = pageId,
-            blockId = blockId,
-            authorId = localPeerId,
-            authorName = authorName,
-            timestampUtcMs = System.currentTimeMillis(),
-            blockType = blockType,
-            textValue = textValue,
-            vectorClock = vectorClock.snapshot()
-        )
-        applyOperation(op, ShareAccessLevel.EDIT)
-        return op
+        return when (kind) {
+            CrdtOpKind.TEXT_INSERT -> createTextInsert(
+                sectionPageId, pageId, blockId, getBlockText(blockId).length, textValue.orEmpty(),
+                localPeerId, authorName
+            ).last()
+            CrdtOpKind.BLOCK_DELETE -> createBlockDelete(sectionPageId, pageId, blockId, localPeerId, authorName)
+            else -> createBlockInsert(sectionPageId, pageId, blockId, pageId, "a0", blockType ?: "paragraph", localPeerId, authorName)
+        }
     }
 
-    @Synchronized
     fun applyOperation(op: CrdtOperation, senderAccess: ShareAccessLevel): Boolean {
-        if (senderAccess != ShareAccessLevel.EDIT) {
-            return false // Protocol-level ReadOnly enforcement
-        }
-        if (!seenOpIds.add(op.id)) {
-            return false // Deduplicate echo loops
-        }
-        if (op.id.lamport > lamport) lamport = op.id.lamport
-        vectorClock.merge(op.vectorClock)
-        log.add(op)
-        log.sortBy { it.id }
-        rebuildMaterializedState()
-        return true
+        if (senderAccess != ShareAccessLevel.EDIT) return false
+        return applyOperation(op, isRemote = true)
     }
 
-    private fun rebuildMaterializedState() {
-        blockTexts.clear()
-        deletedBlocks.clear()
-        for (op in log) {
+    fun applyOperation(op: CrdtOperation, isRemote: Boolean, caretRef: IntArray = intArrayOf(0)): Boolean {
+        var revision: RevisionEntry? = null
+        synchronized(gate) {
+            if (!seenOpIds.add(op.id)) return false
+            lamport = maxOf(lamport, op.id.lamport) + 1L
+            vectorClock.merge(op.vectorClock)
+            log.add(op)
+
             when (op.kind) {
-                CrdtOpKind.BLOCK_DELETE -> deletedBlocks.add(op.blockId)
-                CrdtOpKind.BLOCK_INSERT, CrdtOpKind.TEXT_INSERT -> {
-                    if (!deletedBlocks.contains(op.blockId)) {
-                        val cur = blockTexts[op.blockId] ?: ""
-                        blockTexts[op.blockId] = if (op.kind == CrdtOpKind.BLOCK_INSERT) {
-                            op.textValue.orEmpty()
+                CrdtOpKind.BLOCK_INSERT -> {
+                    val b = getOrCreateBlock(op.pageId, op.blockId)
+                    if (op.id >= b.insertClock) {
+                        b.pageId = op.pageId
+                        b.parentId = op.parentId
+                        b.sortKey = op.sortKey ?: b.sortKey
+                        b.blockType = op.blockType ?: b.blockType
+                        b.propsJson = op.propsJson ?: b.propsJson
+                        b.insertClock = op.id
+                        b.moveClock = op.id
+                        b.typeClock = op.id
+                        if (op.id > b.deleteClock) b.isDeleted = false
+                    }
+                    revision = makeRevision(op, RevisionAction.CREATED, null, b.blockType)
+                }
+                CrdtOpKind.BLOCK_MOVE -> {
+                    val b = getOrCreateBlock(op.pageId, op.blockId)
+                    if (op.id >= b.moveClock) {
+                        b.parentId = op.parentId
+                        b.sortKey = op.sortKey ?: b.sortKey
+                        b.moveClock = op.id
+                    }
+                    revision = makeRevision(op, RevisionAction.MOVED, null, b.sortKey)
+                }
+                CrdtOpKind.BLOCK_DELETE -> {
+                    val b = getOrCreateBlock(op.pageId, op.blockId)
+                    if (op.id >= b.deleteClock) {
+                        b.isDeleted = true
+                        b.deleteClock = op.id
+                    }
+                    revision = makeRevision(op, RevisionAction.DELETED, null, null)
+                }
+                CrdtOpKind.BLOCK_TYPE_CHANGE -> {
+                    val b = getOrCreateBlock(op.pageId, op.blockId)
+                    val prev = b.blockType
+                    if (op.id >= b.typeClock && op.blockType != null) {
+                        b.blockType = op.blockType
+                        b.typeClock = op.id
+                    }
+                    revision = makeRevision(op, RevisionAction.UPDATED, prev, b.blockType)
+                }
+                CrdtOpKind.TEXT_INSERT -> {
+                    val b = getOrCreateBlock(op.pageId, op.blockId)
+                    val prevText = b.text.getText()
+                    val textVal = op.textValue
+                    if (!textVal.isNullOrEmpty()) {
+                        val ch = textVal[0]
+                        if (!b.text.applyInsert(op.id, op.anchorOpId, ch, caretRef)) {
+                            b.text.queuePending(op)
                         } else {
-                            cur + op.textValue.orEmpty()
+                            b.text.drainPending(caretRef)
                         }
                     }
+                    revision = makeRevision(op, RevisionAction.UPDATED, prevText, b.text.getText())
                 }
                 CrdtOpKind.TEXT_DELETE -> {
-                    val cur = blockTexts[op.blockId] ?: ""
-                    val count = op.textValue?.length ?: 1
-                    blockTexts[op.blockId] = cur.dropLast(count.coerceAtMost(cur.length))
+                    val b = getOrCreateBlock(op.pageId, op.blockId)
+                    val prevText = b.text.getText()
+                    val target = op.targetOpId
+                    if (target != null) {
+                        if (!b.text.applyDelete(target, caretRef)) {
+                            b.text.queuePending(op)
+                        } else {
+                            b.text.drainPending(caretRef)
+                        }
+                    }
+                    revision = makeRevision(op, RevisionAction.UPDATED, prevText, b.text.getText())
+                }
+                CrdtOpKind.PAGE_META_UPDATE -> {
+                    revision = makeRevision(op, RevisionAction.PROPERTY_CHANGED, op.metaKey, op.metaValue)
+                }
+                CrdtOpKind.DATABASE_PROPERTY_UPSERT -> {
+                    val propId = op.propertyId
+                    if (propId != null) {
+                        val existing = dbProperties[propId]
+                        if (existing == null || op.id >= existing.clock) {
+                            dbProperties[propId] = CrdtDbPropertyState(
+                                propertyId = propId,
+                                databaseId = op.pageId,
+                                name = op.propertyName ?: "",
+                                type = op.propertyType ?: "text",
+                                configJson = op.propertyConfigJson ?: "{}",
+                                clock = op.id
+                            )
+                        }
+                        revision = makeRevision(op, RevisionAction.PROPERTY_CHANGED, existing?.name, op.propertyName)
+                    }
+                }
+                CrdtOpKind.DATABASE_CELL_SET -> {
+                    val propId = op.propertyId
+                    if (propId != null) {
+                        val key = op.pageId to propId
+                        val existing = dbCells[key]
+                        if (existing == null || op.id >= existing.clock) {
+                            dbCells[key] = CrdtDbCellState(op.pageId, propId, op.cellValueJson ?: "null", op.id)
+                        }
+                        revision = makeRevision(op, RevisionAction.PROPERTY_CHANGED, existing?.valueJson, op.cellValueJson)
+                    }
+                }
+                CrdtOpKind.COMMENT_ADD -> {
+                    val cid = op.commentId
+                    if (cid != null && !comments.containsKey(cid)) {
+                        comments[cid] = CrdtCommentState(
+                            commentId = cid,
+                            pageId = op.pageId,
+                            blockId = if (op.blockId == op.pageId) null else op.blockId,
+                            authorId = op.authorId,
+                            authorName = op.authorName,
+                            authorDomainAccount = op.authorDomainAccount,
+                            body = op.commentBody ?: "",
+                            timestampUtcMs = op.timestampUtcMs
+                        )
+                        revision = makeRevision(op, RevisionAction.COMMENTED, null, op.commentBody)
+                    }
                 }
             }
         }
+        if (isRemote && revision != null) {
+            onRevisionRecorded?.invoke(revision!!)
+        }
+        return true
     }
 
-    @Synchronized
-    fun getBlockText(blockId: String): String = blockTexts[blockId] ?: ""
+    private fun getOrCreateBlock(pageId: String, blockId: String): CrdtBlockState =
+        blocks.getOrPut(blockId) { CrdtBlockState(blockId).also { it.pageId = pageId } }
 
-    @Synchronized
-    fun allOperations(): List<CrdtOperation> = log.toList()
+    private fun makeRevision(op: CrdtOperation, action: RevisionAction, prev: String?, next: String?): RevisionEntry =
+        RevisionEntry(
+            id = "${op.id.lamport}-${op.id.peerId}-${op.id.seq}",
+            pageId = op.pageId,
+            blockId = op.blockId,
+            action = action,
+            authorId = op.authorId,
+            authorName = op.authorName,
+            authorDomain = op.authorDomainAccount,
+            authorKey = op.authorPublicKey,
+            timestamp = op.timestampUtcMs,
+            groupStart = op.timestampUtcMs,
+            previousJson = prev,
+            newJson = next,
+            signature = null
+        )
 }

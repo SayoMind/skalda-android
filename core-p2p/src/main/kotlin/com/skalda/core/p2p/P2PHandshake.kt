@@ -5,7 +5,8 @@ import java.security.SecureRandom
 import java.util.Base64
 
 /**
- * Mutual Ed25519 challenge-response handshake (no anonymous P2P allowed).
+ * Mutual Ed25519 challenge-response handshake 100% wire-compatible with Skalda Windows `v0.2.2-alpha.1`
+ * (`P2PTransport.cs`). Anonymous P2P is strictly prohibited.
  */
 object P2PHandshake {
     private val rng = SecureRandom()
@@ -16,6 +17,27 @@ object P2PHandshake {
         return Base64.getEncoder().encodeToString(bytes)
     }
 
+    /**
+     * Windows `P2PTransportHost.ComputeKeyFingerprint`: first 16 lowercase hex chars of SHA-256(publicKey).
+     */
+    fun computeWireFingerprint(publicKey: ByteArray): String =
+        Ed25519Engine.computeFingerprint(publicKey).take(16)
+
+    fun computeWireFingerprintFromBase64(publicKeyBase64: String): String =
+        computeWireFingerprint(Base64.getDecoder().decode(publicKeyBase64))
+
+    fun fingerprintMatches(publicKeyBase64: String, claimedFingerprint: String): Boolean {
+        val full = runCatching { Ed25519Engine.computeFingerprintFromBase64(publicKeyBase64) }.getOrNull() ?: return false
+        val short = full.take(16)
+        return claimedFingerprint.equals(short, ignoreCase = true) || claimedFingerprint.equals(full, ignoreCase = true)
+    }
+
+    fun hostTranscript(clientNonceBase64: String, serverNonceBase64: String, tlsThumbprint: String, hostPeerId: String): ByteArray =
+        "$clientNonceBase64|$serverNonceBase64|$tlsThumbprint|$hostPeerId".toByteArray(Charsets.UTF_8)
+
+    fun clientTranscript(serverNonceBase64: String, clientNonceBase64: String, tlsThumbprint: String, clientPeerId: String): ByteArray =
+        "$serverNonceBase64|$clientNonceBase64|$tlsThumbprint|$clientPeerId".toByteArray(Charsets.UTF_8)
+
     fun buildHostChallenge(
         hostIdentity: PeerIdentity,
         hostPrivateSeed: ByteArray,
@@ -23,7 +45,7 @@ object P2PHandshake {
         tlsThumbprint: String
     ): HandshakeChallengePayload {
         val serverNonce = generateNonceBase64()
-        val transcript = "skalda-p2p-host|$clientNonceBase64|$serverNonce|$tlsThumbprint".toByteArray(Charsets.UTF_8)
+        val transcript = hostTranscript(clientNonceBase64, serverNonce, tlsThumbprint, hostIdentity.peerId)
         val sig = Ed25519Engine.signBase64(hostPrivateSeed, transcript)
         return HandshakeChallengePayload(
             hostIdentity = hostIdentity,
@@ -34,17 +56,26 @@ object P2PHandshake {
     }
 
     fun verifyHostChallengeAndBuildProof(
+        clientIdentity: PeerIdentity,
         clientPrivateSeed: ByteArray,
         clientNonceBase64: String,
-        challenge: HandshakeChallengePayload
+        challenge: HandshakeChallengePayload,
+        expectedTlsThumbprint: String? = null
     ): HandshakeProofPayload? {
+        if (expectedTlsThumbprint != null && !challenge.tlsThumbprint.equals(expectedTlsThumbprint, ignoreCase = true)) {
+            return null
+        }
+        if (!fingerprintMatches(challenge.hostIdentity.publicKeyBase64, challenge.hostIdentity.keyFingerprint)) {
+            return null
+        }
         val hostSig = challenge.hostProofSignatureBase64 ?: return null
-        val transcript = "skalda-p2p-host|$clientNonceBase64|${challenge.serverNonceBase64}|${challenge.tlsThumbprint}".toByteArray(Charsets.UTF_8)
-        val ok = Ed25519Engine.verifyBase64(challenge.hostIdentity.publicKeyBase64, transcript, hostSig)
-        if (!ok) return null
+        val hTranscript = hostTranscript(clientNonceBase64, challenge.serverNonceBase64, challenge.tlsThumbprint, challenge.hostIdentity.peerId)
+        if (!Ed25519Engine.verifyBase64(challenge.hostIdentity.publicKeyBase64, hTranscript, hostSig)) {
+            return null
+        }
 
-        val clientTranscript = "skalda-p2p-client|$clientNonceBase64|${challenge.serverNonceBase64}|${challenge.tlsThumbprint}".toByteArray(Charsets.UTF_8)
-        return HandshakeProofPayload(Ed25519Engine.signBase64(clientPrivateSeed, clientTranscript))
+        val cTranscript = clientTranscript(challenge.serverNonceBase64, clientNonceBase64, challenge.tlsThumbprint, clientIdentity.peerId)
+        return HandshakeProofPayload(Ed25519Engine.signBase64(clientPrivateSeed, cTranscript))
     }
 
     fun verifyClientProof(
@@ -54,7 +85,7 @@ object P2PHandshake {
         tlsThumbprint: String,
         proof: HandshakeProofPayload
     ): Boolean {
-        val transcript = "skalda-p2p-client|$clientNonceBase64|$serverNonceBase64|$tlsThumbprint".toByteArray(Charsets.UTF_8)
+        val transcript = clientTranscript(serverNonceBase64, clientNonceBase64, tlsThumbprint, clientIdentity.peerId)
         return Ed25519Engine.verifyBase64(clientIdentity.publicKeyBase64, transcript, proof.clientProofSignatureBase64)
     }
 }

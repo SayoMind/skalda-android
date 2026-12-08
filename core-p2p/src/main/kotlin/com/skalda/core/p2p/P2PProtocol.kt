@@ -4,6 +4,7 @@ import com.skalda.core.storage.AssetChunkManifest
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import java.time.Instant
 
 object P2PMessageType {
     const val HANDSHAKE_HELLO = 1
@@ -15,6 +16,9 @@ object P2PMessageType {
     const val CRDT_OPERATIONS = 20
     const val CRDT_SNAPSHOT_REQUEST = 21
     const val CRDT_SNAPSHOT_RESPONSE = 22
+    const val SECTION_TREE_SYNC = 23
+    const val SECTION_FORK_REQUEST = 24
+    const val SECTION_FORK_RESPONSE = 25
     const val PRESENCE_UPDATE = 30
     const val CHUNK_MANIFEST_REQUEST = 40
     const val CHUNK_MANIFEST_RESPONSE = 41
@@ -34,6 +38,7 @@ data class P2PMessage(
         val json = Json {
             ignoreUnknownKeys = true
             encodeDefaults = true
+            explicitNulls = false
         }
 
         inline fun <reified T> create(type: Int, payload: T, correlationId: String? = null): P2PMessage =
@@ -54,7 +59,17 @@ enum class ShareAccessLevel(val wireValue: Int) {
 
 enum class ShareAdmissionMode(val wireValue: Int) {
     MANUAL_APPROVAL(0),
-    AD_DOMAIN_OR_GROUP(1)
+    AD_DOMAIN_OR_GROUP(1);
+
+    companion object {
+        fun fromWire(v: Int): ShareAdmissionMode = entries.firstOrNull { it.wireValue == v } ?: MANUAL_APPROVAL
+    }
+}
+
+enum class RemoteSectionStatus {
+    ONLINE,
+    RECONNECTING,
+    OFFLINE
 }
 
 @Serializable
@@ -120,8 +135,8 @@ data class PeerPresenceState(
     val blockId: String? = null,
     val caretOffset: Int = 0,
     val accessLevel: Int = ShareAccessLevel.READ_ONLY.wireValue,
-    val baseColorHex: String = "#60A5FA",
-    val updatedAtUtcMs: Long = System.currentTimeMillis()
+    val baseColorHex: String = "#2563EB",
+    val updatedAtUtc: String = Instant.now().toString()
 )
 
 @Serializable
@@ -156,6 +171,16 @@ data class AccessDecisionPayload(
 data class CrdtOperationsPayload(val sectionPageId: String, val operations: List<CrdtOperation>)
 
 @Serializable
+data class CrdtSnapshotRequestPayload(val sectionPageId: String)
+
+@Serializable
+data class CrdtSnapshotResponsePayload(
+    val sectionPageId: String,
+    val operations: List<CrdtOperation>,
+    val referencedAssetHashes: List<String> = emptyList()
+)
+
+@Serializable
 data class PresenceUpdatePayload(val state: PeerPresenceState)
 
 @Serializable
@@ -185,3 +210,116 @@ data class ChunkDataResponsePayload(
 
 @Serializable
 data class KickRevokePayload(val reason: String)
+
+@Serializable
+data class P2PErrorPayload(val code: String, val message: String)
+
+@Serializable
+data class RemotePageNode(
+    val pageId: String,
+    val parentPageId: String?,
+    val title: String,
+    val icon: String? = null,
+    val cover: String? = null,
+    val sortKey: String,
+    val isDatabase: Boolean
+)
+
+@Serializable
+data class SectionTreeSyncPayload(
+    val sectionPageId: String,
+    val sectionTitle: String,
+    val hostPeerId: String,
+    val hostDisplayName: String,
+    val hostMachineName: String,
+    val accessLevel: Int,
+    val pages: List<RemotePageNode>
+)
+
+@Serializable
+data class SectionForkRequestPayload(
+    val pageId: String,
+    val includeSubpages: Boolean
+)
+
+@Serializable
+data class SectionForkPageDto(
+    val id: String,
+    val title: String,
+    val icon: String? = null,
+    val cover: String? = null,
+    val coverOffset: Double = 0.5,
+    val font: String = "sans",
+    val smallText: Boolean = false,
+    val fullWidth: Boolean = false,
+    val background: String? = null,
+    val headingSpacing: String = "normal"
+)
+
+@Serializable
+data class SectionForkBlockDto(
+    val id: String,
+    val type: String,
+    val parentId: String? = null,
+    val pageId: String? = null,
+    val sortKey: String,
+    val contentJson: String,
+    val propsJson: String,
+    val createdAt: Long,
+    val updatedAt: Long
+)
+
+@Serializable
+data class SectionForkDbPropDto(
+    val id: String,
+    val databaseId: String,
+    val name: String,
+    val type: String,
+    val configJson: String,
+    val sortKey: String
+)
+
+@Serializable
+data class SectionForkDbViewDto(
+    val id: String,
+    val databaseId: String,
+    val ownerBlock: String? = null,
+    val name: String,
+    val type: String,
+    val configJson: String,
+    val sortKey: String
+)
+
+@Serializable
+data class SectionForkDbValDto(
+    val pageId: String,
+    val propertyId: String,
+    val valueJson: String
+)
+
+@Serializable
+data class SectionForkResponsePayload(
+    val rootPageId: String,
+    val found: Boolean,
+    val pages: List<SectionForkPageDto> = emptyList(),
+    val blocks: List<SectionForkBlockDto> = emptyList(),
+    val dbProperties: List<SectionForkDbPropDto> = emptyList(),
+    val dbViews: List<SectionForkDbViewDto> = emptyList(),
+    val dbValues: List<SectionForkDbValDto> = emptyList(),
+    val assetHashes: List<String> = emptyList(),
+    val error: String? = null
+)
+
+data class AssetTransferProgress(
+    val assetHash: String,
+    val fileName: String,
+    val completedChunks: Int,
+    val totalChunks: Int,
+    val totalBytes: Long,
+    val isCompleted: Boolean,
+    val error: String? = null
+) {
+    val ratio: Double
+        get() = if (totalChunks <= 0) (if (isCompleted) 1.0 else 0.0)
+        else (completedChunks.toDouble() / totalChunks.toDouble()).coerceIn(0.0, 1.0)
+}
