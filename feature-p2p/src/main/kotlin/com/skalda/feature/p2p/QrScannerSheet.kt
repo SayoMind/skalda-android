@@ -10,157 +10,266 @@ import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.QrCode2
+import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.zxing.*
 import com.google.zxing.common.HybridBinarizer
+import com.skalda.core.designsystem.LocalSkaldaPalette
+import com.skalda.core.designsystem.OneUiSquircleIsland
+import com.skalda.core.designsystem.OneUiTonalIconButton
+import com.skalda.core.designsystem.SkaldaPrimaryButton
+import com.skalda.core.designsystem.SkaldaSelectablePill
+import com.skalda.core.designsystem.R as DsR
 import com.skalda.core.p2p.P2PConnectUri
 import com.skalda.core.p2p.P2PQrPayload
 import java.util.concurrent.Executors
 
 /**
- * One UI 9 CameraX + ZXing QR Code Scanner bottom sheet for `skalda-p2p://` pairing URIs.
- * Requests `CAMERA` permission cleanly and gracefully falls back to manual URI paste if denied.
+ * Unified One UI 9 QR Pairing Bottom Sheet combining:
+ * 1. "My QR Code" (ready to scan from Windows PC or another phone)
+ * 2. "Scan Camera" (CameraX + ZXing live scanner with clean link paste fallback)
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun QrScannerBottomSheet(
+fun QrPairingBottomSheet(
+    myQrPayload: String?,
+    pageTitle: String,
+    initialScanTab: Boolean = false,
     onQrScanned: (P2PConnectUri) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val palette = LocalSkaldaPalette.current
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    var scanMode by remember { mutableStateOf(initialScanTab || myQrPayload == null) }
+
     var hasCameraPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         )
     }
-    var permissionDenied by remember { mutableStateOf(false) }
     var manualUri by remember { mutableStateOf("") }
-    var parseError by remember { mutableStateOf<String?>(null) }
+    var parseError by remember { mutableStateOf(false) }
     var handled by remember { mutableStateOf(false) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasCameraPermission = granted
-        if (!granted) permissionDenied = true
     }
 
-    LaunchedEffect(Unit) {
-        if (!hasCameraPermission) {
+    LaunchedEffect(scanMode) {
+        if (scanMode && !hasCameraPermission) {
             permissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = palette.elevatedMenuSurface,
+        contentColor = palette.inkPrimary
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .imePadding()
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Scan Skalda P2P QR", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                IconButton(onClick = onDismiss) {
-                    Icon(Icons.Outlined.Close, contentDescription = "Close")
+                Text(
+                    text = stringResource(DsR.string.p2p_qr_sheet_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.inkPrimary,
+                    modifier = Modifier.weight(1f)
+                )
+                OneUiTonalIconButton(
+                    icon = Icons.Outlined.Close,
+                    contentDescription = stringResource(DsR.string.common_close),
+                    onClick = onDismiss
+                )
+            }
+
+            if (myQrPayload != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    SkaldaSelectablePill(
+                        text = stringResource(DsR.string.p2p_qr_tab_my),
+                        selected = !scanMode,
+                        icon = Icons.Outlined.QrCode2,
+                        onClick = { scanMode = false },
+                        modifier = Modifier.weight(1f)
+                    )
+                    SkaldaSelectablePill(
+                        text = stringResource(DsR.string.p2p_qr_tab_scan),
+                        selected = scanMode,
+                        icon = Icons.Outlined.QrCodeScanner,
+                        onClick = { scanMode = true },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
 
-            if (hasCameraPermission) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(260.dp)
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                    contentAlignment = Alignment.Center
+            if (!scanMode && myQrPayload != null) {
+                val bitmap = remember(myQrPayload) { renderQrBitmap(myQrPayload, 560) }
+                OneUiSquircleIsland(
+                    containerColor = palette.cardSurface,
+                    contentPadding = PaddingValues(20.dp)
                 ) {
-                    CameraQrPreview(
-                        lifecycleOwner = lifecycleOwner,
-                        onRawText = { raw ->
-                            if (!handled) {
-                                val parsed = P2PQrPayload.tryParseUri(raw)
-                                if (parsed != null) {
-                                    handled = true
-                                    onQrScanned(parsed)
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = pageTitle,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.inkPrimary,
+                            textAlign = TextAlign.Center
+                        )
+                        if (bitmap != null) {
+                            Image(
+                                bitmap = bitmap.asImageBitmap(),
+                                contentDescription = stringResource(DsR.string.p2p_qr_tab_my),
+                                modifier = Modifier
+                                    .size(228.dp)
+                                    .clip(RoundedCornerShape(20.dp))
+                            )
+                        }
+                        Text(
+                            text = stringResource(DsR.string.p2p_qr_my_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.inkSecondary,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            } else {
+                if (hasCameraPermission) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(248.dp)
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(palette.tonalSurface),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CameraQrPreview(
+                                lifecycleOwner = lifecycleOwner,
+                                onRawText = { raw ->
+                                    if (!handled) {
+                                        val parsed = P2PQrPayload.tryParseUri(raw)
+                                        if (parsed != null) {
+                                            handled = true
+                                            onQrScanned(parsed)
+                                        }
+                                    }
                                 }
+                            )
+                        }
+                        Text(
+                            text = stringResource(DsR.string.p2p_qr_scan_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.inkSecondary,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                } else {
+                    OneUiSquircleIsland(
+                        containerColor = palette.cardSurface,
+                        contentPadding = PaddingValues(18.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                Icons.Outlined.CameraAlt,
+                                contentDescription = null,
+                                tint = palette.accentText,
+                                modifier = Modifier.size(32.dp)
+                            )
+                            Text(
+                                text = stringResource(DsR.string.p2p_camera_perm_needed),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = palette.inkPrimary,
+                                textAlign = TextAlign.Center
+                            )
+                            SkaldaPrimaryButton(
+                                text = stringResource(DsR.string.p2p_camera_perm_grant),
+                                onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) }
+                            )
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = manualUri,
+                    onValueChange = { manualUri = it; parseError = false },
+                    label = { Text(stringResource(DsR.string.p2p_paste_link_label)) },
+                    singleLine = true,
+                    isError = parseError,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (parseError) {
+                    Text(
+                        text = stringResource(DsR.string.p2p_invalid_uri),
+                        color = palette.dangerText,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    SkaldaPrimaryButton(
+                        text = stringResource(DsR.string.action_connect),
+                        onClick = {
+                            val parsed = P2PQrPayload.tryParseUri(manualUri)
+                            if (parsed == null) {
+                                parseError = true
+                            } else {
+                                onQrScanned(parsed)
                             }
                         }
                     )
-                }
-            } else {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(Icons.Outlined.CameraAlt, contentDescription = null, modifier = Modifier.size(32.dp))
-                        Text(
-                            text = if (permissionDenied) {
-                                "Camera permission denied. Paste a skalda-p2p:// link below or enable Camera in system settings."
-                            } else {
-                                "Camera permission is required to scan QR codes."
-                            },
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        Button(onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) }) {
-                            Text("Grant Camera Permission")
-                        }
-                    }
-                }
-            }
-
-            OutlinedTextField(
-                value = manualUri,
-                onValueChange = { manualUri = it; parseError = null },
-                label = { Text("Or paste skalda-p2p:// URI") },
-                singleLine = true,
-                isError = parseError != null,
-                modifier = Modifier.fillMaxWidth()
-            )
-            if (parseError != null) {
-                Text(parseError!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End
-            ) {
-                Button(onClick = {
-                    val parsed = P2PQrPayload.tryParseUri(manualUri)
-                    if (parsed == null) {
-                        parseError = "Invalid skalda-p2p:// URI"
-                    } else {
-                        onQrScanned(parsed)
-                    }
-                }) {
-                    Text("Connect")
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -173,7 +282,6 @@ private fun CameraQrPreview(
     lifecycleOwner: androidx.lifecycle.LifecycleOwner,
     onRawText: (String) -> Unit
 ) {
-    val context = LocalContext.current
     val executor = remember { Executors.newSingleThreadExecutor() }
     val reader = remember {
         MultiFormatReader().apply {

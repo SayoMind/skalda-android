@@ -22,8 +22,15 @@ android {
         applicationId = "com.skalda.android"
         minSdk = 29
         targetSdk = 36
-        versionCode = 20201
-        versionName = "0.2.2-pre-alpha.1"
+        versionCode = 20301
+        versionName = "0.2.3-pre-alpha.1"
+    }
+
+    androidResources {
+        localeFilters += listOf(
+            "en", "ru", "ar", "de", "es", "fr",
+            "it", "ja", "ko", "pt-rBR", "tr", "zh-rCN"
+        )
     }
 
     signingConfigs {

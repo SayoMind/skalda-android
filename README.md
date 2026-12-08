@@ -2,7 +2,7 @@
 
 **Offline-first block workspace, 6-view databases, OKLCH themes, and LAN P2P collaboration — built for Samsung One UI 9 & Android 16 (API 36).**
 
-> **Pre-Alpha Notice (`v0.2.2-pre-alpha.1`):** This is an early pre-alpha release. Keep regular `.skalda.zip` backups of your workspaces. Developed with AI assistance.
+> **Pre-Alpha Notice (`v0.2.3-pre-alpha.1`):** This is an early pre-alpha release. Keep regular `.skalda.zip` backups of your workspaces. Developed with AI assistance.
 
 Companion mobile client to the canonical Windows desktop application: **[Skalda (Windows)](https://github.com/SayoMind/Skalda-Windows)**.
 

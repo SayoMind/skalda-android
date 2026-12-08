@@ -1,221 +1,374 @@
 package com.skalda.feature.p2p
 
 import android.graphics.Bitmap
-import androidx.compose.foundation.Image
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
-import com.skalda.core.designsystem.OneUiSquircleIsland
+import com.skalda.core.designsystem.*
+import com.skalda.core.designsystem.R as DsR
 import com.skalda.core.model.PageMeta
 import com.skalda.core.model.UserProfile
 import com.skalda.core.p2p.*
 
 /**
- * One UI 9 Share Dialog for a page/section:
- * - Title ALWAYS uses real `page.title`
- * - Inline Sign-in / Create Local Profile immediately unlocks P2P reactively
- * - Displays active LAN IP:Port (Hotspot / Wi-Fi / Ethernet) & Windows-compatible `skalda-p2p://` QR
- * - Exposes Android Quick Share (`.skalda.zip` or `.md` via FileProvider + native Sharesheet)
+ * Shared human-first 2-tap P2P collaboration body used inside both the Nearby screen (`P2PHubScreen`)
+ * and the Editor's quick `SharePageBottomSheet`:
+ * - Zero technical server toggles, ports, or `Section Page ID` fields
+ * - Step 1: What to share (page card + branch scope + "Edit together" / "View only" pills)
+ * - Step 2: Who (auto-discovered nearby devices on Wi-Fi, 1 tap to collaborate)
+ * - Incoming invitations / requests card at the very top with Accept / Decline
+ * - Single bottom row: "QR Code" & "Quick Share"
+ * - Collapsed-by-default accordion at bottom for enterprise VLAN direct IP connect
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SharePageBottomSheet(
-    page: PageMeta,
+fun HumanShareFlowContent(
+    selectedPage: PageMeta?,
+    allLocalPages: List<PageMeta>,
     activeProfile: UserProfile?,
     availableProfiles: List<UserProfile>,
-    isSectionShared: Boolean,
-    sharePolicy: SharePolicy?,
-    hostPort: Int,
-    endpoints: List<NetworkEndpointInfo>,
+    localIdentity: PeerIdentity?,
+    localPort: Int,
+    primaryIp: String,
+    isVpnActive: Boolean,
+    sharedSections: List<SharePolicy>,
+    discoveredPeers: List<DiscoveredPeer>,
+    incomingInvites: List<IncomingShareInvite>,
+    pendingRequests: List<PendingAccessRequest>,
+    activeSessions: List<ActivePeerSession>,
+    onSelectPageToShare: (PageMeta) -> Unit,
     onCreateAndSignInProfile: (name: String, avatar: String) -> Unit,
     onSelectProfile: (UserProfile) -> Unit,
-    onStartSharing: (access: ShareAccessLevel, admission: ShareAdmissionMode) -> Unit,
-    onStopSharing: () -> Unit,
+    onSendToPeer: (peer: DiscoveredPeer, page: PageMeta, includeBranch: Boolean, access: ShareAccessLevel) -> Unit,
+    onEnsurePageSharedForQr: (page: PageMeta, access: ShareAccessLevel) -> Unit,
+    onStopSharingSection: (sectionPageId: String) -> Unit,
+    onAcceptInvite: (IncomingShareInvite) -> Unit,
+    onDeclineInvite: (IncomingShareInvite) -> Unit,
+    onApproveRequest: (requestId: String, level: ShareAccessLevel) -> Unit,
+    onDeclineRequest: (requestId: String) -> Unit,
+    onUpdateSessionAccess: (sessionId: String, level: ShareAccessLevel) -> Unit,
+    onKickSession: (sessionId: String) -> Unit,
+    onConnectByIp: (host: String, port: Int) -> Unit,
+    onConnectByQr: (P2PConnectUri) -> Unit,
     onQuickShareZip: () -> Unit,
-    onQuickShareMarkdown: () -> Unit,
-    onDismiss: () -> Unit
+    onQuickShareMarkdown: () -> Unit
 ) {
-    val realTitle = page.title.ifBlank { "Untitled" }
-    var selectedEndpointIdx by remember(endpoints) { mutableIntStateOf(0) }
-    var selectedAccess by remember(sharePolicy) {
-        mutableStateOf(ShareAccessLevel.fromWire(sharePolicy?.defaultAccess ?: ShareAccessLevel.EDIT.wireValue))
+    val palette = LocalSkaldaPalette.current
+    val untitledStr = stringResource(DsR.string.untitled)
+    val defaultUserStr = stringResource(DsR.string.profile_default_name)
+
+    val activeSharePolicy = remember(sharedSections, selectedPage?.id) {
+        selectedPage?.let { p -> sharedSections.firstOrNull { it.sectionPageId == p.id } }
     }
-    var selectedAdmission by remember(sharePolicy) {
-        mutableStateOf(ShareAdmissionMode.fromWire(sharePolicy?.admissionMode ?: ShareAdmissionMode.MANUAL_APPROVAL.wireValue))
+    var selectedAccess by remember(activeSharePolicy) {
+        mutableStateOf(
+            ShareAccessLevel.fromWire(activeSharePolicy?.defaultAccess ?: ShareAccessLevel.EDIT.wireValue)
+        )
     }
-    var showCreateProfileForm by remember { mutableStateOf(false) }
+    var shareEntireBranch by remember { mutableStateOf(true) }
+    var showPageChooser by remember { mutableStateOf(false) }
+    var showQrSheet by remember { mutableStateOf(false) }
+    var showQuickShareMenu by remember { mutableStateOf(false) }
+    var expandIpAccordion by remember { mutableStateOf(false) }
+    var ipInput by remember { mutableStateOf("") }
+    var portInput by remember { mutableStateOf("47820") }
+    var ipInvalid by remember { mutableStateOf(false) }
     var newProfileName by remember { mutableStateOf("") }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Share", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                    Text(realTitle, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                }
-                IconButton(onClick = onDismiss) {
-                    Icon(Icons.Outlined.Close, contentDescription = "Close")
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        // 0. Profile setup card ONLY if user somehow has no profile
+        if (activeProfile == null) {
+            OneUiSquircleIsland(contentPadding = PaddingValues(18.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = stringResource(DsR.string.p2p_signin_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.inkPrimary
+                    )
+                    Text(
+                        text = stringResource(DsR.string.p2p_signin_desc),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.inkSecondary
+                    )
+                    availableProfiles.forEach { p ->
+                        SkaldaTonalButton(
+                            text = "${p.avatarEmoji} ${p.displayName}",
+                            onClick = { onSelectProfile(p) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    OutlinedTextField(
+                        value = newProfileName,
+                        onValueChange = { newProfileName = it },
+                        label = { Text(stringResource(DsR.string.p2p_profile_name_label)) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    SkaldaPrimaryButton(
+                        text = stringResource(DsR.string.p2p_continue),
+                        onClick = {
+                            onCreateAndSignInProfile(newProfileName.ifBlank { defaultUserStr }, "🦊")
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
+            return@Column
+        }
 
-            if (activeProfile == null) {
-                OneUiSquircleIsland {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+        // 1. Incoming Share Invitations ("<Name> делится страницей <Title>")
+        incomingInvites.forEach { invite ->
+            OneUiSquircleIsland(
+                containerColor = palette.accentContainer,
+                contentPadding = PaddingValues(18.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text("Sign in to enable LAN P2P", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            "Anonymous P2P is disabled. Create or choose a local profile to generate an Ed25519 identity and share immediately.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        if (availableProfiles.isNotEmpty() && !showCreateProfileForm) {
-                            availableProfiles.forEach { p ->
-                                OutlinedButton(
-                                    onClick = { onSelectProfile(p) },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text("${p.avatarEmoji} Sign in as ${p.displayName}")
-                                }
-                            }
-                        }
-                        if (showCreateProfileForm || availableProfiles.isEmpty()) {
-                            OutlinedTextField(
-                                value = newProfileName,
-                                onValueChange = { newProfileName = it },
-                                label = { Text("Profile name") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(palette.accentFill),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Outlined.AutoAwesome,
+                                contentDescription = null,
+                                tint = palette.onAccentFill
                             )
-                            Button(
-                                onClick = {
-                                    onCreateAndSignInProfile(newProfileName.ifBlank { "Skalda User" }, "🦊")
-                                    showCreateProfileForm = false
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text("Sign in & Unlock P2P")
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(
+                                    DsR.string.p2p_invite_card_title_fmt,
+                                    invite.fromPeer.displayName,
+                                    invite.sectionTitle.ifBlank { untitledStr }
+                                ),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.onAccentContainer
+                            )
+                            val modeLabel = if (invite.accessLevel == ShareAccessLevel.EDIT) {
+                                stringResource(DsR.string.p2p_mode_edit_together)
+                            } else {
+                                stringResource(DsR.string.p2p_mode_read_only)
                             }
-                        } else {
-                            TextButton(onClick = { showCreateProfileForm = true }) {
-                                Text("Create new local profile")
-                            }
+                            val subtitle = listOfNotNull(
+                                invite.hostDeviceName.takeIf { it.isNotBlank() },
+                                modeLabel
+                            ).joinToString(" • ")
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.onAccentContainer.copy(alpha = 0.85f)
+                            )
                         }
                     }
-                }
-            } else {
-                // LAN P2P Live Sharing Island
-                OneUiSquircleIsland {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                        SkaldaPrimaryButton(
+                            text = stringResource(DsR.string.p2p_accept),
+                            icon = Icons.Outlined.Check,
+                            onClick = { onAcceptInvite(invite) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        SkaldaTonalButton(
+                            text = stringResource(DsR.string.p2p_decline),
+                            onClick = { onDeclineInvite(invite) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+
+        // 2. Incoming Join Requests (from Windows PC or direct QR/IP peer)
+        pendingRequests.forEach { req ->
+            OneUiSquircleIsland(
+                containerColor = palette.accentContainer,
+                contentPadding = PaddingValues(18.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = stringResource(
+                            DsR.string.p2p_request_card_title_fmt,
+                            req.peer.displayName,
+                            req.sectionTitle.ifBlank { untitledStr }
+                        ),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.onAccentContainer
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        SkaldaPrimaryButton(
+                            text = stringResource(DsR.string.p2p_accept),
+                            icon = Icons.Outlined.Check,
+                            onClick = { onApproveRequest(req.requestId, selectedAccess) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        SkaldaTonalButton(
+                            text = stringResource(DsR.string.p2p_decline),
+                            onClick = { onDeclineRequest(req.requestId) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+
+        // STEP 1: WHAT TO SHARE ("Что передаём")
+        if (selectedPage != null) {
+            Column {
+                OneUiSectionHeader(stringResource(DsR.string.p2p_step1_what))
+                OneUiSquircleIsland(contentPadding = PaddingValues(16.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        // Selected page summary card
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = palette.tonalSurface,
+                            border = BorderStroke(1.dp, palette.borderSubtle),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = allLocalPages.size > 1) { showPageChooser = true }
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("LAN P2P Collaboration", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                                Text(
-                                    "${activeProfile.avatarEmoji} ${activeProfile.displayName} • Ed25519 ${activeProfile.keyFingerprint.take(16)}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Switch(
-                                checked = isSectionShared,
-                                onCheckedChange = { checked ->
-                                    if (checked) onStartSharing(selectedAccess, selectedAdmission)
-                                    else onStopSharing()
-                                }
-                            )
-                        }
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(
-                                selected = selectedAccess == ShareAccessLevel.EDIT,
-                                onClick = {
-                                    selectedAccess = ShareAccessLevel.EDIT
-                                    if (isSectionShared) onStartSharing(selectedAccess, selectedAdmission)
-                                },
-                                label = { Text("Edit") }
-                            )
-                            FilterChip(
-                                selected = selectedAccess == ShareAccessLevel.READ_ONLY,
-                                onClick = {
-                                    selectedAccess = ShareAccessLevel.READ_ONLY
-                                    if (isSectionShared) onStartSharing(selectedAccess, selectedAdmission)
-                                },
-                                label = { Text("Read-Only") }
-                            )
-                        }
-
-                        if (isSectionShared && hostPort > 0) {
-                            val chosenEp = endpoints.getOrNull(selectedEndpointIdx)
-                                ?: NetworkEndpointInfo("127.0.0.1", "Loopback", "Local", 99)
-                            if (endpoints.size > 1) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    endpoints.take(3).forEachIndexed { idx, ep ->
-                                        FilterChip(
-                                            selected = idx == selectedEndpointIdx,
-                                            onClick = { selectedEndpointIdx = idx },
-                                            label = { Text("${ep.kind}: ${ep.ip}") }
-                                        )
-                                    }
-                                }
-                            }
-                            val qrUri = P2PQrPayload.buildUri(
-                                host = chosenEp.ip,
-                                port = hostPort,
-                                keyFingerprint = activeProfile.keyFingerprint.take(16),
-                                sectionPageId = page.id,
-                                sectionTitle = realTitle
-                            )
-                            val qrBitmap = remember(qrUri) { renderQrBitmap(qrUri, 512) }
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 Text(
-                                    text = "${chosenEp.kind} • ${chosenEp.ip}:$hostPort",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.primary
+                                    text = selectedPage.icon?.takeIf { !it.startsWith("asset:") } ?: "📄",
+                                    style = MaterialTheme.typography.headlineSmall
                                 )
-                                if (qrBitmap != null) {
-                                    Image(
-                                        bitmap = qrBitmap.asImageBitmap(),
-                                        contentDescription = "Skalda P2P QR Code",
-                                        modifier = Modifier
-                                            .size(200.dp)
-                                            .clip(RoundedCornerShape(16.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = selectedPage.title.ifBlank { untitledStr },
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = palette.inkPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = if (shareEntireBranch) {
+                                            stringResource(DsR.string.p2p_scope_branch)
+                                        } else {
+                                            stringResource(DsR.string.p2p_scope_page)
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = palette.inkSecondary,
+                                        maxLines = 1
+                                    )
+                                }
+                                if (allLocalPages.size > 1) {
+                                    Text(
+                                        text = stringResource(DsR.string.p2p_change_page),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = palette.accentText,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                        }
+
+                        // Scope pills: Current page vs Entire branch
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            SkaldaSelectablePill(
+                                text = stringResource(DsR.string.p2p_scope_page),
+                                selected = !shareEntireBranch,
+                                onClick = { shareEntireBranch = false },
+                                modifier = Modifier.weight(1f)
+                            )
+                            SkaldaSelectablePill(
+                                text = stringResource(DsR.string.p2p_scope_branch),
+                                selected = shareEntireBranch,
+                                onClick = { shareEntireBranch = true },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        // Mode pills: Edit together vs View only
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            SkaldaSelectablePill(
+                                text = stringResource(DsR.string.p2p_mode_edit_together),
+                                selected = selectedAccess == ShareAccessLevel.EDIT,
+                                icon = Icons.Outlined.Edit,
+                                onClick = { selectedAccess = ShareAccessLevel.EDIT },
+                                modifier = Modifier.weight(1f)
+                            )
+                            SkaldaSelectablePill(
+                                text = stringResource(DsR.string.p2p_mode_read_only),
+                                selected = selectedAccess == ShareAccessLevel.READ_ONLY,
+                                icon = Icons.Outlined.Visibility,
+                                onClick = { selectedAccess = ShareAccessLevel.READ_ONLY },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        if (activeSharePolicy != null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = stringResource(
+                                        DsR.string.p2p_sharing_active_fmt,
+                                        activeSharePolicy.sectionTitle.ifBlank { untitledStr }
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.accentText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(onClick = { onStopSharingSection(activeSharePolicy.sectionPageId) }) {
+                                    Text(
+                                        text = stringResource(DsR.string.p2p_stop_sharing),
+                                        color = palette.dangerText,
+                                        maxLines = 1,
+                                        softWrap = false
                                     )
                                 }
                             }
@@ -223,40 +376,561 @@ fun SharePageBottomSheet(
                     }
                 }
             }
+        }
 
-            // Android Quick Share / Nearby Share Island
-            OneUiSquircleIsland {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+        // STEP 2: WHO — DEVICES NEARBY ("Устройства рядом")
+        Column {
+            OneUiSectionHeader(stringResource(DsR.string.p2p_step2_who))
+
+            if (isVpnActive) {
+                OneUiSquircleIsland(
+                    containerColor = palette.tonalSurface,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    modifier = Modifier.padding(bottom = 10.dp)
                 ) {
-                    Text("Send copy nearby (Quick Share)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "Export this page or vault snapshot and hand it off to Android Quick Share / Nearby Share.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = onQuickShareMarkdown, modifier = Modifier.weight(1f)) {
-                            Icon(Icons.Outlined.Description, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Markdown (.md)")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            Icons.Outlined.VpnLock,
+                            contentDescription = null,
+                            tint = palette.warningFill,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Text(
+                            text = stringResource(DsR.string.p2p_vpn_warning),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.inkPrimary
+                        )
+                    }
+                }
+            }
+
+            OneUiSquircleIsland(contentPadding = PaddingValues(vertical = 8.dp)) {
+                if (discoveredPeers.isEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp, vertical = 18.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            Icons.Outlined.WifiFind,
+                            contentDescription = null,
+                            tint = palette.accentText,
+                            modifier = Modifier.size(34.dp)
+                        )
+                        Text(
+                            text = stringResource(DsR.string.p2p_scanning_hint),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.inkPrimary
+                        )
+                        Text(
+                            text = stringResource(DsR.string.p2p_no_devices_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.inkSecondary
+                        )
+                    }
+                } else {
+                    discoveredPeers.forEachIndexed { idx, peer ->
+                        if (idx > 0) OneUiIslandDivider(startIndent = 68.dp)
+                        val isDesktop = looksLikeDesktopDevice(peer.deviceName)
+                        val deviceLabel = peer.deviceName.takeIf { it.isNotBlank() }
+                            ?: if (isDesktop) stringResource(DsR.string.p2p_device_pc)
+                            else stringResource(DsR.string.p2p_device_phone)
+
+                        val subtitleText = if (peer.sharedSectionTitles.isNotEmpty()) {
+                            stringResource(DsR.string.p2p_tap_to_join_fmt, peer.sharedSectionTitles.first())
+                        } else {
+                            stringResource(DsR.string.p2p_tap_to_send)
                         }
-                        Button(onClick = onQuickShareZip, modifier = Modifier.weight(1f)) {
-                            Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Quick Share (.skalda.zip)")
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 68.dp)
+                                .clickable {
+                                    if (selectedPage != null) {
+                                        onSendToPeer(peer, selectedPage, shareEntireBranch, selectedAccess)
+                                    } else if (peer.sharedSectionIds.isNotEmpty()) {
+                                        onConnectByIp(peer.host, peer.port)
+                                    }
+                                }
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .clip(CircleShape)
+                                    .background(palette.accentContainer),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (isDesktop) Icons.Outlined.Computer else Icons.Outlined.Smartphone,
+                                    contentDescription = null,
+                                    tint = palette.onAccentContainer,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${peer.displayName} • $deviceLabel",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = palette.inkPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = subtitleText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.accentText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Icon(
+                                Icons.AutoMirrored.Outlined.Send,
+                                contentDescription = null,
+                                tint = palette.accentText,
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
                     }
                 }
             }
+        }
+
+        // ACTIVE COLLABORATORS ("Сейчас подключены")
+        if (activeSessions.isNotEmpty()) {
+            Column {
+                OneUiSectionHeader(stringResource(DsR.string.p2p_connected_now))
+                OneUiSquircleIsland(contentPadding = PaddingValues(vertical = 6.dp)) {
+                    activeSessions.forEachIndexed { idx, session ->
+                        if (idx > 0) OneUiIslandDivider(startIndent = 62.dp)
+                        val peerBg = Rgb.fromHex(P2PCoordinator.colorForPeer(session.peer.peerId)) ?: Rgb(37, 99, 235)
+                        val peerFg = AdaptiveContrastEngine.selectBestInk(peerBg)
+                        val roleStr = if (session.isIncoming) {
+                            stringResource(DsR.string.p2p_role_guest)
+                        } else {
+                            stringResource(DsR.string.p2p_role_host)
+                        }
+                        val accessStr = if (session.accessLevel == ShareAccessLevel.EDIT) {
+                            stringResource(DsR.string.p2p_edit)
+                        } else {
+                            stringResource(DsR.string.p2p_read_only)
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 60.dp)
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(peerBg.toComposeInt())),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = session.peer.displayName.take(2).uppercase(),
+                                    color = Color(peerFg.toComposeInt()),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = session.peer.displayName,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = palette.inkPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "$roleStr • $accessStr",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.inkSecondary,
+                                    maxLines = 1
+                                )
+                            }
+                            if (session.isIncoming) {
+                                val nextAccess = if (session.accessLevel == ShareAccessLevel.EDIT) {
+                                    ShareAccessLevel.READ_ONLY
+                                } else {
+                                    ShareAccessLevel.EDIT
+                                }
+                                OneUiTonalIconButton(
+                                    icon = if (session.accessLevel == ShareAccessLevel.EDIT) {
+                                        Icons.Outlined.Edit
+                                    } else {
+                                        Icons.Outlined.Visibility
+                                    },
+                                    contentDescription = accessStr,
+                                    onClick = { onUpdateSessionAccess(session.sessionId, nextAccess) }
+                                )
+                            }
+                            OneUiTonalIconButton(
+                                icon = Icons.Outlined.LinkOff,
+                                contentDescription = stringResource(DsR.string.p2p_disconnect),
+                                onClick = { onKickSession(session.sessionId) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // QUICK ALTERNATIVES ROW: "QR-код" & "Quick Share" (1 neat row, zero word wrap!)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            SkaldaTonalButton(
+                text = stringResource(DsR.string.p2p_qr_button),
+                icon = Icons.Outlined.QrCode2,
+                onClick = {
+                    if (selectedPage != null) {
+                        onEnsurePageSharedForQr(selectedPage, selectedAccess)
+                    }
+                    showQrSheet = true
+                },
+                modifier = Modifier.weight(1f)
+            )
+            SkaldaTonalButton(
+                text = stringResource(DsR.string.p2p_quick_share_button),
+                icon = Icons.Outlined.Share,
+                onClick = { showQuickShareMenu = true },
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        // COLLAPSED ACCORDION FOR ENTERPRISE VLAN DIRECT IP CONNECT (no Section Page ID!)
+        OneUiSquircleIsland(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 44.dp)
+                    .clickable { expandIpAccordion = !expandIpAccordion },
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(DsR.string.p2p_ip_accordion),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = palette.inkSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(
+                    imageVector = if (expandIpAccordion) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                    contentDescription = null,
+                    tint = palette.inkSecondary
+                )
+            }
+            AnimatedVisibility(visible = expandIpAccordion) {
+                Column(
+                    modifier = Modifier.padding(top = 10.dp, bottom = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = ipInput,
+                            onValueChange = { ipInput = it; ipInvalid = false },
+                            label = { Text(stringResource(DsR.string.p2p_ip_label)) },
+                            singleLine = true,
+                            isError = ipInvalid,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.weight(2f)
+                        )
+                        OutlinedTextField(
+                            value = portInput,
+                            onValueChange = { portInput = it; ipInvalid = false },
+                            label = { Text(stringResource(DsR.string.p2p_port_label)) },
+                            singleLine = true,
+                            isError = ipInvalid,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (ipInvalid) {
+                        Text(
+                            text = stringResource(DsR.string.p2p_ip_invalid),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.dangerText
+                        )
+                    }
+                    SkaldaPrimaryButton(
+                        text = stringResource(DsR.string.action_connect),
+                        onClick = {
+                            val parsedPort = portInput.trim().toIntOrNull()
+                            val cleanHost = ipInput.trim()
+                            if (cleanHost.isBlank() || parsedPort == null || parsedPort !in 1..65535) {
+                                ipInvalid = true
+                            } else {
+                                onConnectByIp(cleanHost, parsedPort)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+    }
+
+    // Page Selector Sheet
+    if (showPageChooser) {
+        ModalBottomSheet(
+            onDismissRequest = { showPageChooser = false },
+            containerColor = palette.elevatedMenuSurface,
+            contentColor = palette.inkPrimary
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = stringResource(DsR.string.p2p_choose_page_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.inkPrimary
+                )
+                LazyColumn(
+                    modifier = Modifier.heightIn(max = 360.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(allLocalPages, key = { it.id }) { p ->
+                        val isCurrent = p.id == selectedPage?.id
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (isCurrent) palette.accentContainer else palette.cardSurface,
+                            border = BorderStroke(1.dp, palette.borderSubtle),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onSelectPageToShare(p)
+                                    showPageChooser = false
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Text(p.icon?.takeIf { !it.startsWith("asset:") } ?: "📄")
+                                Text(
+                                    text = p.title.ifBlank { untitledStr },
+                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isCurrent) palette.onAccentContainer else palette.inkPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (isCurrent) {
+                                    Icon(Icons.Outlined.Check, contentDescription = null, tint = palette.onAccentContainer)
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+        }
+    }
+
+    // Unified QR Pairing Sheet
+    if (showQrSheet) {
+        val qrPayload = remember(localIdentity, primaryIp, localPort, selectedPage) {
+            if (localIdentity != null && primaryIp.isNotBlank() && primaryIp != "127.0.0.1") {
+                P2PQrPayload.buildUri(
+                    host = primaryIp,
+                    port = if (localPort > 0) localPort else 47820,
+                    keyFingerprint = localIdentity.keyFingerprint.take(16),
+                    sectionPageId = selectedPage?.id,
+                    sectionTitle = selectedPage?.title?.ifBlank { untitledStr }
+                )
+            } else null
+        }
+        QrPairingBottomSheet(
+            myQrPayload = qrPayload,
+            pageTitle = selectedPage?.title?.ifBlank { untitledStr } ?: stringResource(DsR.string.app_name),
+            onQrScanned = { parsed ->
+                showQrSheet = false
+                onConnectByQr(parsed)
+            },
+            onDismiss = { showQrSheet = false }
+        )
+    }
+
+    // Quick Share Format Picker Sheet (.skalda.zip or .md)
+    if (showQuickShareMenu) {
+        ModalBottomSheet(
+            onDismissRequest = { showQuickShareMenu = false },
+            containerColor = palette.elevatedMenuSurface,
+            contentColor = palette.inkPrimary
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = stringResource(DsR.string.p2p_quick_share_sheet_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.inkPrimary
+                )
+                SkaldaPrimaryButton(
+                    text = stringResource(DsR.string.p2p_quick_share_zip),
+                    icon = Icons.Outlined.Archive,
+                    onClick = {
+                        showQuickShareMenu = false
+                        onQuickShareZip()
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                SkaldaTonalButton(
+                    text = stringResource(DsR.string.p2p_quick_share_md),
+                    icon = Icons.Outlined.Description,
+                    onClick = {
+                        showQuickShareMenu = false
+                        onQuickShareMarkdown()
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(10.dp))
+            }
+        }
+    }
+}
+
+/**
+ * Editor quick-share Bottom Sheet wrapping `HumanShareFlowContent`.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SharePageBottomSheet(
+    selectedPage: PageMeta,
+    allLocalPages: List<PageMeta>,
+    activeProfile: UserProfile?,
+    availableProfiles: List<UserProfile>,
+    localIdentity: PeerIdentity?,
+    localPort: Int,
+    primaryIp: String,
+    isVpnActive: Boolean,
+    sharedSections: List<SharePolicy>,
+    discoveredPeers: List<DiscoveredPeer>,
+    incomingInvites: List<IncomingShareInvite>,
+    pendingRequests: List<PendingAccessRequest>,
+    activeSessions: List<ActivePeerSession>,
+    onSelectPageToShare: (PageMeta) -> Unit,
+    onCreateAndSignInProfile: (name: String, avatar: String) -> Unit,
+    onSelectProfile: (UserProfile) -> Unit,
+    onSendToPeer: (peer: DiscoveredPeer, page: PageMeta, includeBranch: Boolean, access: ShareAccessLevel) -> Unit,
+    onEnsurePageSharedForQr: (page: PageMeta, access: ShareAccessLevel) -> Unit,
+    onStopSharingSection: (sectionPageId: String) -> Unit,
+    onAcceptInvite: (IncomingShareInvite) -> Unit,
+    onDeclineInvite: (IncomingShareInvite) -> Unit,
+    onApproveRequest: (requestId: String, level: ShareAccessLevel) -> Unit,
+    onDeclineRequest: (requestId: String) -> Unit,
+    onUpdateSessionAccess: (sessionId: String, level: ShareAccessLevel) -> Unit,
+    onKickSession: (sessionId: String) -> Unit,
+    onConnectByIp: (host: String, port: Int) -> Unit,
+    onConnectByQr: (P2PConnectUri) -> Unit,
+    onQuickShareZip: () -> Unit,
+    onQuickShareMarkdown: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val palette = LocalSkaldaPalette.current
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = palette.canvasBg,
+        contentColor = palette.inkPrimary
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(DsR.string.p2p_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.inkPrimary
+                )
+                OneUiTonalIconButton(
+                    icon = Icons.Outlined.Close,
+                    contentDescription = stringResource(DsR.string.common_close),
+                    onClick = onDismiss
+                )
+            }
+
+            HumanShareFlowContent(
+                selectedPage = selectedPage,
+                allLocalPages = allLocalPages,
+                activeProfile = activeProfile,
+                availableProfiles = availableProfiles,
+                localIdentity = localIdentity,
+                localPort = localPort,
+                primaryIp = primaryIp,
+                isVpnActive = isVpnActive,
+                sharedSections = sharedSections,
+                discoveredPeers = discoveredPeers,
+                incomingInvites = incomingInvites,
+                pendingRequests = pendingRequests,
+                activeSessions = activeSessions,
+                onSelectPageToShare = onSelectPageToShare,
+                onCreateAndSignInProfile = onCreateAndSignInProfile,
+                onSelectProfile = onSelectProfile,
+                onSendToPeer = onSendToPeer,
+                onEnsurePageSharedForQr = onEnsurePageSharedForQr,
+                onStopSharingSection = onStopSharingSection,
+                onAcceptInvite = onAcceptInvite,
+                onDeclineInvite = onDeclineInvite,
+                onApproveRequest = onApproveRequest,
+                onDeclineRequest = onDeclineRequest,
+                onUpdateSessionAccess = onUpdateSessionAccess,
+                onKickSession = onKickSession,
+                onConnectByIp = onConnectByIp,
+                onConnectByQr = onConnectByQr,
+                onQuickShareZip = onQuickShareZip,
+                onQuickShareMarkdown = onQuickShareMarkdown
+            )
             Spacer(Modifier.height(12.dp))
         }
     }
 }
 
 /**
- * One UI 9 "Save a copy to my vault" (P2PForkService) dialog available for both Edit & Read-Only peers.
+ * One UI 9 "Save a copy to my vault" (`P2PForkService`) dialog available for both Edit & Read-Only peers.
  */
 @Composable
 fun SaveLocalCopyDialog(
@@ -267,66 +941,93 @@ fun SaveLocalCopyDialog(
     onConfirm: (includeSubpages: Boolean, targetParentPageId: String?) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val palette = LocalSkaldaPalette.current
+    val untitledStr = stringResource(DsR.string.untitled)
     var includeSubpages by remember { mutableStateOf(true) }
     var selectedParentId by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
         onDismissRequest = { if (!isSaving) onDismiss() },
-        title = { Text("Save copy to my vault") },
+        containerColor = palette.elevatedMenuSurface,
+        titleContentColor = palette.inkPrimary,
+        textContentColor = palette.inkPrimary,
+        title = { Text(stringResource(DsR.string.p2p_save_local_copy), fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Page: ${pageTitle.ifBlank { "Untitled" }}", fontWeight = FontWeight.SemiBold)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
+                Text(
+                    text = pageTitle.ifBlank { untitledStr },
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.inkPrimary
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SkaldaSelectablePill(
+                        text = stringResource(DsR.string.p2p_fork_only_page),
                         selected = !includeSubpages,
+                        enabled = !isSaving,
                         onClick = { includeSubpages = false },
-                        enabled = !isSaving,
-                        label = { Text("Only this page") }
+                        modifier = Modifier.fillMaxWidth()
                     )
-                    FilterChip(
+                    SkaldaSelectablePill(
+                        text = stringResource(DsR.string.p2p_fork_branch),
                         selected = includeSubpages,
-                        onClick = { includeSubpages = true },
                         enabled = !isSaving,
-                        label = { Text("Entire branch + DBs") }
+                        onClick = { includeSubpages = true },
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
-                Text("Destination in local workspace:", style = MaterialTheme.typography.labelMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(
+                Text(
+                    text = stringResource(DsR.string.p2p_fork_destination),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.inkSecondary
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SkaldaSelectablePill(
+                        text = stringResource(DsR.string.p2p_fork_root),
                         selected = selectedParentId == null,
-                        onClick = { selectedParentId = null },
                         enabled = !isSaving,
-                        label = { Text("Workspace root") }
+                        onClick = { selectedParentId = null },
+                        modifier = Modifier.fillMaxWidth()
                     )
                     localParents.take(2).forEach { parent ->
-                        FilterChip(
+                        SkaldaSelectablePill(
+                            text = parent.title.ifBlank { untitledStr },
                             selected = selectedParentId == parent.id,
-                            onClick = { selectedParentId = parent.id },
                             enabled = !isSaving,
-                            label = { Text(parent.title.ifBlank { "Untitled" }.take(14)) }
+                            onClick = { selectedParentId = parent.id },
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }
                 if (isSaving) {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     if (!progressText.isNullOrBlank()) {
-                        Text(progressText, style = MaterialTheme.typography.bodySmall)
+                        Text(progressText, style = MaterialTheme.typography.bodySmall, color = palette.inkSecondary)
                     }
                 }
             }
         },
         confirmButton = {
-            Button(
-                onClick = { onConfirm(includeSubpages, selectedParentId) },
-                enabled = !isSaving
-            ) {
-                Text(if (isSaving) "Saving…" else "Save copy")
-            }
+            SkaldaPrimaryButton(
+                text = if (isSaving) stringResource(DsR.string.p2p_fork_saving) else stringResource(DsR.string.common_save),
+                enabled = !isSaving,
+                onClick = { onConfirm(includeSubpages, selectedParentId) }
+            )
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !isSaving) { Text("Cancel") }
+            TextButton(onClick = onDismiss, enabled = !isSaving) {
+                Text(stringResource(DsR.string.common_cancel), color = palette.inkSecondary)
+            }
         }
     )
+}
+
+internal fun looksLikeDesktopDevice(deviceName: String): Boolean {
+    if (deviceName.isBlank()) return false
+    val lower = deviceName.lowercase()
+    val mobileBrands = listOf("samsung", "galaxy", "sm-", "pixel", "android", "xiaomi", "redmi", "oneplus", "motorola", "nothing")
+    if (mobileBrands.any { lower.contains(it) }) return false
+    val pcHints = listOf("win", "desktop", "laptop", "pc", "workstation", "mac", "book", "thinkpad")
+    return pcHints.any { lower.contains(it) } || !lower.contains(" ")
 }
 
 internal fun renderQrBitmap(content: String, size: Int): Bitmap? = runCatching {

@@ -1,9 +1,14 @@
 package com.skalda.feature.settings
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -14,33 +19,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.skalda.core.designsystem.OneUiCollapsibleHeader
-import com.skalda.core.designsystem.OneUiSquircleIsland
-import com.skalda.core.designsystem.Rgb
+import com.skalda.core.designsystem.*
+import com.skalda.core.designsystem.R as DsR
 import com.skalda.core.model.AppSettings
 import com.skalda.core.model.ThemeMode
 import com.skalda.core.model.UserProfile
 import com.skalda.core.storage.SmbConnectionConfig
-
-data class LanguageOption(val tag: String, val nativeName: String)
-
-val SUPPORTED_LANGUAGES = listOf(
-    LanguageOption("en-US", "English"),
-    LanguageOption("ru-RU", "Русский"),
-    LanguageOption("ar-SA", "العربية (RTL)"),
-    LanguageOption("de-DE", "Deutsch"),
-    LanguageOption("es-ES", "Español"),
-    LanguageOption("fr-FR", "Français"),
-    LanguageOption("it-IT", "Italiano"),
-    LanguageOption("ja-JP", "日本語"),
-    LanguageOption("ko-KR", "한국어"),
-    LanguageOption("pt-BR", "Português (Brasil)"),
-    LanguageOption("tr-TR", "Türkçe"),
-    LanguageOption("zh-CN", "简体中文")
-)
 
 @Composable
 fun SettingsScreen(
@@ -54,180 +44,343 @@ fun SettingsScreen(
     onImportSkaldaZip: () -> Unit,
     onExportMarkdown: () -> Unit,
     onImportMarkdown: () -> Unit,
-    onProbeSmb: (SmbConnectionConfig, (String) -> Unit) -> Unit,
+    onProbeSmb: (SmbConnectionConfig, (Boolean, String?) -> Unit) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalSkaldaPalette.current
     var showColorPicker by remember { mutableStateOf(false) }
     var showPinDialog by remember { mutableStateOf(false) }
     var showSmbDialog by remember { mutableStateOf(false) }
     var showLangDialog by remember { mutableStateOf(false) }
 
+    val listState = rememberLazyListState()
+    val collapsedFraction by remember {
+        derivedStateOf {
+            if (listState.firstVisibleItemIndex > 0) 1f
+            else (listState.firstVisibleItemScrollOffset / 200f).coerceIn(0f, 1f)
+        }
+    }
+
+    val currentAccentHex = settings.activeTheme.colors.firstOrNull() ?: "#4F8CFF"
+    val systemLangLabel = stringResource(DsR.string.settings_language_system)
+    val currentLanguageName = remember(settings.languageTag, systemLangLabel) {
+        if (settings.languageTag.isBlank() || settings.languageTag.equals("system", ignoreCase = true)) {
+            systemLangLabel
+        } else {
+            SkaldaLocaleManager.SUPPORTED_LOCALES
+                .firstOrNull { it.tag.equals(settings.languageTag, ignoreCase = true) }
+                ?.nativeName ?: systemLangLabel
+        }
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(palette.canvasBg)
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding()
     ) {
         OneUiCollapsibleHeader(
-            title = "Settings",
-            subtitle = "One UI 9 • Skalda v$appVersion",
+            title = stringResource(DsR.string.nav_settings),
+            subtitle = stringResource(DsR.string.settings_subtitle_fmt, appVersion),
+            collapsedFraction = collapsedFraction,
             actions = {
-                IconButton(onClick = onClose) {
-                    Icon(Icons.Outlined.Close, contentDescription = "Close")
-                }
+                OneUiTonalIconButton(
+                    icon = Icons.Outlined.Close,
+                    contentDescription = stringResource(DsR.string.common_close),
+                    onClick = onClose
+                )
             }
         )
 
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 100.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 36.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Profile & Security Island
+            // 1. Language & About Island (placed prominently for instant discoverability)
             item {
-                SectionLabel("Profile & Security")
+                OneUiSectionHeader(stringResource(DsR.string.settings_language_about))
                 OneUiSquircleIsland {
-                    ListItem(
-                        headlineContent = { Text(profile.displayName, fontWeight = FontWeight.SemiBold) },
-                        supportingContent = { Text("Ed25519: ${profile.keyFingerprint.take(16)}…") },
-                        leadingContent = { Text(profile.avatarEmoji, style = MaterialTheme.typography.headlineSmall) }
+                    SettingsActionRow(
+                        icon = Icons.Outlined.Language,
+                        title = stringResource(DsR.string.settings_language),
+                        subtitle = currentLanguageName,
+                        onClick = { showLangDialog = true }
                     )
-                    ListItem(
-                        headlineContent = { Text("Profile Password / PIN") },
-                        supportingContent = { Text(if (profile.pinHash != null) "Protected" else "Not set") },
-                        trailingContent = {
-                            TextButton(onClick = { showPinDialog = true }) { Text("Configure") }
-                        }
-                    )
-                    ListItem(
-                        headlineContent = { Text("Biometric Unlock") },
-                        supportingContent = { Text("Fingerprint or Face unlock") },
-                        trailingContent = {
-                            Switch(
-                                checked = profile.biometricEnabled,
-                                onCheckedChange = onToggleBiometric
-                            )
-                        }
+                    OneUiIslandDivider(startIndent = 56.dp)
+                    SettingsActionRow(
+                        icon = Icons.Outlined.Info,
+                        title = stringResource(DsR.string.settings_about_title),
+                        subtitle = stringResource(DsR.string.settings_about_desc_fmt, appVersion),
+                        onClick = null
                     )
                 }
             }
 
-            // Appearance & OKLCH Island
+            // 2. Appearance & OKLCH Themes Island
             item {
-                SectionLabel("Appearance & OKLCH Themes")
+                OneUiSectionHeader(stringResource(DsR.string.settings_appearance))
+                OneUiSquircleIsland {
+                    // Theme Mode Pills (System / Light / Dark)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        SkaldaSelectablePill(
+                            text = stringResource(DsR.string.settings_theme_system),
+                            selected = settings.themeMode == ThemeMode.SYSTEM,
+                            onClick = { onUpdateSettings(settings.copy(themeMode = ThemeMode.SYSTEM)) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        SkaldaSelectablePill(
+                            text = stringResource(DsR.string.settings_theme_light),
+                            selected = settings.themeMode == ThemeMode.LIGHT,
+                            onClick = { onUpdateSettings(settings.copy(themeMode = ThemeMode.LIGHT)) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        SkaldaSelectablePill(
+                            text = stringResource(DsR.string.settings_theme_dark),
+                            selected = settings.themeMode == ThemeMode.DARK,
+                            onClick = { onUpdateSettings(settings.copy(themeMode = ThemeMode.DARK)) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    OneUiIslandDivider()
+
+                    SettingsToggleRow(
+                        icon = Icons.Outlined.Palette,
+                        title = stringResource(DsR.string.settings_dynamic_color),
+                        subtitle = stringResource(DsR.string.settings_dynamic_color_desc),
+                        checked = settings.useDynamicColor,
+                        onCheckedChange = { onUpdateSettings(settings.copy(useDynamicColor = it)) }
+                    )
+
+                    OneUiIslandDivider(startIndent = 56.dp)
+
+                    // Skalda OKLCH Accent Swatches + Custom Picker
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showColorPicker = true }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(DsR.string.settings_accent_color),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.Medium,
+                                    color = palette.inkPrimary
+                                )
+                                Text(
+                                    text = currentAccentHex,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.inkSecondary
+                                )
+                            }
+                            val curRgb = Rgb.fromHex(currentAccentHex) ?: Rgb(79, 140, 255)
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(curRgb.toComposeInt()))
+                                    .border(2.dp, palette.borderSubtle, CircleShape)
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            AdaptiveContrastEngine.BUILTIN_PRESETS.forEach { preset ->
+                                val pRgb = Rgb.fromHex(preset.hex) ?: Rgb(79, 140, 255)
+                                val isSelected = !settings.useDynamicColor &&
+                                    currentAccentHex.equals(preset.hex, ignoreCase = true)
+                                val checkInk = AdaptiveContrastEngine.selectBestInk(pRgb)
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(pRgb.toComposeInt()))
+                                        .border(
+                                            width = if (isSelected) 2.5.dp else 1.dp,
+                                            color = if (isSelected) palette.inkPrimary else palette.borderSubtle,
+                                            shape = CircleShape
+                                        )
+                                        .clickable {
+                                            onUpdateSettings(
+                                                settings.copy(
+                                                    useDynamicColor = false,
+                                                    activeTheme = settings.activeTheme.copy(colors = listOf(preset.hex))
+                                                )
+                                            )
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (isSelected) {
+                                        Icon(
+                                            Icons.Outlined.Check,
+                                            contentDescription = null,
+                                            tint = Color(checkInk.toComposeInt()),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    OneUiIslandDivider()
+
+                    SettingsToggleRow(
+                        icon = Icons.Outlined.AutoFixHigh,
+                        title = stringResource(DsR.string.settings_paper_texture),
+                        subtitle = null,
+                        checked = settings.paperTextureEnabled,
+                        onCheckedChange = { onUpdateSettings(settings.copy(paperTextureEnabled = it)) }
+                    )
+
+                    OneUiIslandDivider(startIndent = 56.dp)
+
+                    SettingsToggleRow(
+                        icon = Icons.Outlined.Layers,
+                        title = stringResource(DsR.string.settings_disable_transparency),
+                        subtitle = stringResource(DsR.string.settings_disable_transparency_desc),
+                        checked = settings.disableTransparency,
+                        onCheckedChange = { onUpdateSettings(settings.copy(disableTransparency = it)) }
+                    )
+                }
+            }
+
+            // 3. Profile & Security Island
+            item {
+                OneUiSectionHeader(stringResource(DsR.string.settings_profile_security))
                 OneUiSquircleIsland {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        ThemeMode.entries.forEach { mode ->
-                            FilterChip(
-                                selected = settings.themeMode == mode,
-                                onClick = { onUpdateSettings(settings.copy(themeMode = mode)) },
-                                label = { Text(mode.name.lowercase().replaceFirstChar { it.uppercase() }) }
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(CircleShape)
+                                .background(palette.accentContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(profile.avatarEmoji, style = MaterialTheme.typography.headlineSmall)
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = profile.displayName,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.inkPrimary
+                            )
+                            Text(
+                                text = stringResource(DsR.string.settings_profile_key_fmt, profile.keyFingerprint.take(12)),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.inkSecondary
                             )
                         }
                     }
-                    ListItem(
-                        headlineContent = { Text("Dynamic Color (One UI)") },
-                        trailingContent = {
-                            Switch(
-                                checked = settings.useDynamicColor,
-                                onCheckedChange = { onUpdateSettings(settings.copy(useDynamicColor = it)) }
+
+                    OneUiIslandDivider()
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 56.dp)
+                            .clickable { showPinDialog = true }
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(DsR.string.settings_pin_title),
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium,
+                                color = palette.inkPrimary
+                            )
+                            Text(
+                                text = if (profile.pinHash != null) {
+                                    stringResource(DsR.string.settings_pin_protected)
+                                } else {
+                                    stringResource(DsR.string.settings_pin_not_set)
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.inkSecondary
                             )
                         }
-                    )
-                    ListItem(
-                        headlineContent = { Text("Custom Accent (Palette / HEX / RGB)") },
-                        supportingContent = { Text(settings.activeTheme.colors.firstOrNull() ?: "#60A5FA") },
-                        trailingContent = {
-                            val rgb = Rgb.fromHex(settings.activeTheme.colors.firstOrNull() ?: "#60A5FA") ?: Rgb(96, 165, 250)
-                            Box(
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(rgb.toComposeInt()))
-                                    .clickable { showColorPicker = true }
-                            )
-                        },
-                        modifier = Modifier.clickable { showColorPicker = true }
-                    )
-                    ListItem(
-                        headlineContent = { Text("Paper Texture") },
-                        trailingContent = {
-                            Switch(
-                                checked = settings.paperTextureEnabled,
-                                onCheckedChange = { onUpdateSettings(settings.copy(paperTextureEnabled = it)) }
-                            )
-                        }
-                    )
-                    ListItem(
-                        headlineContent = { Text("Disable Transparency") },
-                        supportingContent = { Text("Use solid matte surfaces everywhere") },
-                        trailingContent = {
-                            Switch(
-                                checked = settings.disableTransparency,
-                                onCheckedChange = { onUpdateSettings(settings.copy(disableTransparency = it)) }
-                            )
-                        }
+                        SkaldaTonalButton(
+                            text = stringResource(DsR.string.common_configure),
+                            onClick = { showPinDialog = true }
+                        )
+                    }
+
+                    OneUiIslandDivider()
+
+                    SettingsToggleRow(
+                        icon = Icons.Outlined.Fingerprint,
+                        title = stringResource(DsR.string.settings_biometric_title),
+                        subtitle = stringResource(DsR.string.settings_biometric_desc),
+                        checked = profile.biometricEnabled,
+                        onCheckedChange = onToggleBiometric
                     )
                 }
             }
 
-            // Storage, Backups & SMB Island
+            // 4. Storage, Backups & SMB2/SMB3 Island
             item {
-                SectionLabel("Storage, Backups & SMB2/SMB3")
+                OneUiSectionHeader(stringResource(DsR.string.settings_storage))
                 OneUiSquircleIsland {
-                    ListItem(
-                        headlineContent = { Text("Export Hot Backup (.skalda.zip)") },
-                        supportingContent = { Text("SQLite + assets + SHA-256 manifest") },
-                        leadingContent = { Icon(Icons.Outlined.Archive, contentDescription = null) },
-                        modifier = Modifier.clickable(onClick = onExportSkaldaZip)
+                    SettingsActionRow(
+                        icon = Icons.Outlined.Archive,
+                        title = stringResource(DsR.string.settings_export_zip),
+                        subtitle = stringResource(DsR.string.settings_export_zip_desc),
+                        onClick = onExportSkaldaZip
                     )
-                    ListItem(
-                        headlineContent = { Text("Restore Backup (.skalda.zip)") },
-                        leadingContent = { Icon(Icons.Outlined.Unarchive, contentDescription = null) },
-                        modifier = Modifier.clickable(onClick = onImportSkaldaZip)
+                    OneUiIslandDivider(startIndent = 56.dp)
+                    SettingsActionRow(
+                        icon = Icons.Outlined.Unarchive,
+                        title = stringResource(DsR.string.settings_import_zip),
+                        subtitle = null,
+                        onClick = onImportSkaldaZip
                     )
-                    ListItem(
-                        headlineContent = { Text("Export Markdown (.md)") },
-                        leadingContent = { Icon(Icons.Outlined.Description, contentDescription = null) },
-                        modifier = Modifier.clickable(onClick = onExportMarkdown)
+                    OneUiIslandDivider(startIndent = 56.dp)
+                    SettingsActionRow(
+                        icon = Icons.Outlined.Description,
+                        title = stringResource(DsR.string.settings_export_md),
+                        subtitle = null,
+                        onClick = onExportMarkdown
                     )
-                    ListItem(
-                        headlineContent = { Text("Import Markdown (.md)") },
-                        leadingContent = { Icon(Icons.Outlined.FileOpen, contentDescription = null) },
-                        modifier = Modifier.clickable(onClick = onImportMarkdown)
+                    OneUiIslandDivider(startIndent = 56.dp)
+                    SettingsActionRow(
+                        icon = Icons.Outlined.FileOpen,
+                        title = stringResource(DsR.string.settings_import_md),
+                        subtitle = null,
+                        onClick = onImportMarkdown
                     )
-                    ListItem(
-                        headlineContent = { Text("SMB2/SMB3 Network Share") },
-                        supportingContent = { Text("Connect corporate/NAS share with .skalda.lock") },
-                        leadingContent = { Icon(Icons.Outlined.Lan, contentDescription = null) },
-                        modifier = Modifier.clickable { showSmbDialog = true }
-                    )
-                }
-            }
-
-            // Language & About Island
-            item {
-                SectionLabel("Language & About")
-                OneUiSquircleIsland {
-                    val curLang = SUPPORTED_LANGUAGES.firstOrNull { it.tag == settings.languageTag }?.nativeName ?: "System"
-                    ListItem(
-                        headlineContent = { Text("Language (12 locales)") },
-                        supportingContent = { Text(curLang) },
-                        leadingContent = { Icon(Icons.Outlined.Language, contentDescription = null) },
-                        modifier = Modifier.clickable { showLangDialog = true }
-                    )
-                    ListItem(
-                        headlineContent = { Text("Skalda for Android") },
-                        supportingContent = { Text("v$appVersion (Pre-Alpha) • MIT License") },
-                        leadingContent = { Icon(Icons.Outlined.Info, contentDescription = null) }
+                    OneUiIslandDivider(startIndent = 56.dp)
+                    SettingsActionRow(
+                        icon = Icons.Outlined.Lan,
+                        title = stringResource(DsR.string.settings_smb_title),
+                        subtitle = stringResource(DsR.string.settings_smb_desc),
+                        onClick = { showSmbDialog = true }
                     )
                 }
             }
@@ -236,10 +389,15 @@ fun SettingsScreen(
 
     if (showColorPicker) {
         ManualColorPickerDialog(
-            initialHex = settings.activeTheme.colors.firstOrNull() ?: "#60A5FA",
+            initialHex = currentAccentHex,
             onDismiss = { showColorPicker = false },
             onConfirm = { hex ->
-                onUpdateSettings(settings.copy(activeTheme = settings.activeTheme.copy(colors = listOf(hex))))
+                onUpdateSettings(
+                    settings.copy(
+                        useDynamicColor = false,
+                        activeTheme = settings.activeTheme.copy(colors = listOf(hex))
+                    )
+                )
                 showColorPicker = false
             }
         )
@@ -247,35 +405,51 @@ fun SettingsScreen(
 
     if (showPinDialog) {
         var pin by remember { mutableStateOf("") }
-        var err by remember { mutableStateOf<String?>(null) }
+        var showMinErr by remember { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { showPinDialog = false },
-            title = { Text("Set Profile Password / PIN") },
+            containerColor = palette.elevatedMenuSurface,
+            titleContentColor = palette.inkPrimary,
+            textContentColor = palette.inkPrimary,
+            title = { Text(stringResource(DsR.string.settings_pin_title), fontWeight = FontWeight.Bold) },
             text = {
-                Column {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedTextField(
                         value = pin,
-                        onValueChange = { pin = it; err = null },
+                        onValueChange = { pin = it; showMinErr = false },
                         visualTransformation = PasswordVisualTransformation(),
-                        placeholder = { Text("Minimum 4 characters") },
-                        isError = err != null
+                        placeholder = { Text(stringResource(DsR.string.settings_pin_min_chars)) },
+                        isError = showMinErr,
+                        shape = RoundedCornerShape(16.dp),
+                        singleLine = true
                     )
-                    if (err != null) {
-                        Text(err!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    if (showMinErr) {
+                        Text(
+                            text = stringResource(DsR.string.settings_pin_min_chars),
+                            color = palette.dangerText,
+                            style = MaterialTheme.typography.bodySmall
+                        )
                     }
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    if (pin.length < 4) {
-                        err = "Password must be at least 4 characters"
-                    } else {
-                        onSetPin(pin)
-                        showPinDialog = false
+                SkaldaPrimaryButton(
+                    text = stringResource(DsR.string.common_save),
+                    onClick = {
+                        if (pin.length < 4) {
+                            showMinErr = true
+                        } else {
+                            onSetPin(pin)
+                            showPinDialog = false
+                        }
                     }
-                }) { Text("Save") }
+                )
             },
-            dismissButton = { TextButton(onClick = { showPinDialog = false }) { Text("Cancel") } }
+            dismissButton = {
+                TextButton(onClick = { showPinDialog = false }) {
+                    Text(stringResource(DsR.string.common_cancel), color = palette.inkSecondary)
+                }
+            }
         )
     }
 
@@ -285,55 +459,118 @@ fun SettingsScreen(
         var domain by remember { mutableStateOf("") }
         var user by remember { mutableStateOf("") }
         var pass by remember { mutableStateOf("") }
-        var statusMsg by remember { mutableStateOf<String?>(null) }
+        var smbConnected by remember { mutableStateOf<Boolean?>(null) }
+        var smbError by remember { mutableStateOf<String?>(null) }
+
         AlertDialog(
             onDismissRequest = { showSmbDialog = false },
-            title = { Text("SMB2/SMB3 Share") },
+            containerColor = palette.elevatedMenuSurface,
+            titleContentColor = palette.inkPrimary,
+            textContentColor = palette.inkPrimary,
+            title = { Text(stringResource(DsR.string.settings_smb_title), fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedTextField(value = host, onValueChange = { host = it }, label = { Text("Host / IP") }, singleLine = true)
-                    OutlinedTextField(value = share, onValueChange = { share = it }, label = { Text("Share Name") }, singleLine = true)
-                    OutlinedTextField(value = domain, onValueChange = { domain = it }, label = { Text("Domain (optional)") }, singleLine = true)
-                    OutlinedTextField(value = user, onValueChange = { user = it }, label = { Text("Username") }, singleLine = true)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = host,
+                        onValueChange = { host = it },
+                        label = { Text(stringResource(DsR.string.settings_smb_host)) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                    OutlinedTextField(
+                        value = share,
+                        onValueChange = { share = it },
+                        label = { Text(stringResource(DsR.string.settings_smb_share)) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                    OutlinedTextField(
+                        value = domain,
+                        onValueChange = { domain = it },
+                        label = { Text(stringResource(DsR.string.settings_smb_domain)) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                    OutlinedTextField(
+                        value = user,
+                        onValueChange = { user = it },
+                        label = { Text(stringResource(DsR.string.settings_smb_user)) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp)
+                    )
                     OutlinedTextField(
                         value = pass,
                         onValueChange = { pass = it },
-                        label = { Text("Password") },
+                        label = { Text(stringResource(DsR.string.settings_smb_password)) },
                         visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp)
                     )
-                    if (statusMsg != null) {
-                        Text(statusMsg!!, style = MaterialTheme.typography.bodySmall)
+                    if (smbConnected == true) {
+                        Text(
+                            text = stringResource(DsR.string.settings_smb_ok),
+                            color = palette.accentText,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    } else if (smbConnected == false) {
+                        Text(
+                            text = stringResource(DsR.string.settings_smb_err_fmt, smbError.orEmpty()),
+                            color = palette.dangerText,
+                            style = MaterialTheme.typography.bodySmall
+                        )
                     }
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    onProbeSmb(SmbConnectionConfig(host, share, "", domain, user, pass)) { result ->
-                        statusMsg = result
+                SkaldaPrimaryButton(
+                    text = stringResource(DsR.string.settings_smb_test),
+                    onClick = {
+                        onProbeSmb(SmbConnectionConfig(host, share, "", domain, user, pass)) { ok, err ->
+                            smbConnected = ok
+                            smbError = err
+                        }
                     }
-                }) { Text("Test Connection") }
+                )
             },
-            dismissButton = { TextButton(onClick = { showSmbDialog = false }) { Text("Close") } }
+            dismissButton = {
+                TextButton(onClick = { showSmbDialog = false }) {
+                    Text(stringResource(DsR.string.common_close), color = palette.inkSecondary)
+                }
+            }
         )
     }
 
     if (showLangDialog) {
         AlertDialog(
             onDismissRequest = { showLangDialog = false },
-            title = { Text("Select Language") },
+            containerColor = palette.elevatedMenuSurface,
+            titleContentColor = palette.inkPrimary,
+            textContentColor = palette.inkPrimary,
+            title = { Text(stringResource(DsR.string.settings_language), fontWeight = FontWeight.Bold) },
             text = {
-                LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
-                    items(SUPPORTED_LANGUAGES.size) { idx ->
-                        val lang = SUPPORTED_LANGUAGES[idx]
-                        ListItem(
-                            headlineContent = { Text(lang.nativeName) },
-                            trailingContent = {
-                                if (settings.languageTag == lang.tag) {
-                                    Icon(Icons.Outlined.Check, contentDescription = null)
-                                }
-                            },
-                            modifier = Modifier.clickable {
+                LazyColumn(
+                    modifier = Modifier.heightIn(max = 380.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    item {
+                        val isSys = settings.languageTag.isBlank() ||
+                            settings.languageTag.equals("system", ignoreCase = true)
+                        LanguageChoiceRow(
+                            label = stringResource(DsR.string.settings_language_system),
+                            selected = isSys,
+                            onClick = {
+                                onUpdateSettings(settings.copy(languageTag = "system"))
+                                showLangDialog = false
+                            }
+                        )
+                    }
+                    items(SkaldaLocaleManager.SUPPORTED_LOCALES.size) { idx ->
+                        val lang = SkaldaLocaleManager.SUPPORTED_LOCALES[idx]
+                        val isSel = settings.languageTag.equals(lang.tag, ignoreCase = true)
+                        LanguageChoiceRow(
+                            label = lang.nativeName,
+                            selected = isSel,
+                            onClick = {
                                 onUpdateSettings(settings.copy(languageTag = lang.tag))
                                 showLangDialog = false
                             }
@@ -341,19 +578,150 @@ fun SettingsScreen(
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showLangDialog = false }) { Text("Close") } }
+            confirmButton = {
+                TextButton(onClick = { showLangDialog = false }) {
+                    Text(stringResource(DsR.string.common_close), color = palette.inkSecondary)
+                }
+            }
         )
     }
 }
 
 @Composable
-private fun SectionLabel(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-    )
+private fun LanguageChoiceRow(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val palette = LocalSkaldaPalette.current
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = if (selected) palette.accentContainer else Color.Transparent,
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = if (selected) palette.onAccentContainer else palette.inkPrimary
+            )
+            if (selected) {
+                Icon(
+                    Icons.Outlined.Check,
+                    contentDescription = null,
+                    tint = palette.onAccentContainer
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsActionRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String?,
+    onClick: (() -> Unit)?
+) {
+    val palette = LocalSkaldaPalette.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 56.dp)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = palette.accentText,
+            modifier = Modifier.size(22.dp)
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                color = palette.inkPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.inkSecondary
+                )
+            }
+        }
+        if (onClick != null) {
+            Icon(
+                Icons.Outlined.ChevronRight,
+                contentDescription = null,
+                tint = palette.inkSecondary,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsToggleRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String?,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val palette = LocalSkaldaPalette.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 56.dp)
+            .clickable { onCheckedChange(!checked) }
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = palette.accentText,
+            modifier = Modifier.size(22.dp)
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                color = palette.inkPrimary
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.inkSecondary
+                )
+            }
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange
+        )
+    }
 }
 
 @Composable
@@ -362,28 +730,35 @@ private fun ManualColorPickerDialog(
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit
 ) {
-    val initRgb = Rgb.fromHex(initialHex) ?: Rgb(96, 165, 250)
+    val palette = LocalSkaldaPalette.current
+    val initRgb = Rgb.fromHex(initialHex) ?: Rgb(79, 140, 255)
     var r by remember { mutableIntStateOf(initRgb.r) }
     var g by remember { mutableIntStateOf(initRgb.g) }
     var b by remember { mutableIntStateOf(initRgb.b) }
     var hexInput by remember { mutableStateOf(initRgb.toHex()) }
-    val presets = listOf("#60A5FA", "#6366F1", "#EC4899", "#10B981", "#F59E0B", "#8B5CF6")
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Palette, HEX & RGB") },
+        containerColor = palette.elevatedMenuSurface,
+        titleContentColor = palette.inkPrimary,
+        textContentColor = palette.inkPrimary,
+        title = { Text(stringResource(DsR.string.settings_color_picker_title), fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    presets.forEach { p ->
-                        val pRgb = Rgb.fromHex(p)!!
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AdaptiveContrastEngine.BUILTIN_PRESETS.forEach { p ->
+                        val pRgb = Rgb.fromHex(p.hex)!!
                         Box(
                             modifier = Modifier
-                                .size(30.dp)
+                                .size(34.dp)
                                 .clip(CircleShape)
                                 .background(Color(pRgb.toComposeInt()))
+                                .border(1.dp, palette.borderSubtle, CircleShape)
                                 .clickable {
-                                    r = pRgb.r; g = pRgb.g; b = pRgb.b; hexInput = p
+                                    r = pRgb.r; g = pRgb.g; b = pRgb.b; hexInput = p.hex
                                 }
                         )
                     }
@@ -394,18 +769,40 @@ private fun ManualColorPickerDialog(
                         hexInput = it
                         Rgb.fromHex(it)?.let { parsed -> r = parsed.r; g = parsed.g; b = parsed.b }
                     },
-                    label = { Text("HEX") },
-                    singleLine = true
+                    label = { Text(stringResource(DsR.string.settings_hex_label)) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp)
                 )
-                Text("R: $r")
-                Slider(value = r.toFloat(), onValueChange = { r = it.toInt(); hexInput = Rgb(r, g, b).toHex() }, valueRange = 0f..255f)
-                Text("G: $g")
-                Slider(value = g.toFloat(), onValueChange = { g = it.toInt(); hexInput = Rgb(r, g, b).toHex() }, valueRange = 0f..255f)
-                Text("B: $b")
-                Slider(value = b.toFloat(), onValueChange = { b = it.toInt(); hexInput = Rgb(r, g, b).toHex() }, valueRange = 0f..255f)
+                Text(stringResource(DsR.string.settings_channel_r_fmt, r), color = palette.inkPrimary)
+                Slider(
+                    value = r.toFloat(),
+                    onValueChange = { r = it.toInt(); hexInput = Rgb(r, g, b).toHex() },
+                    valueRange = 0f..255f
+                )
+                Text(stringResource(DsR.string.settings_channel_g_fmt, g), color = palette.inkPrimary)
+                Slider(
+                    value = g.toFloat(),
+                    onValueChange = { g = it.toInt(); hexInput = Rgb(r, g, b).toHex() },
+                    valueRange = 0f..255f
+                )
+                Text(stringResource(DsR.string.settings_channel_b_fmt, b), color = palette.inkPrimary)
+                Slider(
+                    value = b.toFloat(),
+                    onValueChange = { b = it.toInt(); hexInput = Rgb(r, g, b).toHex() },
+                    valueRange = 0f..255f
+                )
             }
         },
-        confirmButton = { Button(onClick = { onConfirm(Rgb(r, g, b).toHex()) }) { Text("Apply") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        confirmButton = {
+            SkaldaPrimaryButton(
+                text = stringResource(DsR.string.common_apply),
+                onClick = { onConfirm(Rgb(r, g, b).toHex()) }
+            )
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(DsR.string.common_cancel), color = palette.inkSecondary)
+            }
+        }
     )
 }

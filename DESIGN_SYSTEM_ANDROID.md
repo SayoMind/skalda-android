@@ -21,7 +21,7 @@
 ## 2. Surfaces, Geometry & Motion
 
 - **Squircle Cards & Grouped Islands:** Use large, soft rounded corners (`24 dp`–`28 dp`) for One UI 9 grouped settings islands, database cards, and modal bottom sheets; `16 dp` for inner list tiles and `12 dp` for chips/buttons.
-- **Matte & Glare-Free Surfaces:** Clear separation between window/canvas background and elevated card islands. AMOLED-friendly deep dark background (`#000000` / `#0A0A0C` canvas with `#17171B` cards) in Dark mode, and clean soft-neutral surfaces in Light mode.
+- **Matte & Glare-Free Surfaces:** Clear separation between window/canvas background and elevated card islands. In Light mode, a soft hue-tinted canvas (`L ~ 95.5%`) hosts crisp white floating squircle islands and the rounded-top Skalda editor sheet (`L = 100%`) with tonal controls (`L ~ 90.5%`). In Dark mode, a deep hue-tinted slate canvas (`#0B0D11` class) separates cleanly from elevated card islands (`#171A23`) and tonal button/chip pills (`#252A37` with a `1 dp` low-opacity hairline rim where needed).
 - **Disable Transparency Mode:** When `DisableTransparency` is enabled, all glassy bars, popups, and sheets switch to crisp solid matte fills.
 - **120 Hz Spring Motion & Haptics:** Use Compose `spring()` physics (`dampingRatio = 0.82f`, `stiffness = Spring.StiffnessMediumLow`) for sheets, drag-and-drop, and tab switches. Respect system `ANIMATOR_DURATION_SCALE` and in-app animation multiplier (`0x` = instant). Trigger `HapticFeedbackType.LongPress` / `TextHandleMove` on block drag, toggle, and swipe actions.
 
@@ -40,7 +40,9 @@
 
 ## 4. Android 16 & S Pen Specifics
 
-- **Edge-to-Edge:** All screens draw behind system bars (`enableEdgeToEdge()`), applying `WindowInsets.safeDrawing` / `imePadding()` so covers extend under the status bar and editor toolbars sit cleanly above the keyboard.
+- **Edge-to-Edge & Dynamic System Bar Polarity:** All screens draw behind system bars (`enableEdgeToEdge()`), dynamically switching `isAppearanceLightStatusBars` and `isAppearanceLightNavigationBars` based on actual top-surface luminance (light status icons over dark covers and Dark theme, dark status icons over light headers and scrolled light sheets) with a protective upper status-bar scrim on page covers.
+- **Strictly Mutually-Exclusive Bottom Bars:** In reading/browsing mode, only the floating `OneUiGlassyBottomBar` (`navigationBarsPadding()` + `12 dp` clearance) is shown; when the software keyboard (`IME`) opens in an editable block, the navigation capsule hides and only the tonal formatting bar docks cleanly above the keyboard (`imePadding()`).
+- **Button & Chip Hygiene:** Every interactive button and pill enforces `minHeight = 48 dp`, `maxLines = 1`, `softWrap = false`, and `TextOverflow.Ellipsis` so labels never fracture across lines.
 - **Predictive Back:** All multi-step navigation, drawers, and overlays participate in Android 16 Predictive Back animations.
 - **Stylus / S Pen:** Hover highlights on editor tools and block handles, Android Stylus Handwriting support in text fields, and a dedicated freehand Sketch block.
 - **Touch Targets & Accessibility:** Every interactive control must be at least `48×48 dp` (or `40×40 dp` with expanded touch delegate) with meaningful `contentDescription` for TalkBack.

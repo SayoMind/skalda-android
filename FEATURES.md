@@ -1,7 +1,7 @@
 # Skalda Android — Feature Parity Matrix (`FEATURES.md`)
 
 > **Windows Baseline:** `skalda` (`v0.2.2-alpha.1`)
-> **Android Target:** `v0.2.2-pre-alpha.1` (One UI 9 + Android 16 / API 36)
+> **Android Target:** `v0.2.3-pre-alpha.1` (One UI 9 + Android 16 / API 36)
 >
 > **Status Legend:**
 > - `[ ]` Not started
@@ -122,9 +122,9 @@
 
 | ID | Feature | Windows Reference | Status | Notes / Mobile Adaptation |
 |---|---|---|---|---|
-| P2P-01 | mDNS / DNS-SD discovery (`_skalda-p2p._tcp.local`, UDP 5353) | `MdnsPeerDiscovery.cs` | `[A]` | `AndroidNsdDiscovery` + `WifiManager.MulticastLock` during active discovery |
-| P2P-02 | Direct `IP:Port` connect + QR code pairing (`skalda-p2p://` generator & CameraX/ZXing scanner) | `P2PCoordinator`, `P2PQrPayload` | `[A]` | `P2PHubScreen` & `SharePageBottomSheet` + `QrScannerBottomSheet` |
-| P2P-03 | Raw RFC 6455 WebSocket over TLS + mutual Ed25519 challenge-response handshake (no anonymous P2P) | `P2PTransport.cs` | `[x]` | `P2PTransportHost`, `P2PPeerClient`, `P2PHandshake` verified by `P2PRealNetworkE2ETests` |
+| P2P-01 | mDNS / DNS-SD discovery (`_skalda-p2p._tcp.local`, UDP 5353) + live network monitor | `MdnsPeerDiscovery.cs` | `[A]` | Dual `AndroidNsdDiscovery` + Windows-compatible multicast mDNS + reactive `LiveNetworkMonitor` (Wi-Fi/Hotspot/VPN `bindSocket`) |
+| P2P-02 | Zero-config 2-tap Share & Nearby + QR pairing (`skalda-p2p://`) + VLAN IP accordion | `P2PCoordinator`, `P2PQrPayload` | `[A]` | Auto-Ready P2P host, 1-tap `SHARE_INVITE`, unified QR sheet & collapsed IP connect (no `Section Page ID` required) |
+| P2P-03 | Raw RFC 6455 WebSocket over TLS + mutual Ed25519 challenge-response handshake (no anonymous P2P) | `P2PTransport.cs` | `[x]` | Platform `AndroidOpenSSL` / JCA ECDSA P-256 `ContentSigner` (zero `"BC"` provider dependency), verified by `NoBcProviderAndTlsServerTest` & `P2PRealNetworkE2ETests` |
 | P2P-04 | Access control: manual approval, `ReadOnly` / `Edit` roles, `Kick / Revoke`, session barrier (`pendingOutgoingSessions`) | `SharePolicy`, `P2PCoordinator.cs` | `[x]` | Protocol-level `ReadOnly` rejection & `Kick / Revoke` verified by `P2PRealNetworkE2ETests` |
 | P2P-05 | Operational CRDT (`CrdtDocumentEngine`, `RgaTextBuffer`, `SetPageMeta`, `CrdtWorkspaceBridge`) | `Skalda.Core/P2P/Crdt/` | `[x]` | Bidirectional live sync + `RevisionEntry` attribution verified by `P2PRealNetworkE2ETests` |
 | P2P-06 | Live Presence (avatar stack, participants sheet, smooth scroll-to-block, active block highlight & author badge) | `PeerPresenceState` | `[x]` | `PageEditorScreen` via `AdaptiveContrastEngine` (`>= 4.5:1`) |
@@ -138,7 +138,7 @@
 
 | ID | Feature | Windows Reference | Status | Notes / Mobile Adaptation |
 |---|---|---|---|---|
-| LOC-01 | All 12 languages (`en-US`, `ru-RU`, `ar-SA` RTL, `de-DE`, `es-ES`, `fr-FR`, `it-IT`, `ja-JP`, `ko-KR`, `pt-BR`, `tr-TR`, `zh-CN`) | `Localization/Strings/*.json` | `[x]` | 12 `values*` string resources verified by `LocalizationCompletenessTest` |
+| LOC-01 | All 12 languages (`en-US`, `ru-RU`, `ar-SA` RTL, `de-DE`, `es-ES`, `fr-FR`, `it-IT`, `ja-JP`, `ko-KR`, `pt-BR`, `tr-TR`, `zh-CN`) | `Localization/Strings/*.json` | `[x]` | 100% live Compose localization (`SkaldaLocaleManager` + `locales_config.xml` + `SettingsStore`), zero hardcoded UI text verified by `LocalizationCompletenessTest` |
 | BRD-01 | Skalda vector logo & Adaptive Icon (color + monochrome themed icon) | `assets/branding/*.svg` | `[x]` | `ic_launcher` + `ic_launcher_monochrome` |
 | A16-01 | Edge-to-Edge (`enableEdgeToEdge`) + `WindowInsets` + `imePadding` | — | `[A]` | Mandatory on Android 16 (`MainActivity`) |
 | A16-02 | Adaptive layout (Phones, Foldables, Tablets, Samsung DeX / Desktop Windowing + keyboard shortcuts) | `AdaptiveLayoutManager` | `[A]` | `WindowSizeClass` two-pane/multi-window + `Ctrl+P`, `Ctrl+N` |

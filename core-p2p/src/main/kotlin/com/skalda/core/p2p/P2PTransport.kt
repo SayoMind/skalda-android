@@ -9,15 +9,20 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.bouncycastle.asn1.x500.X500Name
-import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter
+import org.bouncycastle.asn1.x509.AlgorithmIdentifier
+import org.bouncycastle.asn1.x9.X9ObjectIdentifiers
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder
-import org.bouncycastle.jce.provider.BouncyCastleProvider
-import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
+import org.bouncycastle.operator.ContentSigner
 import java.io.*
 import java.math.BigInteger
+import java.net.DatagramPacket
+import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.MulticastSocket
+import java.net.Socket
 import java.security.*
+import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import java.security.spec.ECGenParameterSpec
 import java.util.*
@@ -26,7 +31,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.ssl.*
 
 /**
- * Android NSD / mDNS peer discovery for `_skalda-p2p._tcp.` with scoped `WifiManager.MulticastLock`.
+ * Dual LAN discovery combining Android `NsdManager` (`_skalda-p2p._tcp.`) AND UDP multicast mDNS
+ * (`224.0.0.251:5353`, `_skalda-p2p._tcp.local`, 100% wire-compatible with Windows `MdnsPeerDiscovery.cs`).
+ * Scopes `WifiManager.MulticastLock` cleanly and binds multicast sockets to the active Wi-Fi interface
+ * so LAN discovery works reliably across Android <-> Windows and Android <-> Android even when VPN is active.
  */
 class AndroidNsdDiscovery(private val context: Context) {
     companion object {
@@ -39,12 +47,48 @@ class AndroidNsdDiscovery(private val context: Context) {
     private var discoveryListener: NsdManager.DiscoveryListener? = null
     private var registrationListener: NsdManager.RegistrationListener? = null
 
+    private var multicastScope: CoroutineScope? = null
+    private var multicastSocket: MulticastSocket? = null
+    private val discoveredMap = ConcurrentHashMap<String, DiscoveredPeer>()
+
+    @Volatile private var localIdentityProvider: (() -> PeerIdentity?)? = null
+    @Volatile private var localDeviceName: String = ""
+    @Volatile private var localPortProvider: (() -> Int)? = null
+    @Volatile private var sharedSectionsProvider: (() -> List<SharePolicy>)? = null
+    @Volatile private var onPeersUpdatedCallback: ((List<DiscoveredPeer>) -> Unit)? = null
+
+    fun configureLocalNode(
+        identityProvider: () -> PeerIdentity?,
+        deviceName: String,
+        portProvider: () -> Int,
+        sectionsProvider: () -> List<SharePolicy>
+    ) {
+        localIdentityProvider = identityProvider
+        localDeviceName = deviceName
+        localPortProvider = portProvider
+        sharedSectionsProvider = sectionsProvider
+    }
+
     fun registerService(serviceName: String, port: Int) {
         unregisterService()
+        if (port <= 0) return
+        val identity = localIdentityProvider?.invoke()
+        val sections = sharedSectionsProvider?.invoke().orEmpty()
         val info = NsdServiceInfo().apply {
-            this.serviceName = serviceName
+            this.serviceName = serviceName.ifBlank { "Skalda" }
             this.serviceType = SERVICE_TYPE
             this.port = port
+            runCatching {
+                if (identity != null) {
+                    setAttribute("pid", identity.peerId.take(48))
+                    setAttribute("name", identity.displayName.take(48))
+                    setAttribute("fp", identity.keyFingerprint)
+                    setAttribute("dev", localDeviceName.take(40))
+                    if (sections.isNotEmpty()) {
+                        setAttribute("sec", sections.take(6).joinToString(",") { it.sectionPageId })
+                    }
+                }
+            }
         }
         val listener = object : NsdManager.RegistrationListener {
             override fun onServiceRegistered(serviceInfo: NsdServiceInfo) {}
@@ -54,6 +98,7 @@ class AndroidNsdDiscovery(private val context: Context) {
         }
         registrationListener = listener
         runCatching { nsdManager.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener) }
+        triggerImmediateAnnounce()
     }
 
     fun unregisterService() {
@@ -61,14 +106,23 @@ class AndroidNsdDiscovery(private val context: Context) {
         registrationListener = null
     }
 
-    fun startDiscovery(onPeerFound: (DiscoveredPeer) -> Unit, onError: (String) -> Unit = {}) {
+    fun startDiscovery(
+        onPeerFound: (DiscoveredPeer) -> Unit,
+        onPeersChanged: ((List<DiscoveredPeer>) -> Unit)? = null,
+        onError: (String) -> Unit = {}
+    ) {
         stopDiscovery()
+        discoveredMap.clear()
+        onPeersUpdatedCallback = onPeersChanged
+
         runCatching {
             multicastLock = wifiManager.createMulticastLock("skalda-p2p-mdns").apply {
                 setReferenceCounted(false)
                 acquire()
             }
         }
+
+        // 1. Android NSD Browser
         val listener = object : NsdManager.DiscoveryListener {
             override fun onDiscoveryStarted(regType: String) {}
             override fun onServiceFound(service: NsdServiceInfo) {
@@ -77,30 +131,206 @@ class AndroidNsdDiscovery(private val context: Context) {
                     override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {}
                     override fun onServiceResolved(resolved: NsdServiceInfo) {
                         @Suppress("DEPRECATION")
-                        val host = resolved.host?.hostAddress ?: return
+                        val addr = resolved.host
+                        if (addr !is Inet4Address || addr.isLoopbackAddress) return
+                        val host = addr.hostAddress ?: return
+                        if (host.startsWith("169.254.")) return
+
+                        val attrs = runCatching { resolved.attributes }.getOrNull().orEmpty()
+                        fun attrStr(k: String): String =
+                            attrs[k]?.let { String(it, Charsets.UTF_8) }?.trim().orEmpty()
+
+                        val fp = attrStr("fp")
+                        val localId = localIdentityProvider?.invoke()
+                        if (localId != null) {
+                            if (fp.isNotEmpty() && fp == localId.keyFingerprint) return
+                            if (host == P2PNetworkInterfaceHelper.getPrimaryLanIp() && resolved.port == (localPortProvider?.invoke() ?: 0)) return
+                        }
+
+                        val displayName = attrStr("name").ifBlank { resolved.serviceName }
+                        val pid = attrStr("pid").ifBlank { resolved.serviceName }
+                        val dev = attrStr("dev")
+                        val secs = attrStr("sec").split(',').map { it.trim() }.filter { it.isNotEmpty() }
+
                         val peer = DiscoveredPeer(
-                            peerId = resolved.serviceName,
-                            displayName = resolved.serviceName,
+                            peerId = pid,
+                            displayName = displayName,
                             host = host,
                             port = resolved.port,
-                            keyFingerprint = ""
+                            keyFingerprint = fp,
+                            sharedSectionIds = secs,
+                            deviceName = dev,
+                            lastSeenUtcMs = System.currentTimeMillis()
                         )
-                        onPeerFound(peer)
+                        recordDiscoveredPeer(peer, onPeerFound)
                     }
                 })
             }
+
             override fun onServiceLost(service: NsdServiceInfo) {}
             override fun onDiscoveryStopped(serviceType: String) {}
             override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
-                onError("mDNS discovery failed ($errorCode)")
+                // Multicast mDNS continues running even if NSD hits rate limit
             }
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {}
         }
         discoveryListener = listener
         runCatching {
             nsdManager.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
-        }.onFailure {
-            onError(it.message ?: "NSD unavailable")
+        }
+
+        // 2. Wire-compatible Multicast mDNS Browser & Announcer (224.0.0.251:5353 for Windows + Android)
+        startMulticastMdnsLoop(onPeerFound, onError)
+    }
+
+    fun triggerImmediateAnnounce() {
+        val scope = multicastScope ?: return
+        scope.launch(Dispatchers.IO) {
+            sendMulticastAnnounceAndQuery(sendQuery = true)
+        }
+    }
+
+    private fun recordDiscoveredPeer(peer: DiscoveredPeer, onPeerFound: (DiscoveredPeer) -> Unit) {
+        val key = peer.keyFingerprint.ifBlank { "${peer.host}:${peer.port}" }
+        val existing = discoveredMap[key]
+        val merged = if (existing != null) {
+            peer.copy(
+                keyFingerprint = peer.keyFingerprint.ifBlank { existing.keyFingerprint },
+                deviceName = peer.deviceName.ifBlank { existing.deviceName },
+                sharedSectionIds = peer.sharedSectionIds.ifEmpty { existing.sharedSectionIds },
+                sharedSectionTitles = peer.sharedSectionTitles.ifEmpty { existing.sharedSectionTitles }
+            )
+        } else {
+            peer
+        }
+        // Remove duplicate ip:port entry if we upgraded from NSD (no fingerprint) to full mDNS (with fingerprint)
+        if (merged.keyFingerprint.isNotBlank()) {
+            discoveredMap.remove("${merged.host}:${merged.port}")
+        }
+        discoveredMap[key] = merged
+        onPeerFound(merged)
+        publishSortedPeers()
+    }
+
+    private fun publishSortedPeers() {
+        val sorted = discoveredMap.values
+            .sortedWith(compareBy<DiscoveredPeer> { it.displayName.lowercase() }.thenBy { it.host })
+        onPeersUpdatedCallback?.invoke(sorted)
+    }
+
+    private fun startMulticastMdnsLoop(
+        onPeerFound: (DiscoveredPeer) -> Unit,
+        onError: (String) -> Unit
+    ) {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        multicastScope = scope
+        scope.launch {
+            val group = runCatching { InetAddress.getByName(MdnsPacketCodec.MDNS_GROUP) }.getOrNull() ?: return@launch
+            val sock = runCatching {
+                MulticastSocket(null).apply {
+                    reuseAddress = true
+                    bind(InetSocketAddress(MdnsPacketCodec.MDNS_PORT))
+                }
+            }.recoverCatching {
+                MulticastSocket()
+            }.getOrElse { err ->
+                onError(err.message ?: "mDNS socket unavailable")
+                return@launch
+            }
+
+            multicastSocket = sock
+            runCatching {
+                val lanIf = P2PNetworkInterfaceHelper.findLanNetworkInterface()
+                if (lanIf != null) {
+                    sock.networkInterface = lanIf
+                    sock.joinGroup(InetSocketAddress(group, MdnsPacketCodec.MDNS_PORT), lanIf)
+                } else {
+                    @Suppress("DEPRECATION")
+                    sock.joinGroup(group)
+                }
+            }.onFailure {
+                runCatching {
+                    @Suppress("DEPRECATION")
+                    sock.joinGroup(group)
+                }
+            }
+
+            // Periodic announcer + PTR query + stale peer pruning
+            launch {
+                sendMulticastAnnounceAndQuery(sendQuery = true)
+                while (isActive && !sock.isClosed) {
+                    delay(4_000L)
+                    sendMulticastAnnounceAndQuery(sendQuery = true)
+                    val cutoff = System.currentTimeMillis() - 25_000L
+                    var removed = false
+                    for ((k, v) in discoveredMap.entries.toList()) {
+                        if (v.lastSeenUtcMs < cutoff && discoveredMap.remove(k, v)) {
+                            removed = true
+                        }
+                    }
+                    if (removed) publishSortedPeers()
+                }
+            }
+
+            // Multicast receive loop (parses announcements AND immediately answers PTR queries!)
+            val buf = ByteArray(4096)
+            while (isActive && !sock.isClosed) {
+                try {
+                    val pkt = DatagramPacket(buf, buf.size)
+                    sock.receive(pkt)
+                    val remoteIp = (pkt.address as? Inet4Address)?.hostAddress ?: continue
+                    if (MdnsPacketCodec.isPtrQueryForSkalda(pkt.data, pkt.length)) {
+                        sendMulticastAnnounceAndQuery(sendQuery = false)
+                        continue
+                    }
+                    val parsed = MdnsPacketCodec.tryParseAnnouncement(pkt.data, pkt.length, remoteIp) ?: continue
+                    val localId = localIdentityProvider?.invoke()
+                    if (localId != null && parsed.keyFingerprint == localId.keyFingerprint) continue
+                    recordDiscoveredPeer(parsed, onPeerFound)
+                } catch (_: Exception) {
+                    if (!isActive || sock.isClosed) break
+                }
+            }
+        }
+    }
+
+    private fun sendMulticastAnnounceAndQuery(sendQuery: Boolean) {
+        val sock = multicastSocket ?: return
+        if (sock.isClosed) return
+        val group = runCatching { InetAddress.getByName(MdnsPacketCodec.MDNS_GROUP) }.getOrNull() ?: return
+
+        // Re-bind multicast interface if Wi-Fi / Hotspot interface changed dynamically
+        runCatching {
+            val primaryIp = P2PNetworkInterfaceHelper.getPrimaryLanIp()
+            val lanIf = P2PNetworkInterfaceHelper.findLanNetworkInterface(primaryIp)
+            if (lanIf != null) {
+                sock.networkInterface = lanIf
+            }
+        }
+
+        if (sendQuery) {
+            runCatching {
+                val q = MdnsPacketCodec.buildPtrQueryPacket()
+                sock.send(DatagramPacket(q, q.size, group, MdnsPacketCodec.MDNS_PORT))
+            }
+        }
+
+        val id = localIdentityProvider?.invoke() ?: return
+        val port = localPortProvider?.invoke() ?: 0
+        if (port <= 0) return
+        val primaryIp = P2PNetworkInterfaceHelper.getPrimaryLanIp()
+        if (primaryIp == "127.0.0.1") return
+        val policies = sharedSectionsProvider?.invoke().orEmpty()
+        val announce = MdnsPacketCodec.buildAnnouncementPacket(
+            identity = id,
+            deviceName = localDeviceName,
+            ipAddress = primaryIp,
+            port = port,
+            sectionIds = policies.map { it.sectionPageId },
+            sectionTitles = policies.map { it.sectionTitle }
+        ) ?: return
+        runCatching {
+            sock.send(DatagramPacket(announce, announce.size, group, MdnsPacketCodec.MDNS_PORT))
         }
     }
 
@@ -109,6 +339,10 @@ class AndroidNsdDiscovery(private val context: Context) {
             runCatching { nsdManager.stopServiceDiscovery(listener) }
         }
         discoveryListener = null
+        multicastScope?.cancel()
+        multicastScope = null
+        runCatching { multicastSocket?.close() }
+        multicastSocket = null
         multicastLock?.let { lock ->
             if (lock.isHeld) runCatching { lock.release() }
         }
@@ -254,8 +488,9 @@ internal object RawWebSocketFraming {
 }
 
 /**
- * Generates an ephemeral ECDSA P-256 self-signed X.509 certificate and computes its SHA-1 uppercase
- * thumbprint matching .NET `X509Certificate2.Thumbprint`.
+ * Generates an ephemeral ECDSA P-256 self-signed X.509 certificate using standard platform JCA
+ * (`AndroidOpenSSL` / Conscrypt on Android 10–16, `SunEC` on JDK 21) with ZERO reliance on any
+ * `"BC"` JCA provider name or reflection-based JCA provider classes.
  */
 internal object EphemeralTlsCertGenerator {
     data class TlsMaterial(
@@ -269,15 +504,16 @@ internal object EphemeralTlsCertGenerator {
     }
 
     fun generateServerTls(): TlsMaterial {
+        val rng = SecureRandom()
         val kpg = KeyPairGenerator.getInstance("EC")
-        kpg.initialize(ECGenParameterSpec("secp256r1"), SecureRandom())
+        kpg.initialize(ECGenParameterSpec("secp256r1"), rng)
         val kp = kpg.generateKeyPair()
 
         val now = System.currentTimeMillis()
         val notBefore = Date(now - 5 * 60_000L)
         val notAfter = Date(now + 7L * 24 * 3600_000L)
         val subject = X500Name("CN=Skalda-P2P")
-        val serial = BigInteger(64, SecureRandom()).abs().max(BigInteger.ONE)
+        val serial = BigInteger(64, rng).abs().max(BigInteger.ONE)
 
         val builder = JcaX509v3CertificateBuilder(
             subject,
@@ -287,13 +523,26 @@ internal object EphemeralTlsCertGenerator {
             subject,
             kp.public
         )
-        val signer = JcaContentSignerBuilder("SHA256withECDSA")
-            .setProvider(BouncyCastleProvider())
-            .build(kp.private)
-        val holder = builder.build(signer)
-        val cert = JcaX509CertificateConverter()
-            .setProvider(BouncyCastleProvider())
-            .getCertificate(holder)
+
+        val platformSigner = object : ContentSigner {
+            private val buffer = ByteArrayOutputStream()
+            override fun getAlgorithmIdentifier(): AlgorithmIdentifier =
+                AlgorithmIdentifier(X9ObjectIdentifiers.ecdsa_with_SHA256)
+
+            override fun getOutputStream(): OutputStream = buffer
+
+            override fun getSignature(): ByteArray {
+                val sig = Signature.getInstance("SHA256withECDSA")
+                sig.initSign(kp.private, rng)
+                val tbsBytes = buffer.toByteArray()
+                sig.update(tbsBytes)
+                return sig.sign()
+            }
+        }
+
+        val holder = builder.build(platformSigner)
+        val certFactory = CertificateFactory.getInstance("X.509")
+        val cert = certFactory.generateCertificate(ByteArrayInputStream(holder.encoded)) as X509Certificate
 
         val ks = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
             load(null, null)
@@ -303,7 +552,7 @@ internal object EphemeralTlsCertGenerator {
             init(ks, CharArray(0))
         }
         val ctx = SSLContext.getInstance("TLS").apply {
-            init(kmf.keyManagers, null, SecureRandom())
+            init(kmf.keyManagers, null, rng)
         }
         return TlsMaterial(ctx, computeSha1Thumbprint(cert))
     }
@@ -540,7 +789,7 @@ class P2PTransportHost(
 
 /**
  * TLS + raw RFC 6455 WebSocket + mutual Ed25519 client connector.
- * 100% wire-compatible with Windows `P2PPeerClient`.
+ * Binds outgoing TCP sockets to the active Wi-Fi/Ethernet `Network` when a VPN is active on Android.
  */
 object P2PPeerClient {
     suspend fun connect(
@@ -548,7 +797,8 @@ object P2PPeerClient {
         port: Int,
         localIdentity: PeerIdentity,
         privateSeed: ByteArray,
-        connectTimeoutMs: Int = 10_000
+        connectTimeoutMs: Int = 10_000,
+        socketBinder: ((Socket) -> Unit)? = P2PNetworkInterfaceHelper.defaultSocketBinder
     ): P2PConnection = withContext(Dispatchers.IO) {
         require(localIdentity.publicKeyBase64.isNotBlank()) {
             "Cannot connect anonymously: local Ed25519 identity is required."
@@ -570,9 +820,18 @@ object P2PPeerClient {
         val sslCtx = SSLContext.getInstance("TLS").apply {
             init(null, arrayOf<TrustManager>(trustManager), SecureRandom())
         }
-        val socket = sslCtx.socketFactory.createSocket() as SSLSocket
+
+        val rawSocket = Socket()
+        if (host != "127.0.0.1" && host != "localhost") {
+            runCatching { socketBinder?.invoke(rawSocket) }
+        }
+
+        var sslSocket: SSLSocket? = null
         try {
-            socket.connect(InetSocketAddress(host, port), connectTimeoutMs)
+            rawSocket.tcpNoDelay = true
+            rawSocket.connect(InetSocketAddress(host, port), connectTimeoutMs)
+            val socket = sslCtx.socketFactory.createSocket(rawSocket, host, port, true) as SSLSocket
+            sslSocket = socket
             socket.tcpNoDelay = true
             socket.soTimeout = 15_000
             socket.enabledProtocols = socket.supportedProtocols.filter { it == "TLSv1.3" || it == "TLSv1.2" }.toTypedArray()
@@ -623,7 +882,8 @@ object P2PPeerClient {
             )
             P2PConnection(socket, input, output, verifiedHost, isIncoming = false)
         } catch (e: Exception) {
-            runCatching { socket.close() }
+            runCatching { sslSocket?.close() }
+            runCatching { rawSocket.close() }
             throw e
         }
     }

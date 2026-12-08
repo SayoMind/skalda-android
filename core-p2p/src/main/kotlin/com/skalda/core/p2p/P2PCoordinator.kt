@@ -54,7 +54,9 @@ class P2PCoordinator(
     private val pendingOutgoingSessions = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
     private val connectionQueues = ConcurrentHashMap<String, Channel<P2PMessage>>()
     private val pendingRequests = ConcurrentHashMap<String, PendingRequestEntry>()
+    private val incomingInvites = ConcurrentHashMap<String, IncomingShareInvite>()
     private val presenceByPeer = ConcurrentHashMap<String, PeerPresenceState>()
+    @Volatile private var lastSharedSectionId: String? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val disposed = AtomicBoolean(false)
 
@@ -76,6 +78,7 @@ class P2PCoordinator(
 
     @Volatile var onStateChanged: (() -> Unit)? = null
     @Volatile var onAccessRequested: ((PendingAccessRequest) -> Unit)? = null
+    @Volatile var onShareInviteReceived: ((IncomingShareInvite) -> Unit)? = null
     @Volatile var onPresenceChanged: ((List<PeerPresenceState>) -> Unit)? = null
     @Volatile var onRemoteOperationApplied: ((CrdtOperation) -> Unit)? = null
     @Volatile var onRemoteOperationsBatchApplied: ((List<CrdtOperation>) -> Unit)? = null
@@ -136,6 +139,7 @@ class P2PCoordinator(
         sessions.clear()
         allSessions.forEach { it.connection.close() }
         pendingRequests.clear()
+        incomingInvites.clear()
         presenceByPeer.clear()
         onPresenceChanged?.invoke(emptyList())
         onStateChanged?.invoke()
@@ -144,11 +148,15 @@ class P2PCoordinator(
     fun shareSection(policy: SharePolicy) {
         if (!isAuthenticatedProfile) throw IllegalStateException("Anonymous P2P is prohibited.")
         sharedSections[policy.sectionPageId] = policy
+        lastSharedSectionId = policy.sectionPageId
         onStateChanged?.invoke()
     }
 
     suspend fun unshareSection(sectionPageId: String) {
         sharedSections.remove(sectionPageId)
+        if (lastSharedSectionId == sectionPageId) {
+            lastSharedSectionId = sharedSections.keys.firstOrNull()
+        }
         for ((sid, entry) in sessions.entries.toList()) {
             if (entry.info.isIncoming && entry.sectionPageId == sectionPageId) {
                 kickPeer(sid, "Section unshared")
@@ -161,6 +169,8 @@ class P2PCoordinator(
     fun isSectionShared(sectionPageId: String): Boolean = sharedSections.containsKey(sectionPageId)
     fun getActiveSessions(): List<ActivePeerSession> = sessions.values.map { it.info.copy(accessLevel = it.accessLevel) }
     fun getPendingRequests(): List<PendingAccessRequest> = pendingRequests.values.map { it.request }
+    fun getIncomingInvites(): List<IncomingShareInvite> =
+        incomingInvites.values.sortedByDescending { it.receivedAtUtcMs }
     fun getRemoteSections(): List<SectionTreeSyncPayload> = remoteSections.values.toList()
     fun getRemoteSectionStatus(sectionPageId: String): RemoteSectionStatus =
         remoteSectionStatuses[sectionPageId] ?: RemoteSectionStatus.OFFLINE
@@ -195,16 +205,17 @@ class P2PCoordinator(
                 throw SecurityException(decision.reason ?: "Access denied by host.")
             }
 
+            val resolvedSectionId = decision.sectionPageId.ifBlank { sectionPageId }
             val access = ShareAccessLevel.fromWire(decision.accessLevel)
             val session = ActivePeerSession(
                 sessionId = conn.connectionId,
                 peer = conn.remotePeer,
-                sectionPageId = sectionPageId,
+                sectionPageId = resolvedSectionId,
                 accessLevel = access,
                 isIncoming = false
             )
-            sessions[conn.connectionId] = ActiveSessionEntry(session, conn, access, sectionPageId)
-            remoteSectionStatuses[sectionPageId] = RemoteSectionStatus.ONLINE
+            sessions[conn.connectionId] = ActiveSessionEntry(session, conn, access, resolvedSectionId)
+            remoteSectionStatuses[resolvedSectionId] = RemoteSectionStatus.ONLINE
             sessionReady.complete(Unit)
             pendingOutgoingSessions.remove(conn.connectionId)
             onStateChanged?.invoke()
@@ -213,6 +224,79 @@ class P2PCoordinator(
             sessionReady.complete(Unit)
             pendingOutgoingSessions.remove(conn.connectionId)
         }
+    }
+
+    /**
+     * One-tap human P2P share: verifies the target peer over Ed25519+TLS, pre-approves its verified
+     * fingerprint on `sectionPageId` with `accessLevel`, and pushes a `SHARE_INVITE` card to the peer.
+     */
+    suspend fun sendShareInviteToPeer(
+        targetHost: String,
+        targetPort: Int,
+        sectionPageId: String,
+        sectionTitle: String,
+        accessLevel: ShareAccessLevel,
+        localHostIpOverride: String? = null
+    ): PeerIdentity {
+        val localId = getLocalIdentity()
+            ?: throw IllegalStateException("Anonymous P2P is prohibited. Sign in first.")
+        val seed = privateSeed
+            ?: throw IllegalStateException("Ed25519 private seed missing.")
+        if (host == null) {
+            runCatching { startHost(47820) }.recoverCatching { startHost(0) }.getOrThrow()
+        }
+        val currentPolicy = sharedSections[sectionPageId]
+        val policy = (currentPolicy ?: SharePolicy(
+            sectionPageId = sectionPageId,
+            sectionTitle = sectionTitle,
+            defaultAccess = accessLevel.wireValue
+        )).copy(
+            sectionTitle = sectionTitle,
+            defaultAccess = accessLevel.wireValue
+        )
+        shareSection(policy)
+
+        val conn = P2PPeerClient.connect(targetHost, targetPort, localId, seed)
+        conn.startReceiveLoop()
+        try {
+            // Cryptographically verified remote fingerprint -> pre-approve for seamless 1-tap Accept
+            policy.approvedPeers[conn.remotePeer.keyFingerprint] = accessLevel.wireValue
+            val advertiseIp = localHostIpOverride?.takeIf { it.isNotBlank() && it != "127.0.0.1" }
+                ?: P2PNetworkInterfaceHelper.getPrimaryLanIp()
+            val payload = ShareInvitePayload(
+                inviteId = UUID.randomUUID().toString().replace("-", ""),
+                sectionPageId = sectionPageId,
+                sectionTitle = sectionTitle,
+                hostIp = advertiseIp,
+                hostPort = boundPort,
+                hostDisplayName = localId.displayName,
+                hostDeviceName = deviceName,
+                accessLevel = accessLevel.wireValue
+            )
+            runCatching {
+                conn.request(
+                    P2PMessage.create(P2PMessageType.SHARE_INVITE, payload),
+                    timeoutMs = 5_000L
+                )
+            }
+            return conn.remotePeer
+        } finally {
+            runCatching { conn.close() }
+        }
+    }
+
+    suspend fun acceptShareInvite(inviteId: String): ActivePeerSession {
+        val invite = incomingInvites.remove(inviteId)
+            ?: throw IllegalArgumentException("Invitation expired or not found.")
+        onStateChanged?.invoke()
+        val targetHost = invite.hostIp.takeIf { it.isNotBlank() && it != "0.0.0.0" }
+            ?: invite.fromPeer.host
+        return connectToPeer(targetHost, invite.hostPort, invite.sectionPageId)
+    }
+
+    fun declineShareInvite(inviteId: String) {
+        incomingInvites.remove(inviteId)
+        onStateChanged?.invoke()
     }
 
     suspend fun resolvePendingRequest(
@@ -517,6 +601,32 @@ class P2PCoordinator(
                         onKickedFromHost?.invoke(conn.connectionId, kick.reason)
                         onStateChanged?.invoke()
                     }
+                    P2PMessageType.SHARE_INVITE -> {
+                        val payload = msg.deserialize<ShareInvitePayload>()
+                        val effectiveHostIp = conn.remotePeer.host.takeIf {
+                            it.isNotBlank() && it != "0.0.0.0" && (payload.hostIp.isBlank() || payload.hostIp == "127.0.0.1")
+                        } ?: payload.hostIp.ifBlank { conn.remotePeer.host }
+                        val invite = IncomingShareInvite(
+                            inviteId = payload.inviteId,
+                            fromPeer = conn.remotePeer,
+                            sectionPageId = payload.sectionPageId,
+                            sectionTitle = payload.sectionTitle,
+                            hostIp = effectiveHostIp,
+                            hostPort = payload.hostPort,
+                            hostDeviceName = payload.hostDeviceName,
+                            accessLevel = ShareAccessLevel.fromWire(payload.accessLevel)
+                        )
+                        incomingInvites[invite.inviteId] = invite
+                        conn.send(
+                            P2PMessage.create(
+                                P2PMessageType.SHARE_INVITE_ACK,
+                                ShareInviteAckPayload(payload.inviteId, received = true),
+                                msg.correlationId
+                            )
+                        )
+                        onShareInviteReceived?.invoke(invite)
+                        onStateChanged?.invoke()
+                    }
                     P2PMessageType.ERROR -> {
                         val err = msg.deserialize<P2PErrorPayload>()
                         onProtocolError?.invoke(err.code, err.message)
@@ -528,7 +638,13 @@ class P2PCoordinator(
     }
 
     private suspend fun handleAccessRequest(conn: P2PConnection, req: AccessRequestPayload, correlationId: String?) {
-        val policy = sharedSections[req.sectionPageId]
+        val resolvedSectionId = if (req.sectionPageId.isBlank()) {
+            lastSharedSectionId?.takeIf { sharedSections.containsKey(it) }
+                ?: sharedSections.keys.firstOrNull().orEmpty()
+        } else {
+            req.sectionPageId
+        }
+        val policy = if (resolvedSectionId.isNotBlank()) sharedSections[resolvedSectionId] else null
         if (policy == null) {
             conn.send(
                 P2PMessage.create(
@@ -542,19 +658,19 @@ class P2PCoordinator(
 
         val explicitAccess = policy.approvedPeers[conn.remotePeer.keyFingerprint]
         if (explicitAccess != null) {
-            admitIncomingPeer(conn, req.sectionPageId, ShareAccessLevel.fromWire(explicitAccess), correlationId)
+            admitIncomingPeer(conn, resolvedSectionId, ShareAccessLevel.fromWire(explicitAccess), correlationId)
             return
         }
 
         if (policy.admissionMode == ShareAdmissionMode.AD_DOMAIN_OR_GROUP.wireValue && matchesAdPolicy(conn.remotePeer, policy)) {
-            admitIncomingPeer(conn, req.sectionPageId, ShareAccessLevel.fromWire(policy.defaultAccess), correlationId)
+            admitIncomingPeer(conn, resolvedSectionId, ShareAccessLevel.fromWire(policy.defaultAccess), correlationId)
             return
         }
 
         val pending = PendingAccessRequest(
             requestId = UUID.randomUUID().toString().replace("-", ""),
             peer = conn.remotePeer,
-            sectionPageId = req.sectionPageId,
+            sectionPageId = resolvedSectionId,
             sectionTitle = policy.sectionTitle
         )
         pendingRequests[pending.requestId] = PendingRequestEntry(pending, conn, correlationId ?: "")

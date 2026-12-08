@@ -8,7 +8,7 @@ Skalda Android uses the following open-source libraries under permissive license
 | AndroidX Core, Activity, Lifecycle, Biometric, Security Crypto, Glance (`androidx.*`) | Apache-2.0 | Android 16 system integration, biometrics, Keystore, FileProvider, Glance widgets |
 | AndroidX CameraX (`androidx.camera:camera-*`) | Apache-2.0 | Built-in QR code camera scanner for `skalda-p2p://` pairing |
 | Jetpack Compose & Material 3 (`androidx.compose.*`) | Apache-2.0 | Native declarative UI & One UI 9 styling |
-| Bouncy Castle (`org.bouncycastle:bcprov-jdk18on`, `bcpkix-jdk18on`) | MIT | RFC 8032 Ed25519 cryptography & ephemeral ECDSA P-256 TLS certificates |
+| Bouncy Castle (`org.bouncycastle:bcprov-jdk18on`, `bcpkix-jdk18on`) | MIT | Lightweight RFC 8032 Ed25519 signing & X.509 ASN.1 certificate builder (signed via Android platform JCA / Conscrypt) |
 | SMBJ (`com.hierynomus:smbj`) | Apache-2.0 | SMB2/SMB3 network share client |
 | Requery SQLite for Android (`com.github.requery:sqlite-android`) | Apache-2.0 | SQLite with FTS5, JSON1, WAL, and 16 KB page alignment |
 | ZXing Core (`com.google.zxing:core`) | Apache-2.0 | QR code generation & camera decoding for LAN P2P pairing |

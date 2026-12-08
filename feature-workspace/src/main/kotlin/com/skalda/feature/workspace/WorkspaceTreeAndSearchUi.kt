@@ -1,6 +1,7 @@
 package com.skalda.feature.workspace
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -20,23 +21,24 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.skalda.core.designsystem.AdaptiveContrastEngine
-import com.skalda.core.designsystem.OneUiCollapsibleHeader
-import com.skalda.core.designsystem.OneUiSquircleIsland
-import com.skalda.core.designsystem.Rgb
+import com.skalda.core.designsystem.*
+import com.skalda.core.designsystem.R as DsR
 import com.skalda.core.model.BlockRecord
 import com.skalda.core.model.PageMeta
 import com.skalda.core.model.PageTreeNode
 import com.skalda.core.model.SearchHit
+import com.skalda.core.model.UserProfile
 import com.skalda.core.p2p.RemoteSectionStatus
 import com.skalda.core.p2p.SectionTreeSyncPayload
 
 @Composable
 fun WorkspaceSidebarContent(
     vaultName: String,
+    profile: UserProfile?,
     tree: List<PageTreeNode>,
     remoteSections: List<SectionTreeSyncPayload> = emptyList(),
     remoteStatuses: Map<String, RemoteSectionStatus> = emptyMap(),
@@ -52,11 +54,13 @@ fun WorkspaceSidebarContent(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalSkaldaPalette.current
     val haptics = LocalHapticFeedback.current
+    val untitledStr = stringResource(DsR.string.untitled)
+
     val remotePageIds = remember(remoteSections) {
         remoteSections.flatMap { it.pages.map { p -> p.pageId } }.toSet()
     }
-    // Strictly separate local workspace pages from remote P2P sections
     val localTree = remember(tree, remotePageIds) {
         fun filterLocal(nodes: List<PageTreeNode>): List<PageTreeNode> =
             nodes.filter { !remotePageIds.contains(it.page.id) }
@@ -79,53 +83,81 @@ fun WorkspaceSidebarContent(
     Column(
         modifier = modifier
             .fillMaxHeight()
-            .background(MaterialTheme.colorScheme.background)
+            .background(palette.canvasBg)
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+        // Compact Profile + Vault One UI 9 Header Card
+        OneUiSquircleIsland(
+            containerColor = palette.cardSurface,
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
         ) {
-            Text(
-                text = vaultName,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            IconButton(onClick = {
-                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                onCreatePage(null, false)
-            }) {
-                Icon(Icons.Outlined.NoteAdd, contentDescription = "New page")
-            }
-            IconButton(onClick = { onCreatePage(null, true) }) {
-                Icon(Icons.Outlined.TableChart, contentDescription = "New database")
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(palette.accentContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = profile?.avatarEmoji ?: "🦊",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = vaultName,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.inkPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (profile != null) {
+                        Text(
+                            text = profile.displayName,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.inkSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                OneUiTonalIconButton(
+                    icon = Icons.Outlined.NoteAdd,
+                    contentDescription = stringResource(DsR.string.action_new_page),
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onCreatePage(null, false)
+                    }
+                )
+                OneUiTonalIconButton(
+                    icon = Icons.Outlined.TableChart,
+                    contentDescription = stringResource(DsR.string.action_new_database),
+                    onClick = { onCreatePage(null, true) }
+                )
             }
         }
 
+        Spacer(Modifier.height(12.dp))
+
         LazyColumn(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (favorites.isNotEmpty()) {
                 item {
-                    Text(
-                        text = "Favorites",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                    )
-                    OneUiSquircleIsland {
+                    OneUiSectionHeader(stringResource(DsR.string.sidebar_favorites))
+                    OneUiSquircleIsland(contentPadding = PaddingValues(6.dp)) {
                         favorites.forEach { fav ->
                             SidebarRowItem(
-                                title = fav.title.ifBlank { "Untitled" },
+                                title = fav.title.ifBlank { untitledStr },
                                 icon = fav.icon,
                                 isDatabase = false,
                                 isSelected = fav.id == activePageId,
@@ -142,18 +174,13 @@ fun WorkspaceSidebarContent(
             }
 
             item {
-                Text(
-                    text = "Workspace",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                )
-                OneUiSquircleIsland {
+                OneUiSectionHeader(stringResource(DsR.string.sidebar_workspace))
+                OneUiSquircleIsland(contentPadding = PaddingValues(6.dp)) {
                     if (localTree.isEmpty()) {
                         Text(
-                            text = "No pages yet",
+                            text = stringResource(DsR.string.sidebar_empty_pages),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = palette.inkSecondary,
                             modifier = Modifier.padding(16.dp)
                         )
                     } else {
@@ -163,6 +190,7 @@ fun WorkspaceSidebarContent(
                                 depth = 0,
                                 activePageId = activePageId,
                                 expandedIds = expandedIds,
+                                untitledStr = untitledStr,
                                 onToggleExpand = onToggleExpand,
                                 onSelectPage = onSelectPage,
                                 onAddChild = { onCreatePage(it, false) }
@@ -172,35 +200,30 @@ fun WorkspaceSidebarContent(
                 }
             }
 
-            // Dedicated "Shared over network" section grouped by host
+            // Dedicated "Общие по сети" ("Shared over network") section
             if (remoteSections.isNotEmpty()) {
                 item {
-                    Text(
-                        text = "Shared over network",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                    )
+                    OneUiSectionHeader(stringResource(DsR.string.p2p_shared_over_network))
                 }
                 items(remoteSections, key = { it.sectionPageId }) { sec ->
                     val status = remoteStatuses[sec.sectionPageId] ?: RemoteSectionStatus.ONLINE
                     val statusBg = when (status) {
-                        RemoteSectionStatus.ONLINE -> Rgb(5, 150, 105)
-                        RemoteSectionStatus.RECONNECTING -> Rgb(217, 119, 6)
-                        RemoteSectionStatus.OFFLINE -> Rgb(100, 116, 139)
+                        RemoteSectionStatus.ONLINE -> palette.tokens.successFill
+                        RemoteSectionStatus.RECONNECTING -> palette.tokens.warningFill
+                        RemoteSectionStatus.OFFLINE -> palette.tokens.tonalSurface
                     }
                     val statusInk = AdaptiveContrastEngine.selectBestInk(statusBg)
                     val statusLabel = when (status) {
-                        RemoteSectionStatus.ONLINE -> "Online"
-                        RemoteSectionStatus.RECONNECTING -> "Reconnecting"
-                        RemoteSectionStatus.OFFLINE -> "Offline"
+                        RemoteSectionStatus.ONLINE -> stringResource(DsR.string.p2p_status_online)
+                        RemoteSectionStatus.RECONNECTING -> stringResource(DsR.string.p2p_status_reconnecting)
+                        RemoteSectionStatus.OFFLINE -> stringResource(DsR.string.p2p_status_offline)
                     }
 
-                    OneUiSquircleIsland {
+                    OneUiSquircleIsland(contentPadding = PaddingValues(8.dp)) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
@@ -212,18 +235,19 @@ fun WorkspaceSidebarContent(
                                     Icon(
                                         Icons.Outlined.WifiTethering,
                                         contentDescription = null,
-                                        modifier = Modifier.size(14.dp),
-                                        tint = MaterialTheme.colorScheme.primary
+                                        modifier = Modifier.size(16.dp),
+                                        tint = palette.accentText
                                     )
                                     Text(
-                                        text = "${sec.hostDisplayName} (${sec.hostMachineName})",
-                                        style = MaterialTheme.typography.labelMedium,
+                                        text = "${sec.hostDisplayName} • ${sec.hostMachineName}",
+                                        style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.SemiBold,
+                                        color = palette.inkPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                Spacer(Modifier.height(2.dp))
+                                Spacer(Modifier.height(4.dp))
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
                                     color = Color(statusBg.toComposeInt())
@@ -232,30 +256,32 @@ fun WorkspaceSidebarContent(
                                         text = statusLabel,
                                         color = Color(statusInk.toComposeInt()),
                                         style = MaterialTheme.typography.labelSmall,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                     )
                                 }
                             }
-                            IconButton(
-                                onClick = { onDisconnectRemoteSection(sec.sectionPageId) },
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Icon(Icons.Outlined.LinkOff, contentDescription = "Disconnect", modifier = Modifier.size(16.dp))
-                            }
+                            OneUiTonalIconButton(
+                                icon = Icons.Outlined.LinkOff,
+                                contentDescription = stringResource(DsR.string.p2p_disconnect),
+                                onClick = { onDisconnectRemoteSection(sec.sectionPageId) }
+                            )
                         }
 
                         sec.pages.forEach { remotePage ->
                             val isSelected = remotePage.pageId == activePageId
-                            val bg = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface
+                            val rowBg = if (isSelected) palette.accentContainer else Color.Transparent
+                            val rowInk = if (isSelected) palette.onAccentContainer else palette.inkPrimary
                             val depth = if (remotePage.parentPageId == null || remotePage.pageId == sec.sectionPageId) 0 else 1
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .padding(vertical = 2.dp)
                                     .clip(RoundedCornerShape(16.dp))
-                                    .background(bg)
+                                    .background(rowBg)
                                     .clickable { onSelectPage(remotePage.pageId) }
-                                    .padding(start = (12 + depth * 14).dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
+                                    .padding(start = (12 + depth * 14).dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 if (!remotePage.icon.isNullOrBlank() && !remotePage.icon!!.startsWith("asset:")) {
@@ -264,14 +290,15 @@ fun WorkspaceSidebarContent(
                                     Icon(
                                         imageVector = if (remotePage.isDatabase) Icons.Outlined.TableChart else Icons.Outlined.Public,
                                         contentDescription = null,
-                                        modifier = Modifier.padding(end = 8.dp).size(16.dp),
-                                        tint = MaterialTheme.colorScheme.primary
+                                        modifier = Modifier.padding(end = 8.dp).size(18.dp),
+                                        tint = if (isSelected) palette.onAccentContainer else palette.accentText
                                     )
                                 }
                                 Text(
-                                    text = remotePage.title.ifBlank { "Untitled" },
+                                    text = remotePage.title.ifBlank { untitledStr },
                                     style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = rowInk,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
@@ -283,25 +310,49 @@ fun WorkspaceSidebarContent(
             }
         }
 
-        Spacer(Modifier.height(8.dp))
-        OneUiSquircleIsland {
+        Spacer(Modifier.height(10.dp))
+
+        // Bottom Tonal Quick-Actions Capsule safely inside WindowInsets
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = palette.tonalSurface,
+            border = BorderStroke(1.dp, palette.borderSubtle),
+            modifier = Modifier.fillMaxWidth()
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onOpenSearch) {
-                    Icon(Icons.Outlined.Search, contentDescription = "Search")
+                IconButton(onClick = onOpenSearch, modifier = Modifier.size(48.dp)) {
+                    Icon(
+                        Icons.Outlined.Search,
+                        contentDescription = stringResource(DsR.string.nav_search),
+                        tint = palette.inkPrimary
+                    )
                 }
-                IconButton(onClick = onOpenP2P) {
-                    Icon(Icons.Outlined.WifiTethering, contentDescription = "LAN P2P")
+                IconButton(onClick = onOpenP2P, modifier = Modifier.size(48.dp)) {
+                    Icon(
+                        Icons.Outlined.WifiTethering,
+                        contentDescription = stringResource(DsR.string.nav_p2p),
+                        tint = palette.accentText
+                    )
                 }
-                IconButton(onClick = onOpenTrash) {
-                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "Trash")
+                IconButton(onClick = onOpenTrash, modifier = Modifier.size(48.dp)) {
+                    Icon(
+                        Icons.Outlined.DeleteOutline,
+                        contentDescription = stringResource(DsR.string.nav_trash),
+                        tint = palette.inkPrimary
+                    )
                 }
-                IconButton(onClick = onOpenSettings) {
-                    Icon(Icons.Outlined.Settings, contentDescription = "Settings")
+                IconButton(onClick = onOpenSettings, modifier = Modifier.size(48.dp)) {
+                    Icon(
+                        Icons.Outlined.Settings,
+                        contentDescription = stringResource(DsR.string.nav_settings),
+                        tint = palette.inkPrimary
+                    )
                 }
             }
         }
@@ -314,13 +365,14 @@ private fun SidebarTreeBranch(
     depth: Int,
     activePageId: String?,
     expandedIds: Set<String>,
+    untitledStr: String,
     onToggleExpand: (String) -> Unit,
     onSelectPage: (String) -> Unit,
     onAddChild: (String) -> Unit
 ) {
     val isExpanded = expandedIds.contains(node.page.id)
     SidebarRowItem(
-        title = node.page.title.ifBlank { "Untitled" },
+        title = node.page.title.ifBlank { untitledStr },
         icon = node.page.icon,
         isDatabase = node.isDatabase,
         isSelected = node.page.id == activePageId,
@@ -339,6 +391,7 @@ private fun SidebarTreeBranch(
                     depth = (depth + 1).coerceAtMost(5),
                     activePageId = activePageId,
                     expandedIds = expandedIds,
+                    untitledStr = untitledStr,
                     onToggleExpand = onToggleExpand,
                     onSelectPage = onSelectPage,
                     onAddChild = onAddChild
@@ -361,50 +414,62 @@ private fun SidebarRowItem(
     onClick: () -> Unit,
     onAddChild: () -> Unit
 ) {
-    val bg = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface
+    val palette = LocalSkaldaPalette.current
+    val bg = if (isSelected) palette.accentContainer else Color.Transparent
+    val fg = if (isSelected) palette.onAccentContainer else palette.inkPrimary
+    val mutedFg = if (isSelected) palette.onAccentContainer else palette.inkSecondary
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .defaultMinSize(minHeight = 48.dp)
+            .padding(vertical = 1.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(bg)
             .clickable(onClick = onClick)
-            .padding(start = (8 + depth * 14).dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            .padding(start = (6 + depth * 14).dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (hasChildren) {
-            IconButton(onClick = onToggleExpand, modifier = Modifier.size(32.dp)) {
+            IconButton(onClick = onToggleExpand, modifier = Modifier.size(38.dp)) {
                 Icon(
                     imageVector = if (isExpanded) Icons.Outlined.ExpandMore else Icons.Outlined.ChevronRight,
-                    contentDescription = "Expand",
+                    contentDescription = stringResource(DsR.string.action_expand),
+                    tint = mutedFg,
                     modifier = Modifier.size(18.dp)
                 )
             }
         } else {
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(12.dp))
         }
         if (!icon.isNullOrBlank() && !icon.startsWith("asset:")) {
-            Text(text = icon, modifier = Modifier.padding(end = 8.dp))
+            Text(text = icon, modifier = Modifier.padding(end = 10.dp))
         } else {
             Icon(
                 imageVector = if (isDatabase) Icons.Outlined.TableChart else Icons.AutoMirrored.Outlined.InsertDriveFile,
                 contentDescription = null,
                 modifier = Modifier
-                    .padding(end = 8.dp)
+                    .padding(end = 10.dp)
                     .size(18.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                tint = mutedFg
             )
         }
         Text(
             text = title,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+            color = fg,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
-        IconButton(onClick = onAddChild, modifier = Modifier.size(32.dp)) {
-            Icon(Icons.Outlined.Add, contentDescription = "Add subpage", modifier = Modifier.size(16.dp))
+        IconButton(onClick = onAddChild, modifier = Modifier.size(40.dp)) {
+            Icon(
+                Icons.Outlined.Add,
+                contentDescription = stringResource(DsR.string.action_add_subpage),
+                tint = mutedFg,
+                modifier = Modifier.size(18.dp)
+            )
         }
     }
 }
@@ -419,6 +484,7 @@ fun GlobalSearchScreen(
     onSelectHit: (SearchHit) -> Unit,
     onClose: () -> Unit
 ) {
+    val palette = LocalSkaldaPalette.current
     val listState = rememberLazyListState()
     val collapsedFraction by remember {
         derivedStateOf {
@@ -426,21 +492,25 @@ fun GlobalSearchScreen(
             else (listState.firstVisibleItemScrollOffset / 200f).coerceIn(0f, 1f)
         }
     }
+    val defaultPageStr = stringResource(DsR.string.common_page)
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(palette.canvasBg)
             .statusBarsPadding()
             .imePadding()
     ) {
         OneUiCollapsibleHeader(
-            title = "Search",
-            subtitle = "${hits.size} results",
+            title = stringResource(DsR.string.nav_search),
+            subtitle = stringResource(DsR.string.search_results_count_fmt, hits.size),
             collapsedFraction = collapsedFraction,
             actions = {
-                IconButton(onClick = onClose) {
-                    Icon(Icons.Outlined.Close, contentDescription = "Close")
-                }
+                OneUiTonalIconButton(
+                    icon = Icons.Outlined.Close,
+                    contentDescription = stringResource(DsR.string.common_close),
+                    onClick = onClose
+                )
             }
         )
 
@@ -451,28 +521,41 @@ fun GlobalSearchScreen(
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            items(hits, key = { "${it.pageId}-${it.blockId}" }) { hit ->
-                OneUiSquircleIsland {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onSelectHit(hit) }
-                            .padding(horizontal = 16.dp, vertical = 10.dp)
-                    ) {
+            if (hits.isEmpty()) {
+                item {
+                    OneUiSquircleIsland(contentPadding = PaddingValues(24.dp)) {
                         Text(
-                            text = hit.title.ifBlank { "Page" },
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold
+                            text = stringResource(DsR.string.search_empty),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = palette.inkSecondary
                         )
-                        if (hit.snippet.isNotBlank()) {
-                            Spacer(Modifier.height(4.dp))
+                    }
+                }
+            } else {
+                items(hits, key = { "${it.pageId}-${it.blockId}" }) { hit ->
+                    OneUiSquircleIsland(contentPadding = PaddingValues(0.dp)) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSelectHit(hit) }
+                                .padding(horizontal = 18.dp, vertical = 14.dp)
+                        ) {
                             Text(
-                                text = hit.snippet,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
+                                text = hit.title.ifBlank { defaultPageStr },
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.inkPrimary
                             )
+                            if (hit.snippet.isNotBlank()) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = hit.snippet,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.inkSecondary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
@@ -483,28 +566,27 @@ fun GlobalSearchScreen(
         OneUiSquircleIsland(
             modifier = Modifier
                 .padding(16.dp)
-                .navigationBarsPadding()
+                .navigationBarsPadding(),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
         ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(Icons.Outlined.Search, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
                 OutlinedTextField(
                     value = query,
                     onValueChange = onQueryChange,
-                    placeholder = { Text("Search pages & blocks...") },
+                    placeholder = { Text(stringResource(DsR.string.search_placeholder)) },
+                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                     singleLine = true,
+                    shape = RoundedCornerShape(18.dp),
                     modifier = Modifier.weight(1f)
                 )
-                Spacer(Modifier.width(8.dp))
-                FilterChip(
+                SkaldaSelectablePill(
+                    text = stringResource(DsR.string.nav_trash),
                     selected = includeTrash,
-                    onClick = onToggleIncludeTrash,
-                    label = { Text("Trash") }
+                    onClick = onToggleIncludeTrash
                 )
             }
         }
@@ -518,6 +600,8 @@ fun TrashScreen(
     onPurge: (String) -> Unit,
     onClose: () -> Unit
 ) {
+    val palette = LocalSkaldaPalette.current
+    val untitledStr = stringResource(DsR.string.untitled)
     val listState = rememberLazyListState()
     val collapsedFraction by remember {
         derivedStateOf {
@@ -528,18 +612,20 @@ fun TrashScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(palette.canvasBg)
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
         OneUiCollapsibleHeader(
-            title = "Trash",
-            subtitle = "${items.size} deleted items",
+            title = stringResource(DsR.string.nav_trash),
+            subtitle = stringResource(DsR.string.trash_items_count_fmt, items.size),
             collapsedFraction = collapsedFraction,
             actions = {
-                IconButton(onClick = onClose) {
-                    Icon(Icons.Outlined.Close, contentDescription = "Close")
-                }
+                OneUiTonalIconButton(
+                    icon = Icons.Outlined.Close,
+                    contentDescription = stringResource(DsR.string.common_close),
+                    onClick = onClose
+                )
             }
         )
         LazyColumn(
@@ -547,35 +633,47 @@ fun TrashScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 16.dp),
-            contentPadding = PaddingValues(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            contentPadding = PaddingValues(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            items(items, key = { it.first.id }) { (block, title) ->
-                OneUiSquircleIsland {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = title.ifBlank { block.plainText.ifBlank { block.type.wireName } },
-                                style = MaterialTheme.typography.titleSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+            if (items.isEmpty()) {
+                item {
+                    OneUiSquircleIsland(contentPadding = PaddingValues(24.dp)) {
+                        Text(
+                            text = stringResource(DsR.string.trash_empty),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = palette.inkSecondary
+                        )
+                    }
+                }
+            } else {
+                items(items, key = { it.first.id }) { (block, title) ->
+                    OneUiSquircleIsland(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = title.ifBlank { block.plainText.ifBlank { untitledStr } },
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = palette.inkPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            OneUiTonalIconButton(
+                                icon = Icons.Outlined.RestoreFromTrash,
+                                contentDescription = stringResource(DsR.string.action_restore),
+                                onClick = { onRestore(block.id) }
                             )
-                            Text(
-                                text = block.type.wireName,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            OneUiTonalIconButton(
+                                icon = Icons.Outlined.DeleteForever,
+                                contentDescription = stringResource(DsR.string.action_delete_forever),
+                                onClick = { onPurge(block.id) }
                             )
-                        }
-                        IconButton(onClick = { onRestore(block.id) }) {
-                            Icon(Icons.Outlined.RestoreFromTrash, contentDescription = "Restore")
-                        }
-                        IconButton(onClick = { onPurge(block.id) }) {
-                            Icon(Icons.Outlined.DeleteForever, contentDescription = "Delete forever")
                         }
                     }
                 }

@@ -3,7 +3,11 @@ package com.skalda.core.designsystem
 import kotlin.math.*
 
 data class Rgb(val r: Int, val g: Int, val b: Int) {
-    fun toComposeInt(): Int = (0xFF shl 24) or ((r and 0xFF) shl 16) or ((g and 0xFF) shl 8) or (b and 0xFF)
+    fun toComposeInt(): Int = (0xFF shl 24) or ((r.coerceIn(0, 255) and 0xFF) shl 16) or
+        ((g.coerceIn(0, 255) and 0xFF) shl 8) or (b.coerceIn(0, 255) and 0xFF)
+
+    fun toComposeLong(): Long = toComposeInt().toLong() and 0xFFFFFFFFL
+
     fun toHex(): String = "#%02X%02X%02X".format(r.coerceIn(0, 255), g.coerceIn(0, 255), b.coerceIn(0, 255))
 
     companion object {
@@ -53,19 +57,21 @@ object ColorSpace {
     }
 
     fun fromOklch(oklch: Oklch): Rgb {
+        val clampedL = oklch.l.coerceIn(0.0, 1.0)
+        if (clampedL <= 0.0001) return Rgb(0, 0, 0)
+        if (clampedL >= 0.9999) return Rgb(255, 255, 255)
         val hRad = Math.toRadians(oklch.h)
-        var c = oklch.c.coerceAtLeast(0.0)
-        // Binary search chroma into sRGB gamut while preserving lightness and hue
-        var candidate = oklchToSrgbUnclamped(oklch.l, c, hRad)
+        val c = oklch.c.coerceAtLeast(0.0)
+        var candidate = oklchToSrgbUnclamped(clampedL, c, hRad)
         if (!inGamut(candidate)) {
             var lo = 0.0
             var hi = c
-            repeat(18) {
+            repeat(20) {
                 val mid = (lo + hi) * 0.5
-                val probe = oklchToSrgbUnclamped(oklch.l, mid, hRad)
+                val probe = oklchToSrgbUnclamped(clampedL, mid, hRad)
                 if (inGamut(probe)) lo = mid else hi = mid
             }
-            candidate = oklchToSrgbUnclamped(oklch.l, lo, hRad)
+            candidate = oklchToSrgbUnclamped(clampedL, lo, hRad)
         }
         return Rgb(
             (candidate.first.coerceIn(0.0, 1.0) * 255.0).roundToInt(),
@@ -110,6 +116,9 @@ object ColorSpace {
         return (lighter + 0.05) / (darker + 0.05)
     }
 
+    fun minContrast(fg: Rgb, backgrounds: Collection<Rgb>): Double =
+        backgrounds.minOfOrNull { contrastRatio(fg, it) } ?: 21.0
+
     fun compositeOver(fg: Rgb, alpha: Double, bg: Rgb): Rgb {
         val a = alpha.coerceIn(0.0, 1.0)
         return Rgb(
@@ -121,14 +130,63 @@ object ColorSpace {
 }
 
 /**
+ * Pure, framework-agnostic token set computed in OKLCH space and guaranteed by `AdaptiveContrastEngine`
+ * to satisfy WCAG 2.1 AA (`>= 4.5:1` text, `>= 3.0:1` icons/UI) across every surface in Dark & Light modes.
+ */
+data class SkaldaThemeTokens(
+    val isDark: Boolean,
+    val disableTransparency: Boolean,
+    val themeHue: Double,
+    val canvasBg: Rgb,
+    val cardSurface: Rgb,
+    val sheetSurface: Rgb,
+    val elevatedMenuSurface: Rgb,
+    val inputSurface: Rgb,
+    val tonalSurface: Rgb,
+    val glassyPlateSurface: Rgb,
+    val glassyPlateAlpha: Float,
+    val inkPrimary: Rgb,
+    val inkSecondary: Rgb,
+    val inkOnSheet: Rgb,
+    val inkSecondaryOnSheet: Rgb,
+    val accentFill: Rgb,
+    val onAccentFill: Rgb,
+    val accentContainer: Rgb,
+    val onAccentContainer: Rgb,
+    val accentText: Rgb,
+    val borderSubtleRgb: Rgb,
+    val borderSubtleAlpha: Float,
+    val dangerFill: Rgb,
+    val onDangerFill: Rgb,
+    val dangerText: Rgb,
+    val successFill: Rgb,
+    val onSuccessFill: Rgb,
+    val warningFill: Rgb,
+    val onWarningFill: Rgb
+)
+
+data class SkaldaPresetPalette(val id: String, val hex: String)
+
+/**
  * Pure algorithmic WCAG 2.1 + OKLCH dynamic contrast engine (zero hardcoded preset IDs).
- * Guarantees >= 4.5:1 for text and >= 3.0:1 for UI components while preserving OKLCH Hue.
+ * Port of Skalda Windows `Core/Theming/AdaptiveContrastEngine.cs`.
  */
 object AdaptiveContrastEngine {
     const val TEXT_RATIO = 4.5
     const val UI_RATIO = 3.0
-    val DARK_INK = Rgb(24, 24, 27)
-    val LIGHT_INK = Rgb(244, 244, 246)
+    val DARK_INK = Rgb(22, 24, 29)
+    val LIGHT_INK = Rgb(244, 245, 248)
+
+    val BUILTIN_PRESETS = listOf(
+        SkaldaPresetPalette("aurora", "#7C5CFF"),
+        SkaldaPresetPalette("ocean", "#2B8CFF"),
+        SkaldaPresetPalette("forest", "#3FA66B"),
+        SkaldaPresetPalette("sunset", "#FF7A59"),
+        SkaldaPresetPalette("rose", "#EC4899"),
+        SkaldaPresetPalette("amber", "#F59E0B"),
+        SkaldaPresetPalette("teal", "#0D9488"),
+        SkaldaPresetPalette("graphite", "#64748B")
+    )
 
     fun computeEffectiveBackground(baseColor: Rgb, vararg overlays: Pair<Rgb, Double>): Rgb {
         var cur = baseColor
@@ -138,26 +196,34 @@ object AdaptiveContrastEngine {
         return cur
     }
 
-    fun selectBestInk(background: Rgb, minRatio: Double = TEXT_RATIO): Rgb {
-        val darkRatio = ColorSpace.contrastRatio(DARK_INK, background)
-        val lightRatio = ColorSpace.contrastRatio(LIGHT_INK, background)
-        val preferDark = darkRatio >= lightRatio
+    fun selectBestInk(background: Rgb, minRatio: Double = TEXT_RATIO): Rgb =
+        selectBestInk(listOf(background), minRatio)
+
+    fun selectBestInk(backgrounds: Collection<Rgb>, minRatio: Double = TEXT_RATIO): Rgb {
+        if (backgrounds.isEmpty()) return DARK_INK
+        val darkMin = ColorSpace.minContrast(DARK_INK, backgrounds)
+        val lightMin = ColorSpace.minContrast(LIGHT_INK, backgrounds)
+        val blackMin = ColorSpace.minContrast(Rgb(0, 0, 0), backgrounds)
+        val whiteMin = ColorSpace.minContrast(Rgb(255, 255, 255), backgrounds)
+
+        val preferDark = max(darkMin, blackMin) >= max(lightMin, whiteMin)
         val seed = if (preferDark) DARK_INK else LIGHT_INK
-        if (ColorSpace.contrastRatio(seed, background) >= minRatio) return seed
+        if (ColorSpace.minContrast(seed, backgrounds) >= minRatio) return seed
 
         val target = if (preferDark) Rgb(0, 0, 0) else Rgb(255, 255, 255)
-        if (ColorSpace.contrastRatio(target, background) < minRatio) return target
+        if (ColorSpace.minContrast(target, backgrounds) < minRatio) {
+            return if (blackMin >= whiteMin) Rgb(0, 0, 0) else Rgb(255, 255, 255)
+        }
 
         val seedLch = ColorSpace.toOklch(seed)
-        val targetL = if (preferDark) 0.0 else 1.0
         var lo = 0.0
         var hi = 1.0
         var best = target
         repeat(20) {
             val mid = (lo + hi) * 0.5
-            val l = seedLch.l + (targetL - seedLch.l) * mid
-            val candidate = ColorSpace.fromOklch(Oklch(l, seedLch.c * (1.0 - mid), seedLch.h))
-            if (ColorSpace.contrastRatio(candidate, background) >= minRatio) {
+            val candidateL = if (preferDark) seedLch.l * (1.0 - mid) else seedLch.l + (1.0 - seedLch.l) * mid
+            val candidate = ColorSpace.fromOklch(Oklch(candidateL, seedLch.c * (1.0 - mid), seedLch.h))
+            if (ColorSpace.minContrast(candidate, backgrounds) >= minRatio) {
                 best = candidate
                 hi = mid
             } else {
@@ -167,27 +233,226 @@ object AdaptiveContrastEngine {
         return best
     }
 
-    fun adaptAccentForContrast(accent: Rgb, background: Rgb, minRatio: Double = TEXT_RATIO): Rgb {
-        if (ColorSpace.contrastRatio(accent, background) >= minRatio) return accent
-        val lch = ColorSpace.toOklch(accent)
-        val bgLum = ColorSpace.relativeLuminance(background)
-        val goLighter = bgLum < 0.18
-        var lo = lch.l
-        var hi = if (goLighter) 0.99 else 0.05
-        var best = selectBestInk(background, minRatio)
-        repeat(22) {
-            val mid = (lo + hi) * 0.5
-            val candidate = ColorSpace.fromOklch(Oklch(mid, lch.c, lch.h))
-            val ratio = ColorSpace.contrastRatio(candidate, background)
-            if (ratio >= minRatio) {
-                best = candidate
-                if (goLighter) hi = mid else hi = mid
-            } else {
-                lo = mid
+    fun adaptAccentForContrast(accent: Rgb, background: Rgb, minRatio: Double = TEXT_RATIO): Rgb =
+        adaptAccentForContrast(accent, listOf(background), minRatio)
+
+    fun adaptAccentForContrast(
+        accent: Rgb,
+        backgrounds: Collection<Rgb>,
+        minRatio: Double = TEXT_RATIO
+    ): Rgb {
+        if (backgrounds.isEmpty()) return accent
+        if (ColorSpace.minContrast(accent, backgrounds) >= minRatio) return accent
+
+        val orig = ColorSpace.toOklch(accent)
+        val darker = trySearchLightness(orig, 0.0, orig.l, searchDownFromHigh = true, backgrounds, minRatio)
+        val lighter = trySearchLightness(orig, orig.l, 1.0, searchDownFromHigh = false, backgrounds, minRatio)
+
+        return when {
+            darker != null && lighter != null -> {
+                if (abs(orig.l - darker.second) <= abs(lighter.second - orig.l)) darker.first else lighter.first
             }
+            darker != null -> darker.first
+            lighter != null -> lighter.first
+            else -> selectBestInk(backgrounds, minRatio)
         }
-        return if (ColorSpace.contrastRatio(best, background) >= minRatio) best else selectBestInk(background, minRatio)
     }
 
+    private fun trySearchLightness(
+        orig: Oklch,
+        loBound: Double,
+        hiBound: Double,
+        searchDownFromHigh: Boolean,
+        backgrounds: Collection<Rgb>,
+        minRatio: Double
+    ): Pair<Rgb, Double>? {
+        val extremeL = if (searchDownFromHigh) loBound else hiBound
+        val extremeCandidate = ColorSpace.fromOklch(Oklch(extremeL, orig.c, orig.h))
+        if (ColorSpace.minContrast(extremeCandidate, backgrounds) < minRatio) return null
+
+        var lo = loBound
+        var hi = hiBound
+        var bestRgb = extremeCandidate
+        var bestL = extremeL
+
+        repeat(24) {
+            val mid = (lo + hi) * 0.5
+            val candidate = ColorSpace.fromOklch(Oklch(mid, orig.c, orig.h))
+            val ok = ColorSpace.minContrast(candidate, backgrounds) >= minRatio
+            if (searchDownFromHigh) {
+                if (ok) {
+                    bestRgb = candidate
+                    bestL = mid
+                    lo = mid
+                } else {
+                    hi = mid
+                }
+            } else {
+                if (ok) {
+                    bestRgb = candidate
+                    bestL = mid
+                    hi = mid
+                } else {
+                    lo = mid
+                }
+            }
+        }
+        return bestRgb to bestL
+    }
+
+    fun isDarkSurface(rgb: Rgb): Boolean = ColorSpace.relativeLuminance(rgb) < 0.22
+
     fun computeScrollbarThumb(background: Rgb): Rgb = selectBestInk(background, UI_RATIO)
+
+    /**
+     * Builds the unified One UI 9 + Skalda OKLCH token palette for Light or Dark mode,
+     * guaranteeing WCAG AA (`>= 4.5:1`) for all text pairs on every surface layer.
+     */
+    fun buildThemeTokens(
+        accentHex: String,
+        isDark: Boolean,
+        disableTransparency: Boolean = false
+    ): SkaldaThemeTokens {
+        val rawAccent = Rgb.fromHex(accentHex) ?: Rgb(79, 140, 255)
+        val accentLch = ColorSpace.toOklch(rawAccent)
+        val hasChroma = accentLch.c >= 0.012
+        val hue = if (hasChroma) accentLch.h else 252.0
+        val surfaceChroma = if (hasChroma) (accentLch.c * 0.12).coerceIn(0.007, 0.016) else 0.008
+
+        val canvasBg: Rgb
+        val cardSurface: Rgb
+        val sheetSurface: Rgb
+        val elevatedMenuSurface: Rgb
+        val inputSurface: Rgb
+        val tonalSurface: Rgb
+        val glassyPlateSurface: Rgb
+        val glassyAlpha: Float
+
+        if (isDark) {
+            // Deep #0B0D11-class dark canvas, clearly separated islands (#171A23) & tonal controls (#252A37)
+            canvasBg = ColorSpace.fromOklch(Oklch(0.162, surfaceChroma * 0.9, hue))
+            cardSurface = ColorSpace.fromOklch(Oklch(0.224, surfaceChroma * 1.1, hue))
+            sheetSurface = ColorSpace.fromOklch(Oklch(0.214, surfaceChroma, hue))
+            elevatedMenuSurface = ColorSpace.fromOklch(Oklch(0.252, surfaceChroma * 1.15, hue))
+            inputSurface = ColorSpace.fromOklch(Oklch(0.258, surfaceChroma * 1.15, hue))
+            tonalSurface = ColorSpace.fromOklch(Oklch(0.292, (surfaceChroma * 1.45).coerceAtMost(0.024), hue))
+            glassyPlateSurface = ColorSpace.fromOklch(Oklch(0.265, (surfaceChroma * 1.3).coerceAtMost(0.022), hue))
+            glassyAlpha = if (disableTransparency) 1.0f else 0.88f
+        } else {
+            // Soft hue-tinted Light canvas (L ~ 95.5%), crisp pure white islands/sheet (L = 100%), tonal controls (L ~ 90.5%)
+            canvasBg = ColorSpace.fromOklch(Oklch(0.956, surfaceChroma * 0.85, hue))
+            cardSurface = Rgb(255, 255, 255)
+            sheetSurface = Rgb(255, 255, 255)
+            elevatedMenuSurface = ColorSpace.fromOklch(Oklch(0.988, surfaceChroma * 0.4, hue))
+            inputSurface = ColorSpace.fromOklch(Oklch(0.934, surfaceChroma * 1.05, hue))
+            tonalSurface = ColorSpace.fromOklch(Oklch(0.904, (surfaceChroma * 1.45).coerceAtMost(0.024), hue))
+            glassyPlateSurface = ColorSpace.fromOklch(Oklch(0.975, surfaceChroma * 0.6, hue))
+            glassyAlpha = if (disableTransparency) 1.0f else 0.88f
+        }
+
+        val allBaseSurfaces = listOf(
+            canvasBg,
+            cardSurface,
+            sheetSurface,
+            elevatedMenuSurface,
+            inputSurface,
+            tonalSurface,
+            ColorSpace.compositeOver(glassyPlateSurface, glassyAlpha.toDouble(), canvasBg),
+            ColorSpace.compositeOver(glassyPlateSurface, glassyAlpha.toDouble(), sheetSurface)
+        )
+
+        val primarySeed = if (isDark) {
+            ColorSpace.fromOklch(Oklch(0.958, (surfaceChroma * 0.35).coerceAtMost(0.006), hue))
+        } else {
+            ColorSpace.fromOklch(Oklch(0.185, (surfaceChroma * 0.5).coerceAtMost(0.008), hue))
+        }
+        val inkPrimary = if (ColorSpace.minContrast(primarySeed, allBaseSurfaces) >= 7.0) {
+            primarySeed
+        } else {
+            selectBestInk(allBaseSurfaces, 7.0)
+        }
+
+        val secondarySeed = if (isDark) {
+            ColorSpace.fromOklch(Oklch(0.79, (surfaceChroma * 0.8).coerceAtMost(0.015), hue))
+        } else {
+            ColorSpace.fromOklch(Oklch(0.42, (surfaceChroma * 0.8).coerceAtMost(0.015), hue))
+        }
+        val inkSecondary = adaptAccentForContrast(secondarySeed, allBaseSurfaces, 4.75)
+
+        val inkOnSheet = selectBestInk(sheetSurface, 7.0)
+        val inkSecondaryOnSheet = adaptAccentForContrast(secondarySeed, sheetSurface, 4.75)
+
+        val accentChroma = if (hasChroma) accentLch.c.coerceIn(0.09, 0.17) else 0.04
+        val accentFill = if (isDark) {
+            ColorSpace.fromOklch(Oklch(0.70, accentChroma, hue))
+        } else {
+            ColorSpace.fromOklch(Oklch(0.48, accentChroma, hue))
+        }
+        val onAccentFill = selectBestInk(accentFill, 4.8)
+
+        val containerChroma = if (hasChroma) accentLch.c.coerceIn(0.035, 0.075) else 0.015
+        val accentContainer = if (isDark) {
+            ColorSpace.fromOklch(Oklch(0.325, containerChroma, hue))
+        } else {
+            ColorSpace.fromOklch(Oklch(0.878, containerChroma, hue))
+        }
+        val onContainerSeed = if (isDark) {
+            ColorSpace.fromOklch(Oklch(0.94, containerChroma * 0.5, hue))
+        } else {
+            ColorSpace.fromOklch(Oklch(0.24, accentChroma * 0.75, hue))
+        }
+        val onAccentContainer = adaptAccentForContrast(onContainerSeed, accentContainer, 4.8)
+
+        val accentText = adaptAccentForContrast(rawAccent, allBaseSurfaces, 4.65)
+
+        val borderRgb = if (isDark) {
+            ColorSpace.fromOklch(Oklch(0.92, surfaceChroma * 0.5, hue))
+        } else {
+            ColorSpace.fromOklch(Oklch(0.22, surfaceChroma * 0.5, hue))
+        }
+        val borderAlpha = if (isDark) 0.10f else 0.08f
+
+        val dangerSeed = Rgb(220, 38, 38)
+        val dangerFill = if (isDark) Rgb(239, 68, 68) else Rgb(185, 28, 28)
+        val onDangerFill = selectBestInk(dangerFill, 4.75)
+        val dangerText = adaptAccentForContrast(dangerSeed, allBaseSurfaces, 4.65)
+
+        val successFill = if (isDark) Rgb(16, 185, 129) else Rgb(5, 150, 105)
+        val onSuccessFill = selectBestInk(successFill, 4.75)
+
+        val warningFill = if (isDark) Rgb(245, 158, 11) else Rgb(180, 83, 9)
+        val onWarningFill = selectBestInk(warningFill, 4.75)
+
+        return SkaldaThemeTokens(
+            isDark = isDark,
+            disableTransparency = disableTransparency,
+            themeHue = hue,
+            canvasBg = canvasBg,
+            cardSurface = cardSurface,
+            sheetSurface = sheetSurface,
+            elevatedMenuSurface = elevatedMenuSurface,
+            inputSurface = inputSurface,
+            tonalSurface = tonalSurface,
+            glassyPlateSurface = glassyPlateSurface,
+            glassyPlateAlpha = glassyAlpha,
+            inkPrimary = inkPrimary,
+            inkSecondary = inkSecondary,
+            inkOnSheet = inkOnSheet,
+            inkSecondaryOnSheet = inkSecondaryOnSheet,
+            accentFill = accentFill,
+            onAccentFill = onAccentFill,
+            accentContainer = accentContainer,
+            onAccentContainer = onAccentContainer,
+            accentText = accentText,
+            borderSubtleRgb = borderRgb,
+            borderSubtleAlpha = borderAlpha,
+            dangerFill = dangerFill,
+            onDangerFill = onDangerFill,
+            dangerText = dangerText,
+            successFill = successFill,
+            onSuccessFill = onSuccessFill,
+            warningFill = warningFill,
+            onWarningFill = onWarningFill
+        )
+    }
 }

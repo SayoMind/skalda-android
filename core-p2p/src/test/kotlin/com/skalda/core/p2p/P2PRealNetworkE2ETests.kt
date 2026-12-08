@@ -457,4 +457,72 @@ class P2PRealNetworkE2ETests {
             host.close()
         }
     }
+
+    @Test
+    fun oneTapShareInvite_preApprovesTargetAndOpensCollaborativeSessionImmediately() = runBlocking {
+        val sender = createNode("Дмитрий", "Galaxy-S26")
+        val receiver = createNode("Алексей", "Pixel-10")
+        try {
+            val page = sender.db.createPage("План релиза", icon = "🚀")
+            val block = sender.db.insertBlock(page.id, content = listOf(RichTextSpan("Совместный текст")))
+
+            sender.coordinator.startHost(0)
+            receiver.coordinator.startHost(0)
+            sender.bridge.seedSectionSnapshot(page.id, emitInitialOps = true)
+
+            sender.coordinator.sendShareInviteToPeer(
+                targetHost = "127.0.0.1",
+                targetPort = receiver.coordinator.boundPort,
+                sectionPageId = page.id,
+                sectionTitle = page.title,
+                accessLevel = ShareAccessLevel.EDIT,
+                localHostIpOverride = "127.0.0.1"
+            )
+
+            awaitCondition { receiver.coordinator.getIncomingInvites().size == 1 }
+            val invite = receiver.coordinator.getIncomingInvites().single()
+            assertEquals("Дмитрий", invite.fromPeer.displayName)
+            assertEquals("План релиза", invite.sectionTitle)
+            assertEquals(ShareAccessLevel.EDIT, invite.accessLevel)
+
+            // Receiver taps "Accept" -> joins immediately without blocking on a second host prompt
+            val session = receiver.coordinator.acceptShareInvite(invite.inviteId)
+            assertEquals(page.id, session.sectionPageId)
+            assertEquals(ShareAccessLevel.EDIT, session.accessLevel)
+
+            awaitCondition {
+                receiver.db.getBlock(block.id)?.plainText == "Совместный текст" &&
+                    receiver.db.getPageMeta(page.id)?.title == "План релиза"
+            }
+        } finally {
+            receiver.close()
+            sender.close()
+        }
+    }
+
+    @Test
+    fun connectByIpWithoutSectionPageId_automaticallyResolvesActiveSharedSection() = runBlocking {
+        val host = createNode("HostPC", "Workstation")
+        val guest = createNode("MobileGuest", "Galaxy")
+        try {
+            val page = host.db.createPage("Enterprise Notes", icon = "🏢")
+            val block = host.db.insertBlock(page.id, content = listOf(RichTextSpan("VLAN test")))
+
+            host.coordinator.startHost(0)
+            val policy = SharePolicy(page.id, page.title, defaultAccess = ShareAccessLevel.READ_ONLY.wireValue)
+            policy.approvedPeers[guest.profile.keyFingerprint] = ShareAccessLevel.READ_ONLY.wireValue
+            host.coordinator.shareSection(policy)
+            host.bridge.seedSectionSnapshot(page.id, emitInitialOps = true)
+
+            // Connect with blank sectionPageId (matching the simplified IP accordion)
+            val session = guest.coordinator.connectToPeer("127.0.0.1", host.coordinator.boundPort, "")
+            assertEquals(page.id, session.sectionPageId)
+            assertEquals(ShareAccessLevel.READ_ONLY, session.accessLevel)
+
+            awaitCondition { guest.db.getBlock(block.id)?.plainText == "VLAN test" }
+        } finally {
+            guest.close()
+            host.close()
+        }
+    }
 }

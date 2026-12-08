@@ -31,12 +31,8 @@
     *;
 }
 
-# Ed25519 / BouncyCastle / TLS ephemeral certs
--keep class org.bouncycastle.crypto.** { *; }
--keep class org.bouncycastle.jce.** { *; }
--keep class org.bouncycastle.cert.** { *; }
--keep class org.bouncycastle.operator.** { *; }
--keep class org.bouncycastle.asn1.** { *; }
+# Ed25519 / BouncyCastle ASN.1 & cert builders
+-keep class org.bouncycastle.** { *; }
 
 # ZXing QR & CameraX
 -keep class com.google.zxing.** { *; }

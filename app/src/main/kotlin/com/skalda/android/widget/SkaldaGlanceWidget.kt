@@ -18,9 +18,12 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import com.skalda.android.MainActivity
+import com.skalda.core.designsystem.R as DsR
 
 class SkaldaGlanceWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val appTitle = context.getString(DsR.string.app_name)
+        val quickNoteLabel = context.getString(DsR.string.widget_quick_note)
         provideContent {
             GlanceTheme {
                 Column(
@@ -32,7 +35,7 @@ class SkaldaGlanceWidget : GlanceAppWidget() {
                     verticalAlignment = Alignment.Top
                 ) {
                     Text(
-                        text = "Skalda",
+                        text = appTitle,
                         style = TextStyle(fontWeight = FontWeight.Bold, color = GlanceTheme.colors.onSurface)
                     )
                     Spacer(GlanceModifier.height(8.dp))
@@ -45,7 +48,7 @@ class SkaldaGlanceWidget : GlanceAppWidget() {
                             .clickable(actionStartActivity(Intent(context, MainActivity::class.java)))
                     ) {
                         Text(
-                            text = "+ Quick Note",
+                            text = quickNoteLabel,
                             style = TextStyle(color = GlanceTheme.colors.onPrimaryContainer)
                         )
                     }

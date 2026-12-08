@@ -25,6 +25,8 @@ object P2PMessageType {
     const val CHUNK_DATA_REQUEST = 42
     const val CHUNK_DATA_RESPONSE = 43
     const val KICK_REVOKE = 50
+    const val SHARE_INVITE = 60
+    const val SHARE_INVITE_ACK = 61
     const val ERROR = 99
 }
 
@@ -104,6 +106,8 @@ data class DiscoveredPeer(
     val port: Int,
     val keyFingerprint: String,
     val sharedSectionIds: List<String> = emptyList(),
+    val deviceName: String = "",
+    val sharedSectionTitles: List<String> = emptyList(),
     val lastSeenUtcMs: Long = System.currentTimeMillis()
 )
 
@@ -210,6 +214,37 @@ data class ChunkDataResponsePayload(
 
 @Serializable
 data class KickRevokePayload(val reason: String)
+
+@Serializable
+data class ShareInvitePayload(
+    val inviteId: String,
+    val sectionPageId: String,
+    val sectionTitle: String,
+    val hostIp: String,
+    val hostPort: Int,
+    val hostDisplayName: String,
+    val hostDeviceName: String = "",
+    val accessLevel: Int = ShareAccessLevel.EDIT.wireValue
+)
+
+@Serializable
+data class ShareInviteAckPayload(
+    val inviteId: String,
+    val received: Boolean = true
+)
+
+@Serializable
+data class IncomingShareInvite(
+    val inviteId: String,
+    val fromPeer: PeerIdentity,
+    val sectionPageId: String,
+    val sectionTitle: String,
+    val hostIp: String,
+    val hostPort: Int,
+    val hostDeviceName: String,
+    val accessLevel: ShareAccessLevel,
+    val receivedAtUtcMs: Long = System.currentTimeMillis()
+)
 
 @Serializable
 data class P2PErrorPayload(val code: String, val message: String)

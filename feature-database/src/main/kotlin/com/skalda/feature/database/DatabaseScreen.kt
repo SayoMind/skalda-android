@@ -1,5 +1,6 @@
 package com.skalda.feature.database
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -19,11 +20,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.skalda.core.designsystem.OneUiCollapsibleHeader
-import com.skalda.core.designsystem.OneUiSquircleIsland
+import com.skalda.core.designsystem.*
+import com.skalda.core.designsystem.R as DsR
 import com.skalda.core.model.*
 
 @Composable
@@ -37,6 +39,7 @@ fun DatabaseScreen(
     onOpenRowPage: (rowPageId: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalSkaldaPalette.current
     var activeViewType by remember(databasePage.id) {
         mutableStateOf(views.firstOrNull()?.type ?: DbViewType.TABLE)
     }
@@ -56,36 +59,46 @@ fun DatabaseScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(palette.canvasBg)
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding()
     ) {
         OneUiCollapsibleHeader(
-            title = databasePage.title.ifBlank { "Database" },
-            subtitle = "${filteredRows.size} items",
+            title = databasePage.title.ifBlank { stringResource(DsR.string.db_default_title) },
+            subtitle = stringResource(DsR.string.db_items_count_fmt, filteredRows.size),
             actions = {
-                IconButton(onClick = { sortDesc = !sortDesc }) {
-                    Icon(Icons.Outlined.SortByAlpha, contentDescription = "Sort")
-                }
-                IconButton(onClick = { showNewRowDialog = true }) {
-                    Icon(Icons.Outlined.Add, contentDescription = "New item")
-                }
+                OneUiTonalIconButton(
+                    icon = Icons.Outlined.SortByAlpha,
+                    contentDescription = stringResource(DsR.string.db_sort),
+                    onClick = { sortDesc = !sortDesc }
+                )
+                OneUiTonalIconButton(
+                    icon = Icons.Outlined.Add,
+                    contentDescription = stringResource(DsR.string.db_new_item),
+                    onClick = { showNewRowDialog = true }
+                )
             }
         )
 
-        // View switcher chips for all 6 views
+        // View switcher pills for all 6 views
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items(DbViewType.entries) { viewType ->
-                FilterChip(
+                val label = when (viewType) {
+                    DbViewType.TABLE -> stringResource(DsR.string.db_view_table)
+                    DbViewType.BOARD -> stringResource(DsR.string.db_view_board)
+                    DbViewType.CALENDAR -> stringResource(DsR.string.db_view_calendar)
+                    DbViewType.GALLERY -> stringResource(DsR.string.db_view_gallery)
+                    DbViewType.LIST -> stringResource(DsR.string.db_view_list)
+                    DbViewType.TIMELINE -> stringResource(DsR.string.db_view_timeline)
+                }
+                SkaldaSelectablePill(
+                    text = label,
                     selected = activeViewType == viewType,
-                    onClick = { activeViewType = viewType },
-                    label = {
-                        Text(viewType.wireName.replaceFirstChar { it.uppercase() })
-                    }
+                    onClick = { activeViewType = viewType }
                 )
             }
         }
@@ -93,15 +106,16 @@ fun DatabaseScreen(
         OutlinedTextField(
             value = filterText,
             onValueChange = { filterText = it },
-            placeholder = { Text("Filter rows…") },
+            placeholder = { Text(stringResource(DsR.string.db_filter_placeholder)) },
             singleLine = true,
             leadingIcon = { Icon(Icons.Outlined.FilterList, contentDescription = null) },
+            shape = RoundedCornerShape(18.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .padding(horizontal = 16.dp, vertical = 10.dp)
         )
 
-        Box(modifier = Modifier.weight(1f).padding(bottom = 84.dp)) {
+        Box(modifier = Modifier.weight(1f).padding(bottom = 96.dp)) {
             when (activeViewType) {
                 DbViewType.TABLE -> TableDbView(properties, filteredRows, onUpdateCell, onOpenRowPage)
                 DbViewType.BOARD -> BoardDbView(properties, filteredRows, onUpdateCell, onOpenRowPage)
@@ -117,25 +131,34 @@ fun DatabaseScreen(
         var rowTitle by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showNewRowDialog = false },
-            title = { Text("New Item") },
+            containerColor = palette.elevatedMenuSurface,
+            titleContentColor = palette.inkPrimary,
+            textContentColor = palette.inkPrimary,
+            title = { Text(stringResource(DsR.string.db_new_item), fontWeight = FontWeight.Bold) },
             text = {
                 OutlinedTextField(
                     value = rowTitle,
                     onValueChange = { rowTitle = it },
-                    placeholder = { Text("Title") },
-                    singleLine = true
+                    placeholder = { Text(stringResource(DsR.string.db_col_title)) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp)
                 )
             },
             confirmButton = {
-                Button(onClick = {
-                    if (rowTitle.isNotBlank()) {
-                        onAddRow(rowTitle.trim())
-                        showNewRowDialog = false
+                SkaldaPrimaryButton(
+                    text = stringResource(DsR.string.common_create),
+                    onClick = {
+                        if (rowTitle.isNotBlank()) {
+                            onAddRow(rowTitle.trim())
+                            showNewRowDialog = false
+                        }
                     }
-                }) { Text("Create") }
+                )
             },
             dismissButton = {
-                TextButton(onClick = { showNewRowDialog = false }) { Text("Cancel") }
+                TextButton(onClick = { showNewRowDialog = false }) {
+                    Text(stringResource(DsR.string.common_cancel), color = palette.inkSecondary)
+                }
             }
         )
     }
@@ -148,56 +171,74 @@ private fun TableDbView(
     onUpdateCell: (String, String, String) -> Unit,
     onOpenRowPage: (String) -> Unit
 ) {
+    val palette = LocalSkaldaPalette.current
+    val untitledStr = stringResource(DsR.string.untitled)
     val hScroll = rememberScrollState()
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .horizontalScroll(hScroll)
             .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item {
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .padding(10.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(palette.tonalSurface)
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
             ) {
-                Text("Title", fontWeight = FontWeight.SemiBold, modifier = Modifier.width(160.dp))
+                Text(
+                    text = stringResource(DsR.string.db_col_title),
+                    fontWeight = FontWeight.Bold,
+                    color = palette.inkPrimary,
+                    modifier = Modifier.width(168.dp)
+                )
                 properties.filter { it.type != DbPropertyType.TITLE }.forEach { prop ->
-                    Text(prop.name, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(130.dp))
+                    Text(
+                        text = prop.name,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.inkPrimary,
+                        modifier = Modifier.width(136.dp)
+                    )
                 }
             }
         }
         items(rows, key = { it.page.id }) { row ->
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-                    .clickable { onOpenRowPage(row.page.id) }
-                    .padding(10.dp),
-                verticalAlignment = Alignment.CenterVertically
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = palette.cardSurface,
+                border = BorderStroke(1.dp, palette.borderSubtle)
             ) {
-                Text(
-                    text = row.page.title.ifBlank { "Untitled" },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.width(160.dp)
-                )
-                properties.filter { it.type != DbPropertyType.TITLE }.forEach { prop ->
-                    val raw = row.cells[prop.id].orEmpty().trim('"')
+                Row(
+                    modifier = Modifier
+                        .clickable { onOpenRowPage(row.page.id) }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
-                        text = raw.ifBlank { "—" },
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = row.page.title.ifBlank { untitledStr },
+                        color = palette.inkPrimary,
+                        fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .width(130.dp)
-                            .clickable {
-                                val next = if (raw == "Done") "To Do" else "Done"
-                                onUpdateCell(row.page.id, prop.id, "\"$next\"")
-                            }
+                        modifier = Modifier.width(168.dp)
                     )
+                    properties.filter { it.type != DbPropertyType.TITLE }.forEach { prop ->
+                        val raw = row.cells[prop.id].orEmpty().trim('"')
+                        Text(
+                            text = raw.ifBlank { "—" },
+                            color = palette.inkSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .width(136.dp)
+                                .clickable {
+                                    val next = if (raw == "Done") "To Do" else "Done"
+                                    onUpdateCell(row.page.id, prop.id, "\"$next\"")
+                                }
+                        )
+                    }
                 }
             }
         }
@@ -211,42 +252,62 @@ private fun BoardDbView(
     onUpdateCell: (String, String, String) -> Unit,
     onOpenRowPage: (String) -> Unit
 ) {
+    val palette = LocalSkaldaPalette.current
+    val untitledStr = stringResource(DsR.string.untitled)
     val statusProp = properties.firstOrNull { it.type == DbPropertyType.STATUS || it.type == DbPropertyType.SELECT }
-    val groups = listOf("To Do", "In Progress", "Done")
+    val groups = listOf(
+        "To Do" to stringResource(DsR.string.db_status_todo),
+        "In Progress" to stringResource(DsR.string.db_status_in_progress),
+        "Done" to stringResource(DsR.string.db_status_done)
+    )
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        items(groups) { group ->
+        items(groups.size) { gIdx ->
+            val (wireGroup, displayGroup) = groups[gIdx]
             val groupRows = rows.filter { row ->
                 val valStr = statusProp?.let { row.cells[it.id]?.trim('"') } ?: "To Do"
-                valStr.equals(group, ignoreCase = true) || (group == "To Do" && valStr.isBlank())
+                valStr.equals(wireGroup, ignoreCase = true) || (wireGroup == "To Do" && valStr.isBlank())
             }
             Surface(
                 shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                modifier = Modifier.width(260.dp).fillMaxHeight()
+                color = palette.tonalSurface,
+                border = BorderStroke(1.dp, palette.borderSubtle),
+                modifier = Modifier
+                    .width(268.dp)
+                    .fillMaxHeight()
             ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Text("$group (${groupRows.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.height(8.dp))
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text(
+                        text = "$displayGroup (${groupRows.size})",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.inkPrimary
+                    )
+                    Spacer(Modifier.height(10.dp))
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(groupRows, key = { it.page.id }) { row ->
-                            OneUiSquircleIsland {
+                            OneUiSquircleIsland(contentPadding = PaddingValues(12.dp)) {
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clickable { onOpenRowPage(row.page.id) }
-                                        .padding(12.dp)
+                                        .clickable { onOpenRowPage(row.page.id) },
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Text(row.page.title.ifBlank { "Untitled" }, fontWeight = FontWeight.Medium)
+                                    Text(
+                                        text = row.page.title.ifBlank { untitledStr },
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = palette.inkPrimary
+                                    )
                                     if (statusProp != null) {
-                                        val nextGroup = groups[(groups.indexOf(group) + 1) % groups.size]
-                                        TextButton(onClick = {
-                                            onUpdateCell(row.page.id, statusProp.id, "\"$nextGroup\"")
-                                        }) {
-                                            Text("Move → $nextGroup")
-                                        }
+                                        val nextPair = groups[(gIdx + 1) % groups.size]
+                                        SkaldaTonalButton(
+                                            text = stringResource(DsR.string.db_move_to_fmt, nextPair.second),
+                                            onClick = {
+                                                onUpdateCell(row.page.id, statusProp.id, "\"${nextPair.first}\"")
+                                            }
+                                        )
                                     }
                                 }
                             }
@@ -260,6 +321,7 @@ private fun BoardDbView(
 
 @Composable
 private fun CalendarDbView(rows: List<DbRow>, onOpenRowPage: (String) -> Unit) {
+    val palette = LocalSkaldaPalette.current
     LazyVerticalGrid(
         columns = GridCells.Fixed(7),
         contentPadding = PaddingValues(16.dp),
@@ -270,15 +332,22 @@ private fun CalendarDbView(rows: List<DbRow>, onOpenRowPage: (String) -> Unit) {
             val dayRows = rows.filterIndexed { idx, _ -> (idx % 30) + 1 == day }
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surface,
-                modifier = Modifier.height(72.dp)
+                color = palette.cardSurface,
+                border = BorderStroke(1.dp, palette.borderSubtle),
+                modifier = Modifier.height(74.dp)
             ) {
                 Column(modifier = Modifier.padding(6.dp)) {
-                    Text("$day", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = "$day",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.inkSecondary
+                    )
                     dayRows.take(2).forEach { r ->
                         Text(
                             text = r.page.title,
                             style = MaterialTheme.typography.labelSmall,
+                            color = palette.accentText,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.clickable { onOpenRowPage(r.page.id) }
@@ -292,6 +361,8 @@ private fun CalendarDbView(rows: List<DbRow>, onOpenRowPage: (String) -> Unit) {
 
 @Composable
 private fun GalleryDbView(rows: List<DbRow>, onOpenRowPage: (String) -> Unit) {
+    val palette = LocalSkaldaPalette.current
+    val untitledStr = stringResource(DsR.string.untitled)
     LazyVerticalGrid(
         columns = GridCells.Adaptive(160.dp),
         contentPadding = PaddingValues(16.dp),
@@ -299,7 +370,7 @@ private fun GalleryDbView(rows: List<DbRow>, onOpenRowPage: (String) -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         items(rows, key = { it.page.id }) { row ->
-            OneUiSquircleIsland {
+            OneUiSquircleIsland(contentPadding = PaddingValues(0.dp)) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -309,17 +380,19 @@ private fun GalleryDbView(rows: List<DbRow>, onOpenRowPage: (String) -> Unit) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(84.dp)
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
+                            .background(palette.accentContainer),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(row.page.icon ?: "🗂️", style = MaterialTheme.typography.headlineMedium)
                     }
                     Text(
-                        text = row.page.title.ifBlank { "Untitled" },
+                        text = row.page.title.ifBlank { untitledStr },
                         style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.inkPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(12.dp)
+                        modifier = Modifier.padding(14.dp)
                     )
                 }
             }
@@ -333,25 +406,43 @@ private fun ListDbView(
     rows: List<DbRow>,
     onOpenRowPage: (String) -> Unit
 ) {
+    val palette = LocalSkaldaPalette.current
+    val untitledStr = stringResource(DsR.string.untitled)
     LazyColumn(
         contentPadding = PaddingValues(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(rows, key = { it.page.id }) { row ->
-            OneUiSquircleIsland {
+            OneUiSquircleIsland(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onOpenRowPage(row.page.id) }
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .clickable { onOpenRowPage(row.page.id) },
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(row.page.title.ifBlank { "Untitled" }, fontWeight = FontWeight.Medium)
+                    Text(
+                        text = row.page.title.ifBlank { untitledStr },
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.inkPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
                     val tag = properties.firstOrNull { it.type != DbPropertyType.TITLE }
                         ?.let { row.cells[it.id]?.trim('"') }
                     if (!tag.isNullOrBlank()) {
-                        AssistChip(onClick = {}, label = { Text(tag) })
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = palette.tonalSurface
+                        ) {
+                            Text(
+                                text = tag,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = palette.inkPrimary,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -361,25 +452,31 @@ private fun ListDbView(
 
 @Composable
 private fun TimelineDbView(rows: List<DbRow>, onOpenRowPage: (String) -> Unit) {
+    val palette = LocalSkaldaPalette.current
+    val untitledStr = stringResource(DsR.string.untitled)
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         items(rows.indices.toList()) { idx ->
             val row = rows[idx]
-            val offsetDp = ((idx % 4) * 32).dp
+            val offsetDp = ((idx % 4) * 28).dp
             Row(modifier = Modifier.fillMaxWidth().padding(start = offsetDp)) {
                 Surface(
                     shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
+                    color = palette.accentContainer,
+                    border = BorderStroke(1.dp, palette.borderSubtle),
                     modifier = Modifier
-                        .fillMaxWidth(0.75f)
+                        .fillMaxWidth(0.78f)
                         .clickable { onOpenRowPage(row.page.id) }
                 ) {
                     Text(
-                        text = row.page.title.ifBlank { "Untitled" },
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        fontWeight = FontWeight.Medium
+                        text = row.page.title.ifBlank { untitledStr },
+                        color = palette.onAccentContainer,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
                     )
                 }
             }

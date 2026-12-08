@@ -2,6 +2,18 @@
 
 All notable changes to **Skalda for Android** are documented in this file.
 
+## [0.2.3-pre-alpha.1] - 2026-12-08
+
+### Fixed
+- **Eliminated `SHA256WITHECDSA for provider BC` P2P Host Crash on Android 9–16:** Removed all `BouncyCastleProvider` / `"BC"` JCA provider calls in `EphemeralTlsCertGenerator` in favor of a direct platform JCA `ContentSigner` (`Signature.getInstance("SHA256withECDSA")` and `CertificateFactory.getInstance("X.509")` via native `AndroidOpenSSL` / Conscrypt), hardened R8 rules, and added `NoBcProviderAndTlsServerTest`.
+- **Live Wi-Fi / Hotspot / VPN Network Tracking (`LiveNetworkMonitor`):** Replaced static IP lookup with reactive `ConnectivityManager` callbacks and Wi-Fi/Hotspot state broadcasts; strictly filters out `tun*`, `ppp*`, `rmnet*`, `ccmni*`, `clat*`, loopback, and link-local (`169.254.*`), drops stale old Wi-Fi IPs immediately on network change, binds LAN sockets to active Wi-Fi `Network` when VPN is active, and displays clear localized hints instead of raw `EHOSTUNREACH`.
+- **Single Non-Overlapping Editor Bottom Bar & Dynamic Status Bar:** Enforced strict mutual exclusion between the floating `OneUiGlassyBottomBar` (visible only when keyboard is closed, with full `navigationBarsPadding()` clearance) and the keyboard formatting toolbar (visible only when IME is open via `imePadding()`). Added dynamic `isAppearanceLightStatusBars` / `isAppearanceLightNavigationBars` switching and a protective upper status-bar gradient scrim on page covers.
+- **Dark Theme Contrast & Readability Overhaul:** Replaced direct `isSystemInDarkTheme()` calls and unadapted M3 colors with `AdaptiveContrastEngine.buildThemeTokens` (`LocalSkaldaPalette`), ensuring clearly separated Dark surfaces (`#0B0D11`-class canvas, elevated squircle islands, distinct tonal buttons/chips) and WCAG 2.1 AA `>= 4.5:1` text contrast across all presets in both Dark and Light modes.
+- **100% Real 12-Language Live Localization:** Extracted all UI strings across `:app` and `:feature-*` into `strings.xml` across all 12 locales (`en`, `ru`, `ar`, `de`, `es`, `fr`, `it`, `ja`, `ko`, `pt-rBR`, `tr`, `zh-rCN`), persisted `settings.json`, added Android 13–16 `locales_config.xml` + `SkaldaLocaleManager` live context switching (including live translation of untouched starter pages), and added static hardcoded-text enforcement in `LocalizationCompletenessTest`.
+
+### Changed
+- **Human 2-Tap "Share & Nearby" UX:** Replaced technical host/port/`Section Page ID` controls with Auto-Ready background hosting, dual Android NSD + Windows-compatible multicast mDNS discovery, a 2-step flow (*1. What to share* -> *2. Nearby devices* in 1 tap via `SHARE_INVITE`), a unified QR pairing & scanner sheet, Quick Share export, and a collapsed enterprise IP accordion requiring no `Section Page ID`.
+
 ## [0.2.2-pre-alpha.1] - 2026-12-08
 
 ### Fixed
