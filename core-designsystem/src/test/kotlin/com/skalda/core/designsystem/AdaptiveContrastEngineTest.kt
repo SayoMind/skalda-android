@@ -57,7 +57,8 @@ class AdaptiveContrastEngineTest {
                         t.canvasBg
                     )
                     val surfaces = listOf(
-                        "canvasBg" to t.canvasBg,
+                        "shellBackdrop" to t.shellBackdrop,
+                        "inactiveTabSpine" to t.inactiveTabSpine,
                         "cardSurface" to t.cardSurface,
                         "sheetSurface" to t.sheetSurface,
                         "elevatedMenuSurface" to t.elevatedMenuSurface,
@@ -91,13 +92,43 @@ class AdaptiveContrastEngineTest {
                     assertTrue(ColorSpace.contrastRatio(t.onSuccessFill, t.successFill) >= 4.5)
                     assertTrue(ColorSpace.contrastRatio(t.onWarningFill, t.warningFill) >= 4.5)
 
-                    // Dark theme clear layer separation invariant (canvas < card < tonal button)
+                    // Floating Sheet vs ShellBackdrop & Inactive Tab Spine OKLCH depth hierarchy
+                    val lBackdrop = ColorSpace.toOklch(t.shellBackdrop).l
+                    val lSpine = ColorSpace.toOklch(t.inactiveTabSpine).l
+                    val lSheet = ColorSpace.toOklch(t.sheetSurface).l
+
+                    val (computedSpineBg, computedSpineInk) = AdaptiveContrastEngine.computeInactiveTabSpine(
+                        t,
+                        Rgb.fromHex(hex)
+                    )
+                    assertTrue(
+                        "$ctxLabel inactiveTabSpine ink contrast < 4.5",
+                        ColorSpace.contrastRatio(computedSpineInk, computedSpineBg) >= 4.5
+                    )
+
                     if (isDark) {
-                        val lumCanvas = ColorSpace.relativeLuminance(t.canvasBg)
-                        val lumCard = ColorSpace.relativeLuminance(t.cardSurface)
+                        assertTrue(
+                            "$ctxLabel dark floating ContentSheet (L=$lSheet) must be distinctly lighter than ShellBackdrop (L=$lBackdrop)",
+                            lSheet - lBackdrop >= 0.065
+                        )
+                        assertTrue(
+                            "$ctxLabel dark inactiveTabSpine (L=$lSpine) must sit strictly between ShellBackdrop and ContentSheet",
+                            lSpine > lBackdrop + 0.020 && lSpine < lSheet - 0.020
+                        )
+                        val lumCanvas = ColorSpace.relativeLuminance(t.shellBackdrop)
+                        val lumSheet = ColorSpace.relativeLuminance(t.sheetSurface)
                         val lumTonal = ColorSpace.relativeLuminance(t.tonalSurface)
-                        assertTrue("$ctxLabel dark card must be lighter than canvas", lumCard > lumCanvas + 0.004)
-                        assertTrue("$ctxLabel dark tonal button must be lighter than card", lumTonal > lumCard + 0.008)
+                        assertTrue("$ctxLabel dark sheet must be lighter than backdrop", lumSheet > lumCanvas + 0.005)
+                        assertTrue("$ctxLabel dark tonal button must be lighter than sheet", lumTonal > lumSheet + 0.008)
+                    } else {
+                        assertTrue(
+                            "$ctxLabel light floating ContentSheet (L=$lSheet) must be distinctly lighter than ShellBackdrop (L=$lBackdrop)",
+                            lSheet - lBackdrop >= 0.055
+                        )
+                        assertTrue(
+                            "$ctxLabel light inactiveTabSpine (L=$lSpine) must sit strictly between ShellBackdrop and ContentSheet",
+                            lSpine > lBackdrop + 0.015 && lSpine < lSheet - 0.015
+                        )
                     }
                 }
             }

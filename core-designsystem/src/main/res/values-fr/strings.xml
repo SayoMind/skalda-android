@@ -28,6 +28,10 @@
     <string name="nav_trash">Corbeille</string>
     <string name="nav_p2p">À proximité</string>
     <string name="nav_settings">Paramètres</string>
+    <string name="nav_appearance">Apparence</string>
+    <string name="nav_toggle_sidebar">Barre latérale</string>
+    <string name="nav_new_tab">Nouvel onglet</string>
+    <string name="nav_profile">Profil</string>
     <string name="action_new_page">Nouvelle page</string>
     <string name="action_new_database">Nouvelle base</string>
     <string name="action_add_subpage">Ajouter une sous-page</string>
@@ -155,7 +159,7 @@
     <string name="p2p_camera_perm_grant">Autoriser la caméra</string>
     <string name="p2p_paste_link_label">Ou collez le lien de connexion</string>
     <string name="p2p_invalid_uri">Lien de connexion Skalda invalide</string>
-    <string name="p2p_save_local_copy">Enregistrer une copie locale</string>
+    <string name="p2p_save_local_copy">Garder copie</string>
     <string name="p2p_fork_only_page">Cette page uniquement</string>
     <string name="p2p_fork_branch">Toute la branche et bases</string>
     <string name="p2p_fork_destination">Enregistrer dans</string>

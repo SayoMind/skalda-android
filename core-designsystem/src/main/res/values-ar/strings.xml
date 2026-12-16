@@ -28,6 +28,10 @@
     <string name="nav_trash">المهملات</string>
     <string name="nav_p2p">بالقرب</string>
     <string name="nav_settings">الإعدادات</string>
+    <string name="nav_appearance">المظهر</string>
+    <string name="nav_toggle_sidebar">الشريط الجانبي</string>
+    <string name="nav_new_tab">علامة تبويب جديدة</string>
+    <string name="nav_profile">الملف الشخصي</string>
     <string name="action_new_page">صفحة جديدة</string>
     <string name="action_new_database">قاعدة بيانات جديدة</string>
     <string name="action_add_subpage">إضافة صفحة فرعية</string>
@@ -155,7 +159,7 @@
     <string name="p2p_camera_perm_grant">السماح بالكاميرا</string>
     <string name="p2p_paste_link_label">أو الصق رابط الاقتران</string>
     <string name="p2p_invalid_uri">رابط اقتران غير صالح</string>
-    <string name="p2p_save_local_copy">حفظ نسخة في مساحتي</string>
+    <string name="p2p_save_local_copy">حفظ نسخة</string>
     <string name="p2p_fork_only_page">هذه الصفحة فقط</string>
     <string name="p2p_fork_branch">الفرع وقواعد البيانات</string>
     <string name="p2p_fork_destination">حفظ في</string>

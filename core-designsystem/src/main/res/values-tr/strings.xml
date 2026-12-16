@@ -28,6 +28,10 @@
     <string name="nav_trash">Çöp Kutusu</string>
     <string name="nav_p2p">Yakında</string>
     <string name="nav_settings">Ayarlar</string>
+    <string name="nav_appearance">Görünüm</string>
+    <string name="nav_toggle_sidebar">Kenar çubuğu</string>
+    <string name="nav_new_tab">Yeni sekme</string>
+    <string name="nav_profile">Profil</string>
     <string name="action_new_page">Yeni Sayfa</string>
     <string name="action_new_database">Yeni Veritabanı</string>
     <string name="action_add_subpage">Alt sayfa ekle</string>
@@ -155,7 +159,7 @@
     <string name="p2p_camera_perm_grant">Kameraya İzin Ver</string>
     <string name="p2p_paste_link_label">Veya bağlantı linkini yapıştırın</string>
     <string name="p2p_invalid_uri">Geçersiz Skalda bağlantı linki</string>
-    <string name="p2p_save_local_copy">Kopyayı kendi alanıma kaydet</string>
+    <string name="p2p_save_local_copy">Kopyayı kaydet</string>
     <string name="p2p_fork_only_page">Yalnızca bu sayfa</string>
     <string name="p2p_fork_branch">Tüm alt sayfalar ve veritabanları</string>
     <string name="p2p_fork_destination">Kaydedilecek yer</string>

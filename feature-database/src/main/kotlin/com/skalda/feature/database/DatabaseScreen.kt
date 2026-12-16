@@ -34,6 +34,7 @@ fun DatabaseScreen(
     properties: List<DbProperty>,
     rows: List<DbRow>,
     views: List<DbView>,
+    hasFloatingBottomBar: Boolean = true,
     onAddRow: (title: String) -> Unit,
     onUpdateCell: (rowPageId: String, propertyId: String, value: String) -> Unit,
     onOpenRowPage: (rowPageId: String) -> Unit,
@@ -56,16 +57,24 @@ fun DatabaseScreen(
 
     var showNewRowDialog by remember { mutableStateOf(false) }
 
+    val untitledStr = stringResource(DsR.string.untitled)
+    val untitledDbStr = stringResource(DsR.string.untitled_database)
+    val navBarsBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val bottomClearance = if (hasFloatingBottomBar) 108.dp + navBarsBottom else 24.dp
+
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(palette.canvasBg)
-            .statusBarsPadding()
-            .navigationBarsPadding()
+            .background(palette.sheetSurface)
             .imePadding()
     ) {
         OneUiCollapsibleHeader(
-            title = databasePage.title.ifBlank { stringResource(DsR.string.db_default_title) },
+            title = SkaldaLocaleManager.resolveDisplayTitle(
+                databasePage.title,
+                untitledStr,
+                isDatabase = true,
+                untitledDatabaseLabel = untitledDbStr
+            ),
             subtitle = stringResource(DsR.string.db_items_count_fmt, filteredRows.size),
             actions = {
                 OneUiTonalIconButton(
@@ -115,7 +124,7 @@ fun DatabaseScreen(
                 .padding(horizontal = 16.dp, vertical = 10.dp)
         )
 
-        Box(modifier = Modifier.weight(1f).padding(bottom = 96.dp)) {
+        Box(modifier = Modifier.weight(1f).padding(bottom = bottomClearance)) {
             when (activeViewType) {
                 DbViewType.TABLE -> TableDbView(properties, filteredRows, onUpdateCell, onOpenRowPage)
                 DbViewType.BOARD -> BoardDbView(properties, filteredRows, onUpdateCell, onOpenRowPage)
@@ -217,7 +226,7 @@ private fun TableDbView(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = row.page.title.ifBlank { untitledStr },
+                        text = SkaldaLocaleManager.resolveDisplayTitle(row.page.title, untitledStr),
                         color = palette.inkPrimary,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
@@ -296,7 +305,7 @@ private fun BoardDbView(
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Text(
-                                        text = row.page.title.ifBlank { untitledStr },
+                                        text = SkaldaLocaleManager.resolveDisplayTitle(row.page.title, untitledStr),
                                         fontWeight = FontWeight.SemiBold,
                                         color = palette.inkPrimary
                                     )
@@ -345,7 +354,10 @@ private fun CalendarDbView(rows: List<DbRow>, onOpenRowPage: (String) -> Unit) {
                     )
                     dayRows.take(2).forEach { r ->
                         Text(
-                            text = r.page.title,
+                            text = SkaldaLocaleManager.resolveDisplayTitle(
+                                r.page.title,
+                                stringResource(DsR.string.untitled)
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             color = palette.accentText,
                             maxLines = 1,
@@ -386,7 +398,7 @@ private fun GalleryDbView(rows: List<DbRow>, onOpenRowPage: (String) -> Unit) {
                         Text(row.page.icon ?: "🗂️", style = MaterialTheme.typography.headlineMedium)
                     }
                     Text(
-                        text = row.page.title.ifBlank { untitledStr },
+                        text = SkaldaLocaleManager.resolveDisplayTitle(row.page.title, untitledStr),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = palette.inkPrimary,
@@ -422,7 +434,7 @@ private fun ListDbView(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = row.page.title.ifBlank { untitledStr },
+                        text = SkaldaLocaleManager.resolveDisplayTitle(row.page.title, untitledStr),
                         fontWeight = FontWeight.SemiBold,
                         color = palette.inkPrimary,
                         maxLines = 1,
@@ -471,7 +483,7 @@ private fun TimelineDbView(rows: List<DbRow>, onOpenRowPage: (String) -> Unit) {
                         .clickable { onOpenRowPage(row.page.id) }
                 ) {
                     Text(
-                        text = row.page.title.ifBlank { untitledStr },
+                        text = SkaldaLocaleManager.resolveDisplayTitle(row.page.title, untitledStr),
                         color = palette.onAccentContainer,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,

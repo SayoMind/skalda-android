@@ -14,10 +14,10 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -32,14 +32,17 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import com.skalda.core.crypto.KeystoreSecretProtector
@@ -84,7 +87,11 @@ class MainActivity : ComponentActivity() {
         super.attachBaseContext(SkaldaLocaleManager.wrapContext(newBase, savedSettings.languageTag))
     }
 
-    @OptIn(ExperimentalMaterial3WindowSizeClassApi::class, ExperimentalMaterial3Api::class)
+    @OptIn(
+        ExperimentalMaterial3WindowSizeClassApi::class,
+        ExperimentalMaterial3Api::class,
+        ExperimentalFoundationApi::class
+    )
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -245,6 +252,9 @@ class MainActivity : ComponentActivity() {
                 var isSavingFork by remember { mutableStateOf(false) }
                 var forkProgressText by remember { mutableStateOf<String?>(null) }
                 var showTabSwitcherSheet by remember { mutableStateOf(false) }
+                var showQuickAppearanceSheet by remember { mutableStateOf(false) }
+                var showBottomCreateMenu by remember { mutableStateOf(false) }
+                var isSidebarCollapsed by remember { mutableStateOf(false) }
 
                 val formatConnectError: (Throwable) -> String = { err ->
                     val msg = (err.message ?: "").lowercase()
@@ -384,12 +394,9 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val createPage: (String?, Boolean) -> Unit = { parentId, isDb ->
-                    val defaultTitle = if (isDb) {
-                        ctx.getString(DsR.string.untitled_database)
-                    } else {
-                        ctx.getString(DsR.string.untitled)
-                    }
-                    val created = db.createPage(defaultTitle, parentId = parentId, isDatabase = isDb)
+                    // Store empty title (matching Skalda Windows) so the editor displays the localized
+                    // placeholder (`Без названия` / `Untitled`) and all lists/tabs dynamically localize.
+                    val created = db.createPage("", parentId = parentId, isDatabase = isDb)
                     dbVersion++
                     selectPage(created.id)
                 }
@@ -420,9 +427,10 @@ class MainActivity : ComponentActivity() {
 
                 val ensureLocalSectionShared: suspend (PageMeta, ShareAccessLevel) -> Unit = { pageToShare, access ->
                     ensureP2PAutoReady()
-                    val freshTitle = db.getPageMeta(pageToShare.id)?.title?.ifBlank {
+                    val freshTitle = SkaldaLocaleManager.resolveDisplayTitle(
+                        db.getPageMeta(pageToShare.id)?.title ?: pageToShare.title,
                         ctx.getString(DsR.string.untitled)
-                    } ?: pageToShare.title
+                    )
                     val existing = coordinator.getSharedSections().firstOrNull { it.sectionPageId == pageToShare.id }
                     coordinator.shareSection(
                         (existing ?: SharePolicy(
@@ -612,7 +620,10 @@ class MainActivity : ComponentActivity() {
                                     targetHost = peer.host,
                                     targetPort = peer.port,
                                     sectionPageId = pageToShare.id,
-                                    sectionTitle = pageToShare.title.ifBlank { ctx.getString(DsR.string.untitled) },
+                                    sectionTitle = SkaldaLocaleManager.resolveDisplayTitle(
+                                        pageToShare.title,
+                                        ctx.getString(DsR.string.untitled)
+                                    ),
                                     accessLevel = access,
                                     localHostIpOverride = networkSnapshot.primaryIp
                                 )
@@ -669,539 +680,735 @@ class MainActivity : ComponentActivity() {
                 ) {
                     val palette = LocalSkaldaPalette.current
                     val view = LocalView.current
+                    val haptics = LocalHapticFeedback.current
 
-                    // Dynamic System Status Bar & Navigation Bar icon polarity!
-                    val wantLightStatusBarIcons = if (destination == MainDestination.EDITOR && !isExpandedScreen) {
-                        editorTopHasDarkCover
-                    } else {
-                        palette.isDark
-                    }
+                    // Status bar & navigation bar sit over clean ShellBackdrop on both Phone and Tablet!
                     SideEffect {
                         val window = (view.context as? Activity)?.window ?: this@MainActivity.window
                         if (window != null) {
                             WindowCompat.getInsetsController(window, view).apply {
-                                isAppearanceLightStatusBars = !wantLightStatusBarIcons
+                                isAppearanceLightStatusBars = !palette.isDark
                                 isAppearanceLightNavigationBars = !palette.isDark
                             }
                         }
                     }
 
                     val untitledStr = stringResource(DsR.string.untitled)
-                    val sidebarComposable: @Composable () -> Unit = {
-                        WorkspaceSidebarContent(
-                            vaultName = stringResource(DsR.string.vault_default_name),
-                            profile = activeProfile,
-                            tree = pageTree,
-                            remoteSections = remoteSections,
-                            remoteStatuses = remoteStatuses,
-                            activePageId = activePageId,
-                            expandedIds = expandedIds,
-                            onToggleExpand = { id ->
-                                expandedIds = if (expandedIds.contains(id)) expandedIds - id else expandedIds + id
-                            },
-                            onSelectPage = selectPage,
-                            onCreatePage = createPage,
-                            onDisconnectRemoteSection = { secId ->
-                                coordinator.disconnectFromSection(secId)
-                                if (activePageId != null && remotePageIds.contains(activePageId)) {
-                                    activePageId = allLocalPages.firstOrNull()?.id
-                                }
-                                p2pVersion++
-                                dbVersion++
-                            },
-                            onOpenSearch = { destination = MainDestination.SEARCH; scope.launch { drawerState.close() } },
-                            onOpenTrash = { destination = MainDestination.TRASH; scope.launch { drawerState.close() } },
-                            onOpenP2P = { destination = MainDestination.P2P; scope.launch { drawerState.close() } },
-                            onOpenSettings = { destination = MainDestination.SETTINGS; scope.launch { drawerState.close() } }
-                        )
+                    val untitledDbStr = stringResource(DsR.string.untitled_database)
+                    val hasActiveP2P = activeSess.isNotEmpty() || sharedList.isNotEmpty() || incomingInvites.isNotEmpty()
+
+                    val disconnectRemoteSection: (String) -> Unit = { secId ->
+                        coordinator.disconnectFromSection(secId)
+                        if (activePageId != null && remotePageIds.contains(activePageId)) {
+                            activePageId = allLocalPages.firstOrNull()?.id
+                        }
+                        p2pVersion++
+                        dbVersion++
                     }
 
-                    val mainContent: @Composable () -> Unit = {
+                    val updateAndPersistSettings: (AppSettings) -> Unit = { next ->
+                        val langChanged = next.languageTag != settings.languageTag
+                        settings = next
+                        settingsStore.save(next)
+                        if (langChanged) {
+                            SkaldaLocaleManager.applySystemAppLocale(this@MainActivity, next.languageTag)
+                        }
+                    }
+
+                    val destinationContent: @Composable (Boolean) -> Unit = { hasFloatingBottomBar ->
+                        when (destination) {
+                            MainDestination.SEARCH -> {
+                                var q by remember { mutableStateOf("") }
+                                var incTrash by remember { mutableStateOf(false) }
+                                val hits = remember(q, incTrash, dbVersion) { db.search(q, incTrash) }
+                                GlobalSearchScreen(
+                                    query = q,
+                                    includeTrash = incTrash,
+                                    hits = hits,
+                                    onQueryChange = { q = it },
+                                    onToggleIncludeTrash = { incTrash = !incTrash },
+                                    onSelectHit = { hit -> selectPage(hit.pageId.ifBlank { hit.blockId }) },
+                                    onClose = { destination = MainDestination.EDITOR }
+                                )
+                            }
+                            MainDestination.TRASH -> {
+                                val trashItems = remember(dbVersion) { db.getTrashItems() }
+                                TrashScreen(
+                                    items = trashItems,
+                                    onRestore = { id -> db.restoreFromTrash(id); dbVersion++ },
+                                    onPurge = { id -> db.purgeBlock(id); dbVersion++ },
+                                    onClose = { destination = MainDestination.EDITOR }
+                                )
+                            }
+                            MainDestination.P2P -> {
+                                val shareTarget = remember(selectedSharePageId, allLocalPages, dbVersion) {
+                                    selectedSharePageId?.let { id -> allLocalPages.firstOrNull { it.id == id } }
+                                        ?: allLocalPages.firstOrNull()
+                                }
+                                P2PHubScreen(
+                                    selectedPage = shareTarget,
+                                    allLocalPages = allLocalPages,
+                                    activeProfile = activeProfile,
+                                    availableProfiles = profiles,
+                                    localIdentity = localId,
+                                    localPort = coordinator.boundPort,
+                                    primaryIp = networkSnapshot.primaryIp,
+                                    isVpnActive = networkSnapshot.isVpnActive,
+                                    sharedSections = sharedList,
+                                    discoveredPeers = discoveredPeers,
+                                    incomingInvites = incomingInvites,
+                                    pendingRequests = pendingReqs,
+                                    activeSessions = activeSess,
+                                    statusSubtitle = p2pStatusSubtitle,
+                                    onSelectPageToShare = { selectedSharePageId = it.id },
+                                    onCreateAndSignInProfile = { name, avatar ->
+                                        val (prof, seed) = profileStore.createLocalProfile(name, avatar)
+                                        activeProfile = prof
+                                        activeSeed = seed
+                                        profiles = profileStore.loadAll().second
+                                        coordinator.setProfile(prof, seed)
+                                        p2pVersion++
+                                    },
+                                    onSelectProfile = { selected ->
+                                        val (prof, seed) = profileStore.loadOrRegenerateSeed(selected)
+                                        profileStore.setActiveProfile(prof.id)
+                                        activeProfile = prof
+                                        activeSeed = seed
+                                        coordinator.setProfile(prof, seed)
+                                        p2pVersion++
+                                    },
+                                    onSendToPeer = handleSendToPeer,
+                                    onEnsurePageSharedForQr = { page, access ->
+                                        scope.launch(Dispatchers.IO) {
+                                            ensureLocalSectionShared(page, access)
+                                            withContext(Dispatchers.Main) { p2pVersion++ }
+                                        }
+                                    },
+                                    onStopSharingSection = { secId ->
+                                        scope.launch(Dispatchers.IO) {
+                                            coordinator.unshareSection(secId)
+                                            withContext(Dispatchers.Main) { p2pVersion++ }
+                                        }
+                                    },
+                                    onAcceptInvite = handleAcceptInvite,
+                                    onDeclineInvite = { coordinator.declineShareInvite(it.inviteId) },
+                                    onApproveRequest = { reqId, level ->
+                                        scope.launch(Dispatchers.IO) {
+                                            coordinator.resolvePendingRequest(reqId, grant = true, accessLevel = level)
+                                            withContext(Dispatchers.Main) { p2pVersion++ }
+                                        }
+                                    },
+                                    onDeclineRequest = { reqId ->
+                                        scope.launch(Dispatchers.IO) {
+                                            coordinator.resolvePendingRequest(reqId, grant = false)
+                                            withContext(Dispatchers.Main) { p2pVersion++ }
+                                        }
+                                    },
+                                    onUpdateSessionAccess = { sid, level ->
+                                        scope.launch(Dispatchers.IO) {
+                                            coordinator.updatePeerAccess(sid, level)
+                                            withContext(Dispatchers.Main) { p2pVersion++ }
+                                        }
+                                    },
+                                    onKickSession = { sid ->
+                                        scope.launch(Dispatchers.IO) {
+                                            val entry = activeSess.firstOrNull { it.sessionId == sid }
+                                            if (entry != null && !entry.isIncoming) {
+                                                coordinator.disconnectFromSection(entry.sectionPageId)
+                                            } else {
+                                                coordinator.kickPeer(sid)
+                                            }
+                                            withContext(Dispatchers.Main) { p2pVersion++ }
+                                        }
+                                    },
+                                    onConnectByIp = { host, port -> connectToRemoteHost(host, port, "") },
+                                    onConnectByQr = { parsed ->
+                                        connectToRemoteHost(parsed.host, parsed.port, parsed.sectionPageId.orEmpty())
+                                    },
+                                    onQuickShareZip = {
+                                        scope.launch(Dispatchers.IO) {
+                                            val exportDir = File(cacheDir, "shared_exports").apply { mkdirs() }
+                                            val safeName = (shareTarget?.title ?: "skalda")
+                                                .ifBlank { "skalda" }
+                                                .replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                                            val outFile = File(exportDir, "$safeName.skalda.zip")
+                                            outFile.outputStream().use { out ->
+                                                VaultBackupService.exportBackup(vaultRoot, db, out)
+                                            }
+                                            withContext(Dispatchers.Main) { launchQuickShare(outFile, "application/zip") }
+                                        }
+                                    },
+                                    onQuickShareMarkdown = {
+                                        val pid = shareTarget?.id ?: return@P2PHubScreen
+                                        scope.launch(Dispatchers.IO) {
+                                            val exportDir = File(cacheDir, "shared_exports").apply { mkdirs() }
+                                            val safeName = shareTarget.title.ifBlank { "skalda" }
+                                                .replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                                            val outFile = File(exportDir, "$safeName.md")
+                                            outFile.writeText(MarkdownService.exportPageMarkdown(pid, db))
+                                            withContext(Dispatchers.Main) { launchQuickShare(outFile, "text/markdown") }
+                                        }
+                                    },
+                                    onClose = { destination = MainDestination.EDITOR }
+                                )
+                            }
+                            MainDestination.SETTINGS -> {
+                                val curProfile = activeProfile ?: initialProfileAndSeed.first
+                                SettingsScreen(
+                                    appVersion = BuildConfig.VERSION_NAME,
+                                    settings = settings,
+                                    profile = curProfile,
+                                    onUpdateSettings = updateAndPersistSettings,
+                                    onSetPin = { pin ->
+                                        val updated = curProfile.copy(pinHash = PasswordHasher.hash(pin))
+                                        profileStore.updateProfile(updated)
+                                        activeProfile = updated
+                                        profiles = profileStore.loadAll().second
+                                    },
+                                    onToggleBiometric = { enabled ->
+                                        val updated = curProfile.copy(biometricEnabled = enabled)
+                                        profileStore.updateProfile(updated)
+                                        activeProfile = updated
+                                        profiles = profileStore.loadAll().second
+                                    },
+                                    onExportSkaldaZip = { exportZipLauncher.launch("skalda-backup.skalda.zip") },
+                                    onImportSkaldaZip = { importZipLauncher.launch(arrayOf("application/zip", "*/*")) },
+                                    onExportMarkdown = { exportMdLauncher.launch("page.md") },
+                                    onImportMarkdown = { importMdLauncher.launch(arrayOf("text/markdown", "text/plain", "*/*")) },
+                                    onProbeSmb = { cfg, cb ->
+                                        scope.launch(Dispatchers.IO) {
+                                            val res = SmbVaultClient().probe(cfg)
+                                            withContext(Dispatchers.Main) {
+                                                cb(res.reachable, res.error)
+                                            }
+                                        }
+                                    },
+                                    onClose = { destination = MainDestination.EDITOR }
+                                )
+                            }
+                            MainDestination.EDITOR -> {
+                                val pid = activePageId
+                                val pageMeta = remember(pid, dbVersion) { pid?.let { db.getPageMeta(it) } }
+                                val pageBlock = remember(pid, dbVersion) { pid?.let { db.getBlock(it) } }
+                                val remoteMeta = remember(pid, p2pVersion) { pid?.let { bridge.getRemoteMetadataForPage(it) } }
+                                val pagePresence = remember(pid, p2pVersion) { pid?.let { coordinator.getPresenceForPage(it) }.orEmpty() }
+
+                                if (pid != null && pageMeta != null && pageBlock?.type == BlockType.DATABASE) {
+                                    LaunchedEffect(palette.isDark) {
+                                        editorTopHasDarkCover = palette.isDark
+                                    }
+                                    val props = remember(pid, dbVersion) { db.getDbProperties(pid) }
+                                    val rows = remember(pid, dbVersion) { db.getDbRows(pid) }
+                                    val views = remember(pid, dbVersion) { db.getDbViews(pid) }
+                                    DatabaseScreen(
+                                        databasePage = pageMeta,
+                                        properties = props,
+                                        rows = rows,
+                                        views = views,
+                                        hasFloatingBottomBar = hasFloatingBottomBar,
+                                        onAddRow = { title -> db.addDbRow(pid, title); dbVersion++ },
+                                        onUpdateCell = { rowId, propId, v -> db.setDbCellValue(rowId, propId, v); dbVersion++ },
+                                        onOpenRowPage = selectPage
+                                    )
+                                } else if (pid != null && pageMeta != null) {
+                                    val blocks = remember(pid, dbVersion) { db.getPageBlocks(pid) }
+                                    val backlinks = remember(pid, dbVersion) { db.getBacklinks(pid) }
+                                    val comments = remember(pid, dbVersion) { db.getCommentThreads(pid) }
+                                    val revisions = remember(pid, dbVersion) { db.getRevisions(pid) }
+                                    val coverFile = remember(pageMeta.cover, dbVersion) {
+                                        if (pageMeta.cover?.startsWith("asset:") == true) {
+                                            assetStore.findAssetFile(pageMeta.cover!!.removePrefix("asset:"))
+                                        } else null
+                                    }
+                                    PageEditorScreen(
+                                        page = pageMeta,
+                                        blocks = blocks,
+                                        backlinks = backlinks,
+                                        comments = comments,
+                                        revisions = revisions,
+                                        paperTextureEnabled = settings.paperTextureEnabled,
+                                        canUndo = undoStack.any { it.pageId == pid },
+                                        canRedo = redoStack.any { it.pageId == pid },
+                                        coverFile = coverFile,
+                                        remoteMeta = remoteMeta,
+                                        presencePeers = pagePresence,
+                                        hasFloatingBottomBar = hasFloatingBottomBar,
+                                        onTopBarDarkSurfaceChanged = { isDarkCover ->
+                                            editorTopHasDarkCover = isDarkCover
+                                        },
+                                        onTitleChange = { newTitle ->
+                                            val prev = pageMeta.title
+                                            if (prev != newTitle) {
+                                                undoStack.add(EditorUndoEntry(pid, null, true, prev, newTitle))
+                                                redoStack.clear()
+                                                db.updatePageMeta(pageMeta.copy(title = newTitle))
+                                                bridge.onLocalPageMetaChanged(pid)
+                                                dbVersion++
+                                            }
+                                        },
+                                        onBlockTextChange = { blockId, newText ->
+                                            val prev = db.getBlock(blockId)?.plainText ?: ""
+                                            if (prev != newText) {
+                                                undoStack.add(EditorUndoEntry(pid, blockId, false, prev, newText))
+                                                redoStack.clear()
+                                                db.updateBlock(blockId, content = listOf(RichTextSpan(newText)))
+                                                activeProfile?.let { prof ->
+                                                    activeSeed?.let { seed ->
+                                                        db.recordRevision(pid, blockId, RevisionAction.UPDATED, prof, prev, newText, seed)
+                                                    }
+                                                }
+                                                bridge.onLocalBlockChanged(blockId)
+                                                dbVersion++
+                                            }
+                                        },
+                                        onBlockToggleTodo = { blockId, checked ->
+                                            db.updateBlock(blockId, propsJson = """{"checked":$checked}""")
+                                            bridge.onLocalBlockChanged(blockId)
+                                            dbVersion++
+                                        },
+                                        onAddBlock = { type, afterId ->
+                                            val created = db.insertBlock(pageId = pid, type = type, afterBlockId = afterId)
+                                            bridge.onLocalBlockChanged(created.id)
+                                            dbVersion++
+                                        },
+                                        onMoveBlock = { blockId, up ->
+                                            val idx = blocks.indexOfFirst { it.id == blockId }
+                                            if (up && idx > 0) {
+                                                db.moveBlock(blockId, pid, blocks.getOrNull(idx - 2)?.sortKey, blocks[idx - 1].sortKey)
+                                                bridge.onLocalBlockChanged(blockId)
+                                                dbVersion++
+                                            } else if (!up && idx in 0 until blocks.lastIndex) {
+                                                db.moveBlock(blockId, pid, blocks[idx + 1].sortKey, blocks.getOrNull(idx + 2)?.sortKey)
+                                                bridge.onLocalBlockChanged(blockId)
+                                                dbVersion++
+                                            }
+                                        },
+                                        onDeleteBlock = { blockId ->
+                                            db.softDeleteBlock(blockId)
+                                            bridge.onLocalBlockChanged(blockId)
+                                            dbVersion++
+                                        },
+                                        onUndo = {
+                                            val idx = undoStack.indexOfLast { it.pageId == pid }
+                                            if (idx >= 0) {
+                                                val entry = undoStack.removeAt(idx)
+                                                redoStack.add(entry)
+                                                if (entry.isTitle) {
+                                                    db.getPageMeta(pid)?.let { cur ->
+                                                        db.updatePageMeta(cur.copy(title = entry.previousText))
+                                                        bridge.onLocalPageMetaChanged(pid)
+                                                    }
+                                                } else if (entry.blockId != null) {
+                                                    db.updateBlock(entry.blockId, content = listOf(RichTextSpan(entry.previousText)))
+                                                    bridge.onLocalBlockChanged(entry.blockId)
+                                                }
+                                                dbVersion++
+                                            }
+                                        },
+                                        onRedo = {
+                                            val idx = redoStack.indexOfLast { it.pageId == pid }
+                                            if (idx >= 0) {
+                                                val entry = redoStack.removeAt(idx)
+                                                undoStack.add(entry)
+                                                if (entry.isTitle) {
+                                                    db.getPageMeta(pid)?.let { cur ->
+                                                        db.updatePageMeta(cur.copy(title = entry.newText))
+                                                        bridge.onLocalPageMetaChanged(pid)
+                                                    }
+                                                } else if (entry.blockId != null) {
+                                                    db.updateBlock(entry.blockId, content = listOf(RichTextSpan(entry.newText)))
+                                                    bridge.onLocalBlockChanged(entry.blockId)
+                                                }
+                                                dbVersion++
+                                            }
+                                        },
+                                        onToggleFavorite = {
+                                            val nextFav = if (pageMeta.favoriteKey == null) "a" else null
+                                            db.updatePageMeta(pageMeta.copy(favoriteKey = nextFav))
+                                            dbVersion++
+                                        },
+                                        onOpenPageLink = selectPage,
+                                        onAddComment = { blockId, body ->
+                                            activeProfile?.let { prof ->
+                                                db.createCommentThread(pid, blockId, prof, body)
+                                                dbVersion++
+                                            }
+                                        },
+                                        onRestoreRevision = { rev ->
+                                            if (rev.blockId != null && rev.newJson != null) {
+                                                db.updateBlock(rev.blockId!!, content = listOf(RichTextSpan(rev.newJson!!)))
+                                                bridge.onLocalBlockChanged(rev.blockId!!)
+                                                dbVersion++
+                                            }
+                                        },
+                                        onOpenShareP2P = {
+                                            selectedSharePageId = pid
+                                            showShareSheet = true
+                                        },
+                                        onSaveLocalCopy = { showSaveLocalCopyDialog = true },
+                                        onDisconnectRemote = {
+                                            remoteMeta?.let { rm ->
+                                                coordinator.disconnectFromSection(rm.sectionPageId)
+                                                activePageId = allLocalPages.firstOrNull()?.id
+                                                p2pVersion++
+                                                dbVersion++
+                                            }
+                                        },
+                                        onBlockFocusChanged = { blockId ->
+                                            scope.launch(Dispatchers.IO) {
+                                                coordinator.broadcastPresence(pid, blockId, 0)
+                                            }
+                                        },
+                                        onPickCoverPhoto = {
+                                            photoPickerLauncher.launch(
+                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    val topInvite = incomingInvites.firstOrNull()
+                    val floatingInviteOverlay: @Composable BoxScope.() -> Unit = {
+                        if (topInvite != null && destination != MainDestination.P2P && !showShareSheet) {
+                            OneUiSquircleIsland(
+                                containerColor = palette.elevatedMenuSurface,
+                                contentPadding = PaddingValues(16.dp),
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .statusBarsPadding()
+                                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                                    .widthIn(max = 520.dp)
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text(
+                                        text = stringResource(
+                                            DsR.string.p2p_invite_card_title_fmt,
+                                            topInvite.fromPeer.displayName,
+                                            SkaldaLocaleManager.resolveDisplayTitle(topInvite.sectionTitle, untitledStr)
+                                        ),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = palette.inkPrimary
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        SkaldaPrimaryButton(
+                                            text = stringResource(DsR.string.p2p_accept),
+                                            onClick = { handleAcceptInvite(topInvite) },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        SkaldaTonalButton(
+                                            text = stringResource(DsR.string.p2p_decline),
+                                            onClick = { coordinator.declineShareInvite(topInvite.inviteId) },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (isExpandedScreen) {
+                        // EXPANDED MODE (>= 600dp — Tablet / Fold / Samsung DeX):
+                        // - Bottom Glassy Capsule completely hidden
+                        // - Monolithic Collapsible Sidebar (Row 0 / Row 1 / Row 2) + Index Card Stack + Floating ContentSheet
+                        // - Uniform ShellOuterGap = 12.dp on all outer and inter-panel edges
+                        val outerGap = TabletIndexCardGeometry.shellOuterGap
+                        val tabStripScrollState = rememberScrollState()
+                        val tabModels = remember(openTabs, activePageId, dbVersion, remotePageIds, palette) {
+                            openTabs.map { tabId ->
+                                val tabMeta = db.getPageMeta(tabId)
+                                val tabBlock = db.getBlock(tabId)
+                                val isTabDb = tabBlock?.type == BlockType.DATABASE
+                                val isSelected = tabId == activePageId
+                                val isRemoteTab = remotePageIds.contains(tabId)
+                                val hasPhotoCover = tabMeta?.cover?.startsWith("asset:") == true &&
+                                    assetStore.findAssetFile(tabMeta.cover!!.removePrefix("asset:")) != null
+                                val resolvedTitle = SkaldaLocaleManager.resolveDisplayTitle(
+                                    tabMeta?.title,
+                                    untitledStr,
+                                    isTabDb,
+                                    untitledDbStr
+                                )
+
+                                val spineColor: Color
+                                val inkColor: Color
+                                val secondaryInkColor: Color
+                                if (isSelected) {
+                                    val activeTopRgb = AdaptiveContrastEngine.resolvePageTopSurfaceRgb(
+                                        tokens = palette.tokens,
+                                        customBackgroundHex = tabMeta?.background,
+                                        coverSpec = tabMeta?.cover,
+                                        isDatabase = isTabDb,
+                                        hasUploadedPhotoCover = hasPhotoCover
+                                    )
+                                    val bestInk = AdaptiveContrastEngine.selectBestInk(
+                                        activeTopRgb,
+                                        AdaptiveContrastEngine.TEXT_RATIO
+                                    )
+                                    spineColor = Color(activeTopRgb.toComposeInt())
+                                    inkColor = Color(bestInk.toComposeInt())
+                                    secondaryInkColor = inkColor.copy(alpha = 0.78f)
+                                } else {
+                                    val pageTint = tabMeta?.background?.let { Rgb.fromHex(it) }
+                                        ?: if (tabMeta?.cover?.startsWith("color:") == true) {
+                                            Rgb.fromHex(tabMeta.cover!!.removePrefix("color:"))
+                                        } else null
+                                    val (inactiveRgb, inactiveInkRgb) = AdaptiveContrastEngine.computeInactiveTabSpine(
+                                        palette.tokens,
+                                        pageTint
+                                    )
+                                    spineColor = Color(inactiveRgb.toComposeInt())
+                                    inkColor = Color(inactiveInkRgb.toComposeInt())
+                                    secondaryInkColor = inkColor.copy(alpha = 0.72f)
+                                }
+
+                                val emoji = tabMeta?.icon?.takeIf { it.isNotBlank() && !it.startsWith("asset:") }
+                                    ?: if (isTabDb) "🗂️" else "📄"
+                                TabletIndexTabModel(
+                                    pageId = tabId,
+                                    title = resolvedTitle,
+                                    emojiIcon = if (isRemoteTab) null else emoji,
+                                    leadingVectorIcon = if (isRemoteTab) Icons.Outlined.WifiTethering else null,
+                                    isSelected = isSelected,
+                                    spineColor = spineColor,
+                                    inkColor = inkColor,
+                                    secondaryInkColor = secondaryInkColor
+                                )
+                            }
+                        }
+
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .background(palette.canvasBg)
+                                .background(palette.shellBackdrop)
                                 .onPreviewKeyEvent { ev ->
                                     if (ev.type == KeyEventType.KeyDown && ev.isCtrlPressed) {
                                         when (ev.key) {
                                             Key.P, Key.K -> { destination = MainDestination.SEARCH; true }
                                             Key.N -> { createPage(null, false); true }
+                                            Key.Backslash -> { isSidebarCollapsed = !isSidebarCollapsed; true }
+                                            Key.Tab -> {
+                                                if (openTabs.size > 1) {
+                                                    val curIdx = openTabs.indexOf(activePageId).coerceAtLeast(0)
+                                                    val nextIdx = (curIdx + 1) % openTabs.size
+                                                    selectPage(openTabs[nextIdx])
+                                                }
+                                                true
+                                            }
                                             else -> false
                                         }
                                     } else false
                                 }
                         ) {
-                            Column(modifier = Modifier.fillMaxSize()) {
-                                // Top Tab Strip for Tablets / Foldables / DeX
-                                if (isExpandedScreen && destination == MainDestination.EDITOR && openTabs.isNotEmpty()) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .statusBarsPadding()
-                                            .horizontalScroll(rememberScrollState())
-                                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        openTabs.forEach { tabId ->
-                                            val tabMeta = remember(tabId, dbVersion) { db.getPageMeta(tabId) }
-                                            val isSelected = tabId == activePageId
-                                            val isRemoteTab = remotePageIds.contains(tabId)
-                                            Surface(
-                                                shape = RoundedCornerShape(14.dp),
-                                                color = if (isSelected) palette.accentContainer else palette.tonalSurface,
-                                                border = BorderStroke(1.dp, palette.borderSubtle),
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(14.dp))
-                                                    .clickable { selectPage(tabId) }
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                                ) {
-                                                    if (isRemoteTab) {
-                                                        Icon(
-                                                            Icons.Outlined.WifiTethering,
-                                                            contentDescription = stringResource(DsR.string.p2p_shared_over_network),
-                                                            modifier = Modifier.size(14.dp),
-                                                            tint = if (isSelected) palette.onAccentContainer else palette.accentText
-                                                        )
-                                                    }
-                                                    Text(
-                                                        text = tabMeta?.title?.ifBlank { untitledStr } ?: untitledStr,
-                                                        style = MaterialTheme.typography.labelMedium,
-                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                        color = if (isSelected) palette.onAccentContainer else palette.inkPrimary,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                    if (openTabs.size > 1) {
-                                                        Icon(
-                                                            Icons.Outlined.Close,
-                                                            contentDescription = stringResource(DsR.string.nav_close_tab),
-                                                            tint = if (isSelected) palette.onAccentContainer else palette.inkSecondary,
-                                                            modifier = Modifier
-                                                                .size(16.dp)
-                                                                .clickable {
-                                                                    val remaining = openTabs - tabId
-                                                                    openTabs = remaining
-                                                                    if (activePageId == tabId) activePageId = remaining.firstOrNull()
-                                                                }
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .statusBarsPadding()
+                                    .navigationBarsPadding()
+                                    .consumeWindowInsets(WindowInsets.systemBars)
+                                    .padding(outerGap),
+                                horizontalArrangement = Arrangement.spacedBy(outerGap)
+                            ) {
+                                ExpandedWorkspaceSidebar(
+                                    collapsed = isSidebarCollapsed,
+                                    profile = activeProfile,
+                                    tree = pageTree,
+                                    remoteSections = remoteSections,
+                                    remoteStatuses = remoteStatuses,
+                                    activePageId = activePageId,
+                                    expandedIds = expandedIds,
+                                    hasActiveP2P = hasActiveP2P,
+                                    onToggleCollapsed = { isSidebarCollapsed = !isSidebarCollapsed },
+                                    onToggleExpand = { id ->
+                                        expandedIds = if (expandedIds.contains(id)) expandedIds - id else expandedIds + id
+                                    },
+                                    onSelectPage = selectPage,
+                                    onCreatePage = createPage,
+                                    onDisconnectRemoteSection = disconnectRemoteSection,
+                                    onOpenSearch = { destination = MainDestination.SEARCH },
+                                    onOpenProfile = { showQuickAppearanceSheet = true },
+                                    onOpenP2P = { destination = MainDestination.P2P },
+                                    onOpenTrash = { destination = MainDestination.TRASH },
+                                    onOpenSettings = { destination = MainDestination.SETTINGS }
+                                )
+
+                                // Shared Right-Column Container (`WorkArea`, ΔX = 0 dp between TabStrip and ContentSheet)
+                                val showCardStackTabs = destination == MainDestination.EDITOR && tabModels.isNotEmpty()
+                                val sheetTopOffset = if (showCardStackTabs) {
+                                    TabletIndexCardGeometry.visibleTabHeight
+                                } else {
+                                    0.dp
                                 }
-
-                                Box(modifier = Modifier.weight(1f)) {
-                                    when (destination) {
-                                        MainDestination.SEARCH -> {
-                                            var q by remember { mutableStateOf("") }
-                                            var incTrash by remember { mutableStateOf(false) }
-                                            val hits = remember(q, incTrash, dbVersion) { db.search(q, incTrash) }
-                                            GlobalSearchScreen(
-                                                query = q,
-                                                includeTrash = incTrash,
-                                                hits = hits,
-                                                onQueryChange = { q = it },
-                                                onToggleIncludeTrash = { incTrash = !incTrash },
-                                                onSelectHit = { hit -> selectPage(hit.pageId.ifBlank { hit.blockId }) },
-                                                onClose = { destination = MainDestination.EDITOR }
-                                            )
-                                        }
-                                        MainDestination.TRASH -> {
-                                            val trashItems = remember(dbVersion) { db.getTrashItems() }
-                                            TrashScreen(
-                                                items = trashItems,
-                                                onRestore = { id -> db.restoreFromTrash(id); dbVersion++ },
-                                                onPurge = { id -> db.purgeBlock(id); dbVersion++ },
-                                                onClose = { destination = MainDestination.EDITOR }
-                                            )
-                                        }
-                                        MainDestination.P2P -> {
-                                            val shareTarget = remember(selectedSharePageId, allLocalPages, dbVersion) {
-                                                selectedSharePageId?.let { id -> allLocalPages.firstOrNull { it.id == id } }
-                                                    ?: allLocalPages.firstOrNull()
-                                            }
-                                            P2PHubScreen(
-                                                selectedPage = shareTarget,
-                                                allLocalPages = allLocalPages,
-                                                activeProfile = activeProfile,
-                                                availableProfiles = profiles,
-                                                localIdentity = localId,
-                                                localPort = coordinator.boundPort,
-                                                primaryIp = networkSnapshot.primaryIp,
-                                                isVpnActive = networkSnapshot.isVpnActive,
-                                                sharedSections = sharedList,
-                                                discoveredPeers = discoveredPeers,
-                                                incomingInvites = incomingInvites,
-                                                pendingRequests = pendingReqs,
-                                                activeSessions = activeSess,
-                                                statusSubtitle = p2pStatusSubtitle,
-                                                onSelectPageToShare = { selectedSharePageId = it.id },
-                                                onCreateAndSignInProfile = { name, avatar ->
-                                                    val (prof, seed) = profileStore.createLocalProfile(name, avatar)
-                                                    activeProfile = prof
-                                                    activeSeed = seed
-                                                    profiles = profileStore.loadAll().second
-                                                    coordinator.setProfile(prof, seed)
-                                                    p2pVersion++
-                                                },
-                                                onSelectProfile = { selected ->
-                                                    val (prof, seed) = profileStore.loadOrRegenerateSeed(selected)
-                                                    profileStore.setActiveProfile(prof.id)
-                                                    activeProfile = prof
-                                                    activeSeed = seed
-                                                    coordinator.setProfile(prof, seed)
-                                                    p2pVersion++
-                                                },
-                                                onSendToPeer = handleSendToPeer,
-                                                onEnsurePageSharedForQr = { page, access ->
-                                                    scope.launch(Dispatchers.IO) {
-                                                        ensureLocalSectionShared(page, access)
-                                                        withContext(Dispatchers.Main) { p2pVersion++ }
-                                                    }
-                                                },
-                                                onStopSharingSection = { secId ->
-                                                    scope.launch(Dispatchers.IO) {
-                                                        coordinator.unshareSection(secId)
-                                                        withContext(Dispatchers.Main) { p2pVersion++ }
-                                                    }
-                                                },
-                                                onAcceptInvite = handleAcceptInvite,
-                                                onDeclineInvite = { coordinator.declineShareInvite(it.inviteId) },
-                                                onApproveRequest = { reqId, level ->
-                                                    scope.launch(Dispatchers.IO) {
-                                                        coordinator.resolvePendingRequest(reqId, grant = true, accessLevel = level)
-                                                        withContext(Dispatchers.Main) { p2pVersion++ }
-                                                    }
-                                                },
-                                                onDeclineRequest = { reqId ->
-                                                    scope.launch(Dispatchers.IO) {
-                                                        coordinator.resolvePendingRequest(reqId, grant = false)
-                                                        withContext(Dispatchers.Main) { p2pVersion++ }
-                                                    }
-                                                },
-                                                onUpdateSessionAccess = { sid, level ->
-                                                    scope.launch(Dispatchers.IO) {
-                                                        coordinator.updatePeerAccess(sid, level)
-                                                        withContext(Dispatchers.Main) { p2pVersion++ }
-                                                    }
-                                                },
-                                                onKickSession = { sid ->
-                                                    scope.launch(Dispatchers.IO) {
-                                                        val entry = activeSess.firstOrNull { it.sessionId == sid }
-                                                        if (entry != null && !entry.isIncoming) {
-                                                            coordinator.disconnectFromSection(entry.sectionPageId)
-                                                        } else {
-                                                            coordinator.kickPeer(sid)
-                                                        }
-                                                        withContext(Dispatchers.Main) { p2pVersion++ }
-                                                    }
-                                                },
-                                                onConnectByIp = { host, port -> connectToRemoteHost(host, port, "") },
-                                                onConnectByQr = { parsed ->
-                                                    connectToRemoteHost(parsed.host, parsed.port, parsed.sectionPageId.orEmpty())
-                                                },
-                                                onQuickShareZip = {
-                                                    scope.launch(Dispatchers.IO) {
-                                                        val exportDir = File(cacheDir, "shared_exports").apply { mkdirs() }
-                                                        val safeName = (shareTarget?.title ?: "skalda")
-                                                            .ifBlank { "skalda" }
-                                                            .replace(Regex("[^a-zA-Z0-9._-]"), "_")
-                                                        val outFile = File(exportDir, "$safeName.skalda.zip")
-                                                        outFile.outputStream().use { out ->
-                                                            VaultBackupService.exportBackup(vaultRoot, db, out)
-                                                        }
-                                                        withContext(Dispatchers.Main) { launchQuickShare(outFile, "application/zip") }
-                                                    }
-                                                },
-                                                onQuickShareMarkdown = {
-                                                    val pid = shareTarget?.id ?: return@P2PHubScreen
-                                                    scope.launch(Dispatchers.IO) {
-                                                        val exportDir = File(cacheDir, "shared_exports").apply { mkdirs() }
-                                                        val safeName = shareTarget.title.ifBlank { "skalda" }
-                                                            .replace(Regex("[^a-zA-Z0-9._-]"), "_")
-                                                        val outFile = File(exportDir, "$safeName.md")
-                                                        outFile.writeText(MarkdownService.exportPageMarkdown(pid, db))
-                                                        withContext(Dispatchers.Main) { launchQuickShare(outFile, "text/markdown") }
-                                                    }
-                                                },
-                                                onClose = { destination = MainDestination.EDITOR }
-                                            )
-                                        }
-                                        MainDestination.SETTINGS -> {
-                                            val curProfile = activeProfile ?: initialProfileAndSeed.first
-                                            SettingsScreen(
-                                                appVersion = BuildConfig.VERSION_NAME,
-                                                settings = settings,
-                                                profile = curProfile,
-                                                onUpdateSettings = { next ->
-                                                    val langChanged = next.languageTag != settings.languageTag
-                                                    settings = next
-                                                    settingsStore.save(next)
-                                                    if (langChanged) {
-                                                        SkaldaLocaleManager.applySystemAppLocale(this@MainActivity, next.languageTag)
-                                                    }
-                                                },
-                                                onSetPin = { pin ->
-                                                    val updated = curProfile.copy(pinHash = PasswordHasher.hash(pin))
-                                                    profileStore.updateProfile(updated)
-                                                    activeProfile = updated
-                                                    profiles = profileStore.loadAll().second
-                                                },
-                                                onToggleBiometric = { enabled ->
-                                                    val updated = curProfile.copy(biometricEnabled = enabled)
-                                                    profileStore.updateProfile(updated)
-                                                    activeProfile = updated
-                                                    profiles = profileStore.loadAll().second
-                                                },
-                                                onExportSkaldaZip = { exportZipLauncher.launch("skalda-backup.skalda.zip") },
-                                                onImportSkaldaZip = { importZipLauncher.launch(arrayOf("application/zip", "*/*")) },
-                                                onExportMarkdown = { exportMdLauncher.launch("page.md") },
-                                                onImportMarkdown = { importMdLauncher.launch(arrayOf("text/markdown", "text/plain", "*/*")) },
-                                                onProbeSmb = { cfg, cb ->
-                                                    scope.launch(Dispatchers.IO) {
-                                                        val res = SmbVaultClient().probe(cfg)
-                                                        withContext(Dispatchers.Main) {
-                                                            cb(res.reachable, res.error)
-                                                        }
-                                                    }
-                                                },
-                                                onClose = { destination = MainDestination.EDITOR }
-                                            )
-                                        }
-                                        MainDestination.EDITOR -> {
-                                            val pid = activePageId
-                                            val pageMeta = remember(pid, dbVersion) { pid?.let { db.getPageMeta(it) } }
-                                            val pageBlock = remember(pid, dbVersion) { pid?.let { db.getBlock(it) } }
-                                            val remoteMeta = remember(pid, p2pVersion) { pid?.let { bridge.getRemoteMetadataForPage(it) } }
-                                            val pagePresence = remember(pid, p2pVersion) { pid?.let { coordinator.getPresenceForPage(it) }.orEmpty() }
-
-                                            if (pid != null && pageMeta != null && pageBlock?.type == BlockType.DATABASE) {
-                                                LaunchedEffect(palette.isDark) {
-                                                    editorTopHasDarkCover = palette.isDark
-                                                }
-                                                val props = remember(pid, dbVersion) { db.getDbProperties(pid) }
-                                                val rows = remember(pid, dbVersion) { db.getDbRows(pid) }
-                                                val views = remember(pid, dbVersion) { db.getDbViews(pid) }
-                                                DatabaseScreen(
-                                                    databasePage = pageMeta,
-                                                    properties = props,
-                                                    rows = rows,
-                                                    views = views,
-                                                    onAddRow = { title -> db.addDbRow(pid, title); dbVersion++ },
-                                                    onUpdateCell = { rowId, propId, v -> db.setDbCellValue(rowId, propId, v); dbVersion++ },
-                                                    onOpenRowPage = selectPage
-                                                )
-                                            } else if (pid != null && pageMeta != null) {
-                                                val blocks = remember(pid, dbVersion) { db.getPageBlocks(pid) }
-                                                val backlinks = remember(pid, dbVersion) { db.getBacklinks(pid) }
-                                                val comments = remember(pid, dbVersion) { db.getCommentThreads(pid) }
-                                                val revisions = remember(pid, dbVersion) { db.getRevisions(pid) }
-                                                val coverFile = remember(pageMeta.cover, dbVersion) {
-                                                    if (pageMeta.cover?.startsWith("asset:") == true) {
-                                                        assetStore.findAssetFile(pageMeta.cover!!.removePrefix("asset:"))
-                                                    } else null
-                                                }
-                                                PageEditorScreen(
-                                                    page = pageMeta,
-                                                    blocks = blocks,
-                                                    backlinks = backlinks,
-                                                    comments = comments,
-                                                    revisions = revisions,
-                                                    paperTextureEnabled = settings.paperTextureEnabled,
-                                                    canUndo = undoStack.any { it.pageId == pid },
-                                                    canRedo = redoStack.any { it.pageId == pid },
-                                                    coverFile = coverFile,
-                                                    remoteMeta = remoteMeta,
-                                                    presencePeers = pagePresence,
-                                                    onTopBarDarkSurfaceChanged = { isDarkCover ->
-                                                        editorTopHasDarkCover = isDarkCover
-                                                    },
-                                                    onTitleChange = { newTitle ->
-                                                        val prev = pageMeta.title
-                                                        if (prev != newTitle) {
-                                                            undoStack.add(EditorUndoEntry(pid, null, true, prev, newTitle))
-                                                            redoStack.clear()
-                                                            db.updatePageMeta(pageMeta.copy(title = newTitle))
-                                                            bridge.onLocalPageMetaChanged(pid)
-                                                            dbVersion++
-                                                        }
-                                                    },
-                                                    onBlockTextChange = { blockId, newText ->
-                                                        val prev = db.getBlock(blockId)?.plainText ?: ""
-                                                        if (prev != newText) {
-                                                            undoStack.add(EditorUndoEntry(pid, blockId, false, prev, newText))
-                                                            redoStack.clear()
-                                                            db.updateBlock(blockId, content = listOf(RichTextSpan(newText)))
-                                                            activeProfile?.let { prof ->
-                                                                activeSeed?.let { seed ->
-                                                                    db.recordRevision(pid, blockId, RevisionAction.UPDATED, prof, prev, newText, seed)
-                                                                }
-                                                            }
-                                                            bridge.onLocalBlockChanged(blockId)
-                                                            dbVersion++
-                                                        }
-                                                    },
-                                                    onBlockToggleTodo = { blockId, checked ->
-                                                        db.updateBlock(blockId, propsJson = """{"checked":$checked}""")
-                                                        bridge.onLocalBlockChanged(blockId)
-                                                        dbVersion++
-                                                    },
-                                                    onAddBlock = { type, afterId ->
-                                                        val created = db.insertBlock(pageId = pid, type = type, afterBlockId = afterId)
-                                                        bridge.onLocalBlockChanged(created.id)
-                                                        dbVersion++
-                                                    },
-                                                    onMoveBlock = { blockId, up ->
-                                                        val idx = blocks.indexOfFirst { it.id == blockId }
-                                                        if (up && idx > 0) {
-                                                            db.moveBlock(blockId, pid, blocks.getOrNull(idx - 2)?.sortKey, blocks[idx - 1].sortKey)
-                                                            bridge.onLocalBlockChanged(blockId)
-                                                            dbVersion++
-                                                        } else if (!up && idx in 0 until blocks.lastIndex) {
-                                                            db.moveBlock(blockId, pid, blocks[idx + 1].sortKey, blocks.getOrNull(idx + 2)?.sortKey)
-                                                            bridge.onLocalBlockChanged(blockId)
-                                                            dbVersion++
-                                                        }
-                                                    },
-                                                    onDeleteBlock = { blockId ->
-                                                        db.softDeleteBlock(blockId)
-                                                        bridge.onLocalBlockChanged(blockId)
-                                                        dbVersion++
-                                                    },
-                                                    onUndo = {
-                                                        val idx = undoStack.indexOfLast { it.pageId == pid }
-                                                        if (idx >= 0) {
-                                                            val entry = undoStack.removeAt(idx)
-                                                            redoStack.add(entry)
-                                                            if (entry.isTitle) {
-                                                                db.getPageMeta(pid)?.let { cur ->
-                                                                    db.updatePageMeta(cur.copy(title = entry.previousText))
-                                                                    bridge.onLocalPageMetaChanged(pid)
-                                                                }
-                                                            } else if (entry.blockId != null) {
-                                                                db.updateBlock(entry.blockId, content = listOf(RichTextSpan(entry.previousText)))
-                                                                bridge.onLocalBlockChanged(entry.blockId)
-                                                            }
-                                                            dbVersion++
-                                                        }
-                                                    },
-                                                    onRedo = {
-                                                        val idx = redoStack.indexOfLast { it.pageId == pid }
-                                                        if (idx >= 0) {
-                                                            val entry = redoStack.removeAt(idx)
-                                                            undoStack.add(entry)
-                                                            if (entry.isTitle) {
-                                                                db.getPageMeta(pid)?.let { cur ->
-                                                                    db.updatePageMeta(cur.copy(title = entry.newText))
-                                                                    bridge.onLocalPageMetaChanged(pid)
-                                                                }
-                                                            } else if (entry.blockId != null) {
-                                                                db.updateBlock(entry.blockId, content = listOf(RichTextSpan(entry.newText)))
-                                                                bridge.onLocalBlockChanged(entry.blockId)
-                                                            }
-                                                            dbVersion++
-                                                        }
-                                                    },
-                                                    onToggleFavorite = {
-                                                        val nextFav = if (pageMeta.favoriteKey == null) "a" else null
-                                                        db.updatePageMeta(pageMeta.copy(favoriteKey = nextFav))
-                                                        dbVersion++
-                                                    },
-                                                    onOpenPageLink = selectPage,
-                                                    onAddComment = { blockId, body ->
-                                                        activeProfile?.let { prof ->
-                                                            db.createCommentThread(pid, blockId, prof, body)
-                                                            dbVersion++
-                                                        }
-                                                    },
-                                                    onRestoreRevision = { rev ->
-                                                        if (rev.blockId != null && rev.newJson != null) {
-                                                            db.updateBlock(rev.blockId!!, content = listOf(RichTextSpan(rev.newJson!!)))
-                                                            bridge.onLocalBlockChanged(rev.blockId!!)
-                                                            dbVersion++
-                                                        }
-                                                    },
-                                                    onOpenShareP2P = {
-                                                        selectedSharePageId = pid
-                                                        showShareSheet = true
-                                                    },
-                                                    onSaveLocalCopy = { showSaveLocalCopyDialog = true },
-                                                    onDisconnectRemote = {
-                                                        remoteMeta?.let { rm ->
-                                                            coordinator.disconnectFromSection(rm.sectionPageId)
-                                                            activePageId = allLocalPages.firstOrNull()?.id
-                                                            p2pVersion++
-                                                            dbVersion++
-                                                        }
-                                                    },
-                                                    onBlockFocusChanged = { blockId ->
-                                                        scope.launch(Dispatchers.IO) {
-                                                            coordinator.broadcastPresence(pid, blockId, 0)
-                                                        }
-                                                    },
-                                                    onPickCoverPhoto = {
-                                                        photoPickerLauncher.launch(
-                                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                                        )
-                                                    }
-                                                )
-                                            }
-                                        }
-                                    }
+                                val activeTabIndex = openTabs.indexOf(activePageId).coerceAtLeast(0)
+                                val effectiveTabIndexForCorner = if (activeTabIndex == 0 && tabStripScrollState.value == 0) {
+                                    0
+                                } else {
+                                    1
                                 }
-                            }
+                                val sheetShape = TabletIndexCardGeometry.tabletSheetCorners(
+                                    activeTabIndex = effectiveTabIndexForCorner,
+                                    hasTabsStrip = showCardStackTabs
+                                ).toShape()
 
-                            // Global Floating Incoming Share Invitation Card (even while user is in Editor!)
-                            val topInvite = incomingInvites.firstOrNull()
-                            if (topInvite != null && destination != MainDestination.P2P && !showShareSheet) {
-                                OneUiSquircleIsland(
-                                    containerColor = palette.elevatedMenuSurface,
-                                    contentPadding = PaddingValues(16.dp),
+                                Box(
                                     modifier = Modifier
-                                        .align(Alignment.TopCenter)
-                                        .statusBarsPadding()
-                                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                                        .weight(1f)
+                                        .fillMaxHeight()
                                 ) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        Text(
-                                            text = stringResource(
-                                                DsR.string.p2p_invite_card_title_fmt,
-                                                topInvite.fromPeer.displayName,
-                                                topInvite.sectionTitle.ifBlank { untitledStr }
-                                            ),
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = palette.inkPrimary
+                                    // Z-Layer 0: Ambient Levitation Shadow Receiver (behind tabs & ContentSheet)
+                                    Box(
+                                        modifier = Modifier
+                                            .zIndex(0f)
+                                            .fillMaxSize()
+                                            .padding(top = sheetTopOffset)
+                                            .skaldaAmbientShadow(
+                                                isDark = palette.isDark,
+                                                cornerRadius = TabletIndexCardGeometry.tabletSheetCornerRadius
+                                            )
+                                    )
+
+                                    // Z-Layer 1: Index Card Stack (`TabletIndexCardStrip`, +24.dp spine tails behind sheet)
+                                    if (showCardStackTabs) {
+                                        TabletIndexCardStrip(
+                                            tabs = tabModels,
+                                            canCloseTabs = openTabs.size > 1,
+                                            closeContentDescription = stringResource(DsR.string.nav_close_tab),
+                                            newTabContentDescription = stringResource(DsR.string.nav_new_tab),
+                                            scrollState = tabStripScrollState,
+                                            onSelectTab = selectPage,
+                                            onCloseTab = { tabId ->
+                                                val remaining = openTabs - tabId
+                                                openTabs = remaining
+                                                if (activePageId == tabId) activePageId = remaining.firstOrNull()
+                                            },
+                                            onNewTab = { createPage(null, false) },
+                                            modifier = Modifier
+                                                .zIndex(1f)
+                                                .align(Alignment.TopStart)
                                         )
-                                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                            SkaldaPrimaryButton(
-                                                text = stringResource(DsR.string.p2p_accept),
-                                                onClick = { handleAcceptInvite(topInvite) },
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                            SkaldaTonalButton(
-                                                text = stringResource(DsR.string.p2p_decline),
-                                                onClick = { coordinator.declineShareInvite(topInvite.inviteId) },
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                        }
+                                    }
+
+                                    // Z-Layer 2: Opaque Floating `ContentSheet` (borderless)
+                                    Box(
+                                        modifier = Modifier
+                                            .zIndex(2f)
+                                            .fillMaxSize()
+                                            .padding(top = sheetTopOffset)
+                                            .clip(sheetShape)
+                                            .background(palette.sheetSurface)
+                                    ) {
+                                        destinationContent(false)
                                     }
                                 }
                             }
 
-                            // SINGLE Floating One UI 9 Glassy Navigation Capsule (strictly hidden when IME is visible!)
-                            if (destination == MainDestination.EDITOR && !isImeVisible) {
-                                OneUiGlassyBottomBar(
-                                    disableTransparency = settings.disableTransparency,
-                                    modifier = Modifier.align(Alignment.BottomCenter)
+                            floatingInviteOverlay()
+                        }
+                    } else {
+                        // COMPACT MODE (< 600dp — Smartphone):
+                        // - Modal Drawer with 3-button footer (Trash, Appearance, Settings — 0 duplicates!)
+                        // - Floating 24dp 4-corner One UI 9 squircle ContentSheet over ShellBackdrop
+                        // - Floating 4-action Glassy Bottom Capsule (Menu, Search, +, Nearby / P2P)
+                        val phoneSheetShape = remember { TabletIndexCardGeometry.phoneSheetCorners().toShape() }
+
+                        ModalNavigationDrawer(
+                            drawerState = drawerState,
+                            drawerContent = {
+                                ModalDrawerSheet(
+                                    drawerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
+                                    drawerContainerColor = palette.shellBackdrop,
+                                    drawerContentColor = palette.inkPrimary,
+                                    windowInsets = WindowInsets(0, 0, 0, 0),
+                                    modifier = Modifier.width(312.dp)
                                 ) {
-                                    if (!isExpandedScreen) {
+                                    WorkspaceSidebarContent(
+                                        vaultName = stringResource(DsR.string.vault_default_name),
+                                        profile = activeProfile,
+                                        tree = pageTree,
+                                        remoteSections = remoteSections,
+                                        remoteStatuses = remoteStatuses,
+                                        activePageId = activePageId,
+                                        expandedIds = expandedIds,
+                                        openTabsCount = openTabs.size,
+                                        onToggleExpand = { id ->
+                                            expandedIds = if (expandedIds.contains(id)) expandedIds - id else expandedIds + id
+                                        },
+                                        onSelectPage = selectPage,
+                                        onCreatePage = createPage,
+                                        onDisconnectRemoteSection = disconnectRemoteSection,
+                                        onOpenTabSwitcher = {
+                                            scope.launch { drawerState.close() }
+                                            showTabSwitcherSheet = true
+                                        },
+                                        onOpenProfile = {
+                                            destination = MainDestination.SETTINGS
+                                            scope.launch { drawerState.close() }
+                                        },
+                                        onOpenTrash = {
+                                            destination = MainDestination.TRASH
+                                            scope.launch { drawerState.close() }
+                                        },
+                                        onOpenAppearance = {
+                                            scope.launch { drawerState.close() }
+                                            showQuickAppearanceSheet = true
+                                        },
+                                        onOpenSettings = {
+                                            destination = MainDestination.SETTINGS
+                                            scope.launch { drawerState.close() }
+                                        }
+                                    )
+                                }
+                            }
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(palette.shellBackdrop)
+                            ) {
+                                if (destination == MainDestination.EDITOR) {
+                                    // Floating 24dp One UI 9 squircle ContentSheet over ShellBackdrop
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .statusBarsPadding()
+                                            .navigationBarsPadding()
+                                            .consumeWindowInsets(WindowInsets.systemBars)
+                                            .padding(
+                                                start = TabletIndexCardGeometry.phoneOuterHorizontalGap,
+                                                end = TabletIndexCardGeometry.phoneOuterHorizontalGap,
+                                                top = TabletIndexCardGeometry.phoneOuterTopGap,
+                                                bottom = TabletIndexCardGeometry.phoneOuterBottomGap
+                                            )
+                                            .skaldaAmbientShadow(
+                                                isDark = palette.isDark,
+                                                cornerRadius = TabletIndexCardGeometry.phoneSheetCornerRadius
+                                            )
+                                            .clip(phoneSheetShape)
+                                            .background(palette.sheetSurface)
+                                    ) {
+                                        destinationContent(!isImeVisible)
+                                    }
+                                } else {
+                                    destinationContent(false)
+                                }
+
+                                floatingInviteOverlay()
+
+                                // Compact Glassy Bottom Bar: STRICTLY 4 thumb-zone actions (hidden when IME is open)
+                                if (destination == MainDestination.EDITOR && !isImeVisible) {
+                                    val barCutoutColor = if (settings.disableTransparency) {
+                                        palette.tonalSurface
+                                    } else {
+                                        palette.sheetSurface
+                                    }
+                                    OneUiGlassyBottomBar(
+                                        disableTransparency = settings.disableTransparency,
+                                        modifier = Modifier.align(Alignment.BottomCenter)
+                                    ) {
+                                        // 1. Menu (`☰`)
                                         IconButton(
                                             onClick = { scope.launch { drawerState.open() } },
                                             modifier = Modifier.size(48.dp)
@@ -1212,93 +1419,83 @@ class MainActivity : ComponentActivity() {
                                                 tint = palette.inkPrimary
                                             )
                                         }
-                                    }
-                                    IconButton(
-                                        onClick = { destination = MainDestination.SEARCH },
-                                        modifier = Modifier.size(48.dp)
-                                    ) {
-                                        Icon(
-                                            Icons.Outlined.Search,
-                                            contentDescription = stringResource(DsR.string.nav_search),
-                                            tint = palette.inkPrimary
-                                        )
-                                    }
-                                    // Emphasized central `+ New Page` pill inside the capsule
-                                    Box(
-                                        modifier = Modifier
-                                            .size(48.dp)
-                                            .clip(CircleShape)
-                                            .background(palette.accentFill)
-                                            .clickable { createPage(null, false) },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            Icons.Outlined.Add,
-                                            contentDescription = stringResource(DsR.string.action_new_page),
-                                            tint = palette.onAccentFill
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = { destination = MainDestination.P2P },
-                                        modifier = Modifier.size(48.dp)
-                                    ) {
-                                        Icon(
-                                            Icons.Outlined.WifiTethering,
-                                            contentDescription = stringResource(DsR.string.nav_p2p),
-                                            tint = if (activeSess.isNotEmpty() || incomingInvites.isNotEmpty()) {
-                                                palette.accentText
-                                            } else {
-                                                palette.inkPrimary
-                                            }
-                                        )
-                                    }
-                                    if (!isExpandedScreen && openTabs.size > 1) {
+
+                                        // 2. Search (`🔍`)
                                         IconButton(
-                                            onClick = { showTabSwitcherSheet = true },
+                                            onClick = { destination = MainDestination.SEARCH },
                                             modifier = Modifier.size(48.dp)
                                         ) {
                                             Icon(
-                                                Icons.Outlined.Layers,
-                                                contentDescription = stringResource(DsR.string.nav_tabs_fmt, openTabs.size),
+                                                Icons.Outlined.Search,
+                                                contentDescription = stringResource(DsR.string.nav_search),
                                                 tint = palette.inkPrimary
                                             )
                                         }
-                                    }
-                                    IconButton(
-                                        onClick = { destination = MainDestination.SETTINGS },
-                                        modifier = Modifier.size(48.dp)
-                                    ) {
-                                        Icon(
-                                            Icons.Outlined.Settings,
-                                            contentDescription = stringResource(DsR.string.nav_settings),
-                                            tint = palette.inkPrimary
-                                        )
+
+                                        // 3. Create (`+`: tap = New Page, long-press = New Page / New Database)
+                                        Box {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(48.dp)
+                                                    .clip(CircleShape)
+                                                    .background(palette.accentFill)
+                                                    .combinedClickable(
+                                                        onClick = { createPage(null, false) },
+                                                        onLongClick = {
+                                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                            showBottomCreateMenu = true
+                                                        }
+                                                    ),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    Icons.Outlined.Add,
+                                                    contentDescription = stringResource(DsR.string.action_new_page),
+                                                    tint = palette.onAccentFill
+                                                )
+                                            }
+                                            QuickCreateDropdownMenu(
+                                                expanded = showBottomCreateMenu,
+                                                onDismiss = { showBottomCreateMenu = false },
+                                                onNewPage = {
+                                                    showBottomCreateMenu = false
+                                                    createPage(null, false)
+                                                },
+                                                onNewDatabase = {
+                                                    showBottomCreateMenu = false
+                                                    createPage(null, true)
+                                                }
+                                            )
+                                        }
+
+                                        // 4. Nearby / P2P (with active green connection dot)
+                                        Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                                            IconButton(
+                                                onClick = { destination = MainDestination.P2P },
+                                                modifier = Modifier.size(48.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Outlined.WifiTethering,
+                                                    contentDescription = stringResource(DsR.string.nav_p2p),
+                                                    tint = if (hasActiveP2P) palette.accentText else palette.inkPrimary
+                                                )
+                                            }
+                                            if (hasActiveP2P) {
+                                                P2PActiveStatusDot(cutoutColor = barCutoutColor)
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
                     }
 
-                    if (isExpandedScreen) {
-                        Row(modifier = Modifier.fillMaxSize()) {
-                            Box(modifier = Modifier.width(300.dp)) { sidebarComposable() }
-                            Box(modifier = Modifier.weight(1f)) { mainContent() }
-                        }
-                    } else {
-                        ModalNavigationDrawer(
-                            drawerState = drawerState,
-                            drawerContent = {
-                                ModalDrawerSheet(
-                                    drawerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
-                                    drawerContainerColor = palette.canvasBg,
-                                    drawerContentColor = palette.inkPrimary,
-                                    windowInsets = WindowInsets(0, 0, 0, 0),
-                                    modifier = Modifier.width(312.dp)
-                                ) {
-                                    sidebarComposable()
-                                }
-                            },
-                            content = mainContent
+                    if (showQuickAppearanceSheet) {
+                        QuickAppearanceBottomSheet(
+                            settings = settings,
+                            profile = activeProfile,
+                            onUpdateSettings = updateAndPersistSettings,
+                            onDismiss = { showQuickAppearanceSheet = false }
                         )
                     }
 
@@ -1501,7 +1698,7 @@ class MainActivity : ComponentActivity() {
                                     ListItem(
                                         headlineContent = {
                                             Text(
-                                                text = meta?.title?.ifBlank { untitledStr } ?: untitledStr,
+                                                text = SkaldaLocaleManager.resolveDisplayTitle(meta?.title, untitledStr),
                                                 color = palette.inkPrimary,
                                                 fontWeight = FontWeight.Medium
                                             )
@@ -1559,6 +1756,22 @@ class MainActivity : ComponentActivity() {
         val legacyTodo = "Try typing '/' to insert blocks or open LAN P2P to collaborate with Windows."
 
         var updated = false
+
+        fun normalizeLegacyUntitled(nodes: List<PageTreeNode>) {
+            for (n in nodes) {
+                val trimmed = n.page.title.trim()
+                if ((trimmed.equals("Untitled", ignoreCase = true) ||
+                        trimmed.equals("Untitled Database", ignoreCase = true)) &&
+                    db.getRevisions(n.page.id).isEmpty()
+                ) {
+                    db.updatePageMeta(n.page.copy(title = ""))
+                    updated = true
+                }
+                normalizeLegacyUntitled(n.children)
+            }
+        }
+        normalizeLegacyUntitled(db.getPageTree())
+
         for (node in db.getPageTree()) {
             val block = db.getBlock(node.page.id) ?: continue
             val isStarterPage = block.propsJson.contains("\"starter\":true") ||

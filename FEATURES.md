@@ -1,7 +1,7 @@
 # Skalda Android — Feature Parity Matrix (`FEATURES.md`)
 
 > **Windows Baseline:** `skalda` (`v0.2.2-alpha.1`)
-> **Android Target:** `v0.2.3-pre-alpha.1` (One UI 9 + Android 16 / API 36)
+> **Android Target:** `v0.2.4-pre-alpha.1` (One UI 9 + Android 16 / API 36)
 >
 > **Status Legend:**
 > - `[ ]` Not started
@@ -42,8 +42,8 @@
 | ID | Feature | Windows Reference | Status | Notes / Mobile Adaptation |
 |---|---|---|---|---|
 | NAV-01 | Session restore (`session.json`: open tabs, active tab, expanded tree nodes, DB view, scroll position) | `Skalda.Core/Session/` | `[x]` | `SessionStateStore` |
-| NAV-02 | Multi-tab workspace + tab switcher | `MainWindow` / `PageTabViewModel` | `[A]` | One UI 9 bottom tab capsule on phones; top tab strip on tablets/DeX |
-| NAV-03 | Hierarchical sidebar tree + Favorites + Drag-and-Drop reordering | `SidebarViewModel` | `[A]` | `WorkspaceSidebarContent`: modal drawer on phones; persistent rail on tablets/DeX |
+| NAV-02 | Multi-tab workspace + Index Card Stack («Картотека») | `MainWindow` / `PageTabViewModel` | `[A]` | One UI 9 Index Card Stack (`TabletIndexCardStrip`, `+24 dp` spine tail, `0 px` seam, `topStart = 0/20 dp`) on tablets/DeX; drawer tab switcher on phones |
+| NAV-03 | Hierarchical sidebar tree + Zero-duplicate adaptive navigation | `SidebarViewModel` | `[A]` | Compact: 4-action bottom capsule (`Menu`, `Search`, `+`, `P2P`) + 3-action drawer footer (`Trash`, `Appearance`, `Settings`); Expanded: monolithic collapsible `Row 0/1/2` sidebar (`292 dp ↔ 64 dp`), verified by `NavigationAndCardStackGeometryTest` |
 | NAV-04 | Trash (soft delete, filter, restore, purge, empty) | `Skalda.Core/History/` | `[x]` | `TrashScreen` + `WorkspaceDatabase` |
 | NAV-05 | Global quick search (`Ctrl+P`/`Ctrl+K` & One UI bottom search bar) | `SearchOverlay` | `[x]` | `GlobalSearchScreen` with bottom search bar & FTS5 |
 
@@ -110,7 +110,7 @@
 | ID | Feature | Windows Reference | Status | Notes / Mobile Adaptation |
 |---|---|---|---|---|
 | THM-01 | OKLCH color space (`sRGB ⇄ OKLab ⇄ OKLCH`), `GradientEngine`, presets | `Skalda.Core/Theming/` | `[x]` | `ColorSpace` in `:core-designsystem` |
-| THM-02 | Light & Dark themes (AMOLED-friendly dark surfaces + One UI Dynamic Color option) | `App.xaml` / `ThemeResolver` | `[x]` | `SkaldaTheme` |
+| THM-02 | Light & Dark themes + Floating `ContentSheet` depth & ambient shadow | `App.xaml` / `ThemeResolver` | `[x]` | Deep `ShellBackdrop` vs floating borderless `ContentSheet` (`24 dp` phone / `20 dp` tablet) + `skaldaAmbientShadow`, verified by `AdaptiveContrastEngineTest` |
 | THM-03 | `AdaptiveContrastEngine` (WCAG AA `>= 4.5:1` text, `>= 3.0:1` UI, hue-preserving OKLCH adaptation) | `AdaptiveContrastEngine.cs` | `[x]` | Verified by `AdaptiveContrastEngineTest` |
 | THM-04 | Procedural `PaperTexture` overlay across full scroll height | `PaperTexture.cs` | `[x]` | `PaperTextureOverlay` |
 | THM-05 | Per-page background color (`pages.background`) & covers (16 gradients, solid colors, procedural patterns, photo + `cover_offset`) | `PageColors.cs`, `CoverPattern.cs` | `[x]` | `CoverBanner` & `PageEditorScreen` |

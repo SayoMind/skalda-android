@@ -28,6 +28,10 @@
     <string name="nav_trash">Корзина</string>
     <string name="nav_p2p">Рядом</string>
     <string name="nav_settings">Настройки</string>
+    <string name="nav_appearance">Оформление</string>
+    <string name="nav_toggle_sidebar">Боковая панель</string>
+    <string name="nav_new_tab">Новая вкладка</string>
+    <string name="nav_profile">Профиль</string>
     <string name="action_new_page">Новая страница</string>
     <string name="action_new_database">Новая база данных</string>
     <string name="action_add_subpage">Добавить подстраницу</string>
@@ -155,7 +159,7 @@
     <string name="p2p_camera_perm_grant">Разрешить камеру</string>
     <string name="p2p_paste_link_label">Или вставьте ссылку подключения</string>
     <string name="p2p_invalid_uri">Некорректная ссылка подключения Skalda</string>
-    <string name="p2p_save_local_copy">Сохранить копию себе</string>
+    <string name="p2p_save_local_copy">Сохранить копию</string>
     <string name="p2p_fork_only_page">Только эту страницу</string>
     <string name="p2p_fork_branch">Всю ветку и базы данных</string>
     <string name="p2p_fork_destination">Куда сохранить</string>

@@ -77,8 +77,20 @@ class LocalizationCompletenessTest {
                         v
                     )
                 }
+
+                // RemotePageBanner "Save copy" button must stay concise in every locale to avoid ellipsis on phones
+                if (k == "p2p_save_local_copy") {
+                    assertTrue(
+                        "p2p_save_local_copy in $q is too long (${v.length} chars) and risks truncation: '$v'",
+                        v.length <= 18
+                    )
+                }
             }
         }
+
+        val ruStrings = parseStrings(File(resDir, "values-ru/strings.xml"))
+        assertEquals("Без названия", ruStrings["untitled"])
+        assertEquals("Сохранить копию", ruStrings["p2p_save_local_copy"])
     }
 
     @Test
@@ -106,6 +118,36 @@ class LocalizationCompletenessTest {
                 "Hardcoded English UI string found in ${file.relativeTo(root).path}: ${match?.value}",
                 match
             )
+            assertFalse(
+                "Hardcoded createPage(\"Untitled\") found in ${file.relativeTo(root).path}",
+                content.contains("""createPage("Untitled"""")
+            )
         }
+    }
+
+    @Test
+    fun compactDrawerAndBottomCapsule_haveZeroDuplicatedSearchOrP2PButtonsInSource() {
+        val root = findRepoRoot()
+        val workspaceUi = File(
+            root,
+            "feature-workspace/src/main/kotlin/com/skalda/feature/workspace/WorkspaceTreeAndSearchUi.kt"
+        ).readText()
+
+        // Extract Compact Drawer `WorkspaceSidebarContent` body (up to `ExpandedWorkspaceSidebar`)
+        val compactDrawerSection = workspaceUi.substringBefore("fun ExpandedWorkspaceSidebar")
+        assertFalse(
+            "Compact Drawer must NOT contain onOpenSearch (belongs to Compact Bottom Capsule)",
+            compactDrawerSection.contains("onOpenSearch")
+        )
+        assertFalse(
+            "Compact Drawer must NOT contain onOpenP2P (belongs to Compact Bottom Capsule)",
+            compactDrawerSection.contains("onOpenP2P")
+        )
+        assertTrue(
+            "Compact Drawer must expose Trash, Appearance, and Settings in footer",
+            compactDrawerSection.contains("onOpenTrash") &&
+                compactDrawerSection.contains("onOpenAppearance") &&
+                compactDrawerSection.contains("onOpenSettings")
+        )
     }
 }

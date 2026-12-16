@@ -28,6 +28,10 @@
     <string name="nav_trash">Trash</string>
     <string name="nav_p2p">Nearby</string>
     <string name="nav_settings">Settings</string>
+    <string name="nav_appearance">Appearance</string>
+    <string name="nav_toggle_sidebar">Toggle sidebar</string>
+    <string name="nav_new_tab">New tab</string>
+    <string name="nav_profile">Profile</string>
     <string name="action_new_page">New Page</string>
     <string name="action_new_database">New Database</string>
     <string name="action_add_subpage">Add subpage</string>
@@ -155,7 +159,7 @@
     <string name="p2p_camera_perm_grant">Allow Camera</string>
     <string name="p2p_paste_link_label">Or paste pairing link</string>
     <string name="p2p_invalid_uri">Invalid Skalda pairing link</string>
-    <string name="p2p_save_local_copy">Save copy to my vault</string>
+    <string name="p2p_save_local_copy">Save copy</string>
     <string name="p2p_fork_only_page">Only this page</string>
     <string name="p2p_fork_branch">Entire branch &amp; databases</string>
     <string name="p2p_fork_destination">Save into</string>

@@ -11,17 +11,33 @@
 - **Collapsible Expanded Header:** Primary hub screens (Workspace, Search/Recents, P2P Hub, Trash, Settings) feature an expanded header occupying ~30–35% of the initial viewport with large, high-contrast One UI typography (`displaySmall` / `headlineLarge`), collapsing smoothly on scroll into a compact top bar so interactive controls stay within thumb reach.
 - **Bottom-Anchored Glassy Control Bar:** Primary navigation, **Search**, tab switcher pill, and `+ New Page` FAB/capsule live in a floating translucent bottom bar (`RenderEffect` blur on Android 12+ with clean opaque fallback when `DisableTransparency` is enabled).
 
-### 1.2. Adaptive Multi-Device Layout (Phones, Foldables, Tablets, Samsung DeX)
+### 1.2. Adaptive Multi-Device Layout & Strict Zero-Duplicate Navigation (Phones, Foldables, Tablets, Samsung DeX)
 - **No Orientation or Aspect Ratio Locks:** Full support for portrait, landscape, split-screen, and freeform desktop windows (`sw >= 600dp` compliance for Android 16).
-- **Compact (`< 600dp`):** Single-pane editor/database with modal navigation drawer/sheet for the page tree and bottom glassy navigation bar.
-- **Medium / Expanded (`>= 600dp` / Foldables / Tablets / DeX):** Persistent collapsible left sidebar (`240–360 dp`), top tab strip with mouse wheel & `Ctrl+Tab` support, and hardware keyboard shortcuts (`Ctrl+P`, `Ctrl+N`, `Ctrl+Z`, `Ctrl+Shift+Z`, `Ctrl+\`).
+- **Compact (`< 600dp` — Smartphones):**
+  - **Floating Glassy Bottom Capsule (strictly 4 thumb-zone actions):** `Menu (☰)`, `Search (🔍)`, central `Create (+)` (tap = New Page, long-press = New Page / New Database), and `Nearby / P2P` (with `8 dp` active green connection dot). Excludes `Settings` and `Appearance` to prevent overcrowding and disappears when the software keyboard (`IME`) opens.
+  - **Modal Navigation Drawer (zero overlap with Bottom Capsule):** Top clean Profile Card + single Quick New Database button; center scrollable squircle islands (*Favorites*, *Pages*, *Shared over network*); bottom tonal footer capsule of **strictly 3 system actions**: `Trash`, `Appearance / Theme` (fast One UI 9 palette sheet), and `Settings`. `Search` and `P2P` never appear in the Compact Drawer footer.
+- **Medium / Expanded (`>= 600dp` — Foldables / Tablets / Samsung DeX):**
+  - **Bottom Floating Glassy Capsule is completely hidden** (the keyboard formatting toolbar still docks above IME on text focus).
+  - **Monolithic Collapsible 3-Row Sidebar (`292 dp` ↔ `64 dp` rail, aligned to `ShellOuterGap = 12 dp`):**
+    - `Row 0 (top)`: Unified tonal capsule — Collapse/Expand toggle + `Search` + `Create (+)`.
+    - `Row 1 (center, weight 1f)`: Scrollable *Favorites*, *Pages*, and *Shared over network* squircle islands (collapsing cleanly in `64 dp` rail mode without clipped controls).
+    - `Row 2 (bottom)`: Unified tonal utility capsule — `Profile`, `Nearby / P2P` (with active green dot), `Trash`, and `Settings`.
+  - **One UI 9 Index Card Stack («Картотека», `TabletIndexCardStrip`):**
+    - `TabletIndexCardStrip` (`zIndex = 1f`) and `ContentSheet` (`zIndex = 2f`) share the single right-column container `WorkArea` with identical horizontal bounds (`ΔX = 0 dp`) above the ambient shadow layer (`zIndex = 0f`).
+    - Upper spine corners use `RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)`; visible interactive tab header height is `42 dp`, while each spine's opaque body extends **`+24 dp` downward (`66 dp` total, strictly `> 20 dp` sheet corner radius)** directly behind `ContentSheet`.
+    - When Tab `0` is active (at scroll start), `ContentSheet` uses `topStart = 0.dp` (remaining corners `20.dp`) and Tab `0`'s spine matches the top surface/cover color of `ContentSheet` (`0 px` seam). When Tab `i > 0` is active, `ContentSheet` uses `20.dp` on all 4 corners and the top-left corner pocket reveals strictly Tab `0`'s inactive spine tail (`0 px` backdrop bleed).
+    - Zero bottom indicator bars, zero inter-tab dividers/borders, zero scrollbar, calm OKLCH inactive spines (`>= 4.5:1` text contrast), and hardware shortcuts (`Ctrl+P`, `Ctrl+N`, `Ctrl+Tab`, `Ctrl+\`).
 
 ---
 
-## 2. Surfaces, Geometry & Motion
+## 2. Surfaces, Floating Workspace, Geometry & Motion
 
 - **Squircle Cards & Grouped Islands:** Use large, soft rounded corners (`24 dp`–`28 dp`) for One UI 9 grouped settings islands, database cards, and modal bottom sheets; `16 dp` for inner list tiles and `12 dp` for chips/buttons.
-- **Matte & Glare-Free Surfaces:** Clear separation between window/canvas background and elevated card islands. In Light mode, a soft hue-tinted canvas (`L ~ 95.5%`) hosts crisp white floating squircle islands and the rounded-top Skalda editor sheet (`L = 100%`) with tonal controls (`L ~ 90.5%`). In Dark mode, a deep hue-tinted slate canvas (`#0B0D11` class) separates cleanly from elevated card islands (`#171A23`) and tonal button/chip pills (`#252A37` with a `1 dp` low-opacity hairline rim where needed).
+- **Floating Workspace (`ContentSheet`) & Clear OKLCH Depth Hierarchy:**
+  - **Dark Mode:** Deep hue-tinted `ShellBackdrop` (`OKLCH L ~ 0.138`, `#07090D` class) separates distinctly from recessed inactive tab spines (`L ~ 0.178`) and the borderless matte floating `ContentSheet` (`L ~ 0.220`, `#141821` class) and tonal controls (`L ~ 0.304`).
+  - **Light Mode:** Soft hue-tinted `ShellBackdrop` (`OKLCH L ~ 0.932`) separates cleanly from recessed inactive tab spines (`L ~ 0.964`) and the pure crisp white floating `ContentSheet` (`L = 1.000`, `#FFFFFF`) and tonal controls (`L ~ 0.900`).
+  - **Ambient Levitation Shadow (`skaldaAmbientShadow`):** Borderless downward soft shadow (`offsetY = 7 dp`, `blur = 24 dp`, `horizontalInset = 4 dp`, black alpha `0.36` Dark / `0.14` Light) with **zero bright perimeter stroke** around `ContentSheet` or cover caps and zero shadow bleed onto the Tablet sidebar.
+  - **Form-Factor Floating Margins:** Uniform `ShellOuterGap = 12 dp` around Sidebar and `WorkArea` on Tablets/DeX; on Smartphones, `ContentSheet` floats as a `24 dp` 4-corner squircle card (`7 dp` left/right, `statusBarsPadding() + 4 dp` top, `navigationBarsPadding() + 6 dp` bottom) over `ShellBackdrop`, clipping page covers cleanly inside the upper rounded corners while system status-bar icons always sit on clean `ShellBackdrop`.
 - **Disable Transparency Mode:** When `DisableTransparency` is enabled, all glassy bars, popups, and sheets switch to crisp solid matte fills.
 - **120 Hz Spring Motion & Haptics:** Use Compose `spring()` physics (`dampingRatio = 0.82f`, `stiffness = Spring.StiffnessMediumLow`) for sheets, drag-and-drop, and tab switches. Respect system `ANIMATOR_DURATION_SCALE` and in-app animation multiplier (`0x` = instant). Trigger `HapticFeedbackType.LongPress` / `TextHandleMove` on block drag, toggle, and swipe actions.
 

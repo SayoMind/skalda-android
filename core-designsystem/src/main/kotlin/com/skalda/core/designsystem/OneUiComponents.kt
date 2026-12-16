@@ -1,5 +1,8 @@
 package com.skalda.core.designsystem
 
+import android.graphics.BlurMaskFilter
+import android.graphics.Paint as AndroidPaint
+import android.graphics.RectF
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.os.Build
@@ -7,13 +10,19 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -23,10 +32,14 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -35,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.skalda.core.model.ThemeMode
 import kotlin.random.Random
 
@@ -50,7 +64,9 @@ data class SkaldaComposePalette(
     val tokens: SkaldaThemeTokens,
     val isDark: Boolean,
     val disableTransparency: Boolean,
+    val shellBackdrop: Color,
     val canvasBg: Color,
+    val inactiveTabSpine: Color,
     val cardSurface: Color,
     val sheetSurface: Color,
     val elevatedMenuSurface: Color,
@@ -80,7 +96,9 @@ data class SkaldaComposePalette(
             tokens = t,
             isDark = t.isDark,
             disableTransparency = t.disableTransparency,
+            shellBackdrop = Color(t.shellBackdrop.toComposeInt()),
             canvasBg = Color(t.canvasBg.toComposeInt()),
+            inactiveTabSpine = Color(t.inactiveTabSpine.toComposeInt()),
             cardSurface = Color(t.cardSurface.toComposeInt()),
             sheetSurface = Color(t.sheetSurface.toComposeInt()),
             elevatedMenuSurface = Color(t.elevatedMenuSurface.toComposeInt()),
@@ -567,6 +585,216 @@ fun OneUiGlassyBottomBar(
             verticalAlignment = Alignment.CenterVertically,
             content = content
         )
+    }
+}
+
+/**
+ * Draws a soft downward ambient levitation shadow (`offsetY = 7.dp`, `blur = 24.dp`,
+ * `horizontalInset = 4.dp`) behind a borderless floating `ContentSheet` without bleeding onto
+ * an adjacent left sidebar or adding any bright perimeter stroke.
+ */
+fun Modifier.skaldaAmbientShadow(
+    isDark: Boolean,
+    cornerRadius: Dp,
+    offsetY: Dp = TabletIndexCardGeometry.shadowOffsetY,
+    blurRadius: Dp = TabletIndexCardGeometry.shadowBlurRadius,
+    horizontalInset: Dp = TabletIndexCardGeometry.shadowHorizontalInset
+): Modifier = this.drawBehind {
+    val alpha = if (isDark) {
+        TabletIndexCardGeometry.SHADOW_ALPHA_DARK
+    } else {
+        TabletIndexCardGeometry.SHADOW_ALPHA_LIGHT
+    }
+    val blurPx = blurRadius.toPx().coerceAtLeast(1f)
+    val dy = offsetY.toPx()
+    val insetPx = horizontalInset.toPx()
+    val cornerPx = cornerRadius.toPx()
+
+    drawIntoCanvas { canvas ->
+        val paint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+            style = AndroidPaint.Style.FILL
+            color = android.graphics.Color.argb((alpha * 255f).toInt().coerceIn(0, 255), 0, 0, 0)
+            maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
+        }
+        val rect = RectF(
+            insetPx,
+            dy + 2f,
+            (size.width - insetPx).coerceAtLeast(insetPx + 1f),
+            size.height + dy
+        )
+        canvas.nativeCanvas.drawRoundRect(rect, cornerPx, cornerPx, paint)
+    }
+}
+
+/**
+ * Compact 8dp green status dot overlaid on P2P / Nearby icons whenever a live session or shared section is active.
+ */
+@Composable
+fun BoxScope.P2PActiveStatusDot(
+    cutoutColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalSkaldaPalette.current
+    Box(
+        modifier = modifier
+            .align(Alignment.TopEnd)
+            .padding(top = 9.dp, end = 9.dp)
+            .size(10.dp)
+            .clip(CircleShape)
+            .background(cutoutColor)
+            .padding(1.5.dp)
+            .clip(CircleShape)
+            .background(palette.successFill)
+    )
+}
+
+@Immutable
+data class TabletIndexTabModel(
+    val pageId: String,
+    val title: String,
+    val emojiIcon: String?,
+    val leadingVectorIcon: ImageVector? = null,
+    val isSelected: Boolean,
+    val spineColor: Color,
+    val inkColor: Color,
+    val secondaryInkColor: Color
+)
+
+/**
+ * One UI 9 + Skalda Desktop Index Card Stack («Картотека») for Tablet / Fold / Samsung DeX:
+ * - Shared X-bounds (`ΔX = 0.dp`) with `ContentSheet` inside `WorkArea`
+ * - Lower Z-layer (`zIndex = 0f`) behind `ContentSheet` (`zIndex = 1f`)
+ * - Each spine's opaque body extends `+24.dp` downward (`totalSpineHeight = 66.dp`) behind `ContentSheet`,
+ *   while interactive content (icon, title, `×`) stays in the upper `42.dp` band
+ * - Zero bottom indicator bars, zero borders/dividers, zero scrollbar.
+ */
+@Composable
+fun TabletIndexCardStrip(
+    tabs: List<TabletIndexTabModel>,
+    canCloseTabs: Boolean,
+    closeContentDescription: String,
+    newTabContentDescription: String,
+    scrollState: ScrollState = rememberScrollState(),
+    onSelectTab: (String) -> Unit,
+    onCloseTab: (String) -> Unit,
+    onNewTab: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalSkaldaPalette.current
+    val spineShape = remember { TabletIndexCardGeometry.spineShape() }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(TabletIndexCardGeometry.totalSpineHeight)
+            .clipToBounds()
+    ) {
+        // When scrolled horizontally past X=0, keep a leading spine pocket fill so topStart=20.dp never shows backdrop
+        if (scrollState.value > 0 && tabs.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .width(TabletIndexCardGeometry.tabletSheetCornerRadius + 8.dp)
+                    .height(TabletIndexCardGeometry.totalSpineHeight)
+                    .align(Alignment.TopStart)
+                    .clip(spineShape)
+                    .background(palette.inactiveTabSpine)
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(TabletIndexCardGeometry.totalSpineHeight)
+                .horizontalScroll(scrollState),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            tabs.forEach { tab ->
+                Box(
+                    modifier = Modifier
+                        .zIndex(if (tab.isSelected) 1f else 0f)
+                        .widthIn(min = 124.dp, max = 224.dp)
+                        .height(TabletIndexCardGeometry.totalSpineHeight)
+                        .clip(spineShape)
+                        .background(tab.spineColor)
+                ) {
+                    // Visible interactive header strictly inside the top 42.dp zone
+                    Row(
+                        modifier = Modifier
+                            .height(TabletIndexCardGeometry.visibleTabHeight)
+                            .clickable { onSelectTab(tab.pageId) }
+                            .padding(start = 14.dp, end = if (canCloseTabs) 8.dp else 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        if (tab.leadingVectorIcon != null) {
+                            Icon(
+                                imageVector = tab.leadingVectorIcon,
+                                contentDescription = null,
+                                tint = tab.inkColor,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        } else if (!tab.emojiIcon.isNullOrBlank()) {
+                            Text(
+                                text = tab.emojiIcon,
+                                fontSize = 14.sp,
+                                maxLines = 1
+                            )
+                        }
+                        Text(
+                            text = tab.title,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (tab.isSelected) FontWeight.Bold else FontWeight.Medium,
+                            color = tab.inkColor,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (canCloseTabs) {
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .clickable { onCloseTab(tab.pageId) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = closeContentDescription,
+                                    tint = tab.secondaryInkColor,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Compact One UI 9 tonal `+` button inside the upper 42.dp strip
+            Box(
+                modifier = Modifier
+                    .height(TabletIndexCardGeometry.visibleTabHeight)
+                    .padding(start = 2.dp, end = 4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(palette.tonalSurface)
+                        .clickable(onClick = onNewTab),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Add,
+                        contentDescription = newTabContentDescription,
+                        tint = palette.inkPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
     }
 }
 

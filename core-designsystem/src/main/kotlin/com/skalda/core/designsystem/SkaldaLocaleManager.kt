@@ -72,14 +72,29 @@ object SkaldaLocaleManager {
     }
 
     fun wrapContext(base: Context, languageTag: String): Context {
-        if (languageTag.isBlank() || languageTag.equals("system", ignoreCase = true)) {
-            return base
-        }
         val locale = resolveLocale(languageTag)
         val config = Configuration(base.resources.configuration)
         config.setLocales(LocaleList(locale))
         config.setLayoutDirection(locale)
         return base.createConfigurationContext(config)
+    }
+
+    /**
+     * Resolves a stored or incoming page title for UI display, translating blank titles and legacy
+     * untouched default titles into the active locale's `untitled` / `untitled_database` label.
+     */
+    fun resolveDisplayTitle(
+        rawTitle: String?,
+        untitledLabel: String,
+        isDatabase: Boolean = false,
+        untitledDatabaseLabel: String = untitledLabel
+    ): String {
+        val trimmed = rawTitle?.trim().orEmpty()
+        val fallback = if (isDatabase) untitledDatabaseLabel else untitledLabel
+        if (trimmed.isEmpty()) return fallback
+        if (trimmed.equals("Untitled", ignoreCase = true)) return untitledLabel
+        if (trimmed.equals("Untitled Database", ignoreCase = true)) return untitledDatabaseLabel
+        return rawTitle!!
     }
 
     fun layoutDirectionFor(locale: Locale): LayoutDirection {

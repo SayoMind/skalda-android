@@ -2,6 +2,21 @@
 
 All notable changes to **Skalda for Android** are documented in this file.
 
+## [0.2.4-pre-alpha.1] - 2026-12-16
+
+### Changed
+- **Zero-Duplicate Adaptive Navigation (Smartphone vs. Tablet / Fold / DeX):**
+  - **Smartphone (`< 600 dp`):** Streamlined the floating `OneUiGlassyBottomBar` to strictly 4 thumb-zone actions (`Menu`, `Search`, central `+` with long-press *New Page / New Database* menu, and `Nearby / P2P` with an active green connection dot). Cleaned up the Modal Drawer with a single Quick New Database button in the profile card and a 3-button tonal footer (`Trash`, `Appearance` quick theme/palette sheet, `Settings`), eliminating all duplicated `Search` and `P2P` buttons.
+  - **Tablet / Fold / Samsung DeX (`>= 600 dp`):** Completely hid the floating bottom capsule and introduced `ExpandedWorkspaceSidebar` — a monolithic collapsible 3-row One UI 9 sidebar (`292 dp` expanded ↔ `64 dp` rail, toggleable via button or `Ctrl+\`) with `Row 0` (`Collapse`, `Search`, `+`), `Row 1` (*Favorites*, *Pages*, *Shared over network*), and `Row 2` (`Profile`, `Nearby / P2P` with active green dot, `Trash`, `Settings`).
+- **One UI 9 Index Card Stack («Картотека») on Tablet / DeX (`TabletIndexCardStrip`):** Replaced flat stock pill tabs with Skalda's physical 3-layer Index Card Stack inside a shared `WorkArea` container (`ΔX = 0 dp`): `ShadowReceiver` (`zIndex = 0f`) < `TabletIndexCardStrip` (`zIndex = 1f`, `16 dp` upper corners, `42 dp` visible header + `+24 dp` spine tail extending behind the sheet) < borderless opaque `ContentSheet` (`zIndex = 2f`). Dynamically switches `ContentSheet` `topStart` between `0 dp` (seamless monolithic card with Tab 0) and `20 dp` (revealing Tab 0's spine tail in the corner pocket with zero backdrop bleed).
+- **True Floating Workspace (`ContentSheet`) & OKLCH Depth Hierarchy:** Widened `AdaptiveContrastEngine` lightness separation between `ShellBackdrop` (`OKLCH L ~ 0.138` Dark / `0.932` Light), recessed `inactiveTabSpine` (`L ~ 0.178` Dark / `0.964` Light), and `ContentSheet` (`L ~ 0.220` Dark / `1.000` Light), added soft downward ambient levitation shadow (`skaldaAmbientShadow`, `offsetY = 7 dp`, `blur = 24 dp`, zero bright perimeter borders), and floated Smartphone `ContentSheet` as a `24 dp` 4-corner One UI 9 squircle card below `statusBarsPadding()` (`ShellOuterGap = 12 dp` on Tablets/DeX).
+
+### Fixed
+- **Eliminated `"Untitled"` Fallback Leak Across All 12 Languages:** Created new pages with empty titles (matching Skalda Windows) so the editor displays the localized placeholder (`Без названия` in Russian) without pre-filled literal text, added `SkaldaLocaleManager.resolveDisplayTitle` across trees, tabs, search, trash, databases, and P2P cards, hardened `"system"` locale context wrapping, and normalized untouched legacy `"Untitled"` entries.
+- **Fixed Truncated `"Сохранить копию"` Button in Remote P2P Banner:** Shortened `p2p_save_local_copy` across all 12 locales (`Сохранить копию`, `Save copy`, etc.) and balanced `RemotePageBanner` button padding so both `"Сохранить копию"` and `"Отключить"` render without ellipsis on compact phone widths.
+- **Editor Bottom Scroll Clearance & Inset Consumption:** Added `WindowInsets.systemBars` consumption on floating shell containers and `112 dp` bottom scroll clearance above the compact floating capsule so `+ Add block or type /` and trailing document blocks always scroll cleanly above the bottom bar.
+- **Regression Test Coverage:** Added `NavigationAndCardStackGeometryTest` and expanded `AdaptiveContrastEngineTest` and `LocalizationCompletenessTest`.
+
 ## [0.2.3-pre-alpha.1] - 2026-12-08
 
 ### Fixed

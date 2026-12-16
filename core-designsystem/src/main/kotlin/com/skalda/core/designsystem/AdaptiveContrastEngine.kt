@@ -137,7 +137,9 @@ data class SkaldaThemeTokens(
     val isDark: Boolean,
     val disableTransparency: Boolean,
     val themeHue: Double,
+    val shellBackdrop: Rgb,
     val canvasBg: Rgb,
+    val inactiveTabSpine: Rgb,
     val cardSurface: Rgb,
     val sheetSurface: Rgb,
     val elevatedMenuSurface: Rgb,
@@ -305,8 +307,67 @@ object AdaptiveContrastEngine {
     fun computeScrollbarThumb(background: Rgb): Rgb = selectBestInk(background, UI_RATIO)
 
     /**
+     * Resolves the top-edge RGB of a page cover (`color:#HEX` or theme-harmonized vertical gradient)
+     * so both `CoverWithSheetCap` and the active Tablet Index Card spine share the exact same top color (`0 px` seam).
+     */
+    fun resolveCoverGradientStops(themeHue: Double, isDark: Boolean): Triple<Rgb, Rgb, Rgb> {
+        val top = ColorSpace.fromOklch(Oklch(if (isDark) 0.27 else 0.36, 0.085, themeHue))
+        val mid = ColorSpace.fromOklch(Oklch(if (isDark) 0.35 else 0.46, 0.13, (themeHue + 26.0) % 360.0))
+        val bottom = ColorSpace.fromOklch(Oklch(if (isDark) 0.42 else 0.55, 0.125, (themeHue + 54.0) % 360.0))
+        return Triple(top, mid, bottom)
+    }
+
+    fun resolvePageTopSurfaceRgb(
+        tokens: SkaldaThemeTokens,
+        customBackgroundHex: String?,
+        coverSpec: String?,
+        isDatabase: Boolean,
+        hasUploadedPhotoCover: Boolean = false
+    ): Rgb {
+        val customBg = customBackgroundHex?.let { Rgb.fromHex(it) }
+        val baseSheet = customBg ?: tokens.sheetSurface
+        if (isDatabase) return tokens.sheetSurface
+        return when {
+            coverSpec == "none" -> baseSheet
+            coverSpec?.startsWith("color:") == true -> Rgb.fromHex(coverSpec.removePrefix("color:")) ?: baseSheet
+            hasUploadedPhotoCover -> baseSheet
+            else -> resolveCoverGradientStops(tokens.themeHue, tokens.isDark).first
+        }
+    }
+
+    /**
+     * Computes a calm recessed OKLCH fill for an inactive tab spine in `TabletIndexCardStrip`,
+     * optionally harmonized with the page's custom background/cover hue, plus WCAG AA (`>= 4.5:1`) text ink.
+     */
+    fun computeInactiveTabSpine(
+        tokens: SkaldaThemeTokens,
+        pageTintRgb: Rgb? = null
+    ): Pair<Rgb, Rgb> {
+        val baseLch = ColorSpace.toOklch(tokens.inactiveTabSpine)
+        val spineRgb = if (pageTintRgb != null) {
+            val tintLch = ColorSpace.toOklch(pageTintRgb)
+            if (tintLch.c >= 0.015) {
+                ColorSpace.fromOklch(
+                    Oklch(
+                        l = baseLch.l,
+                        c = (tintLch.c * 0.22).coerceIn(baseLch.c, 0.032),
+                        h = tintLch.h
+                    )
+                )
+            } else {
+                tokens.inactiveTabSpine
+            }
+        } else {
+            tokens.inactiveTabSpine
+        }
+        val ink = selectBestInk(spineRgb, TEXT_RATIO)
+        return spineRgb to ink
+    }
+
+    /**
      * Builds the unified One UI 9 + Skalda OKLCH token palette for Light or Dark mode,
-     * guaranteeing WCAG AA (`>= 4.5:1`) for all text pairs on every surface layer.
+     * guaranteeing WCAG AA (`>= 4.5:1`) for all text pairs on every surface layer
+     * and crisp depth separation between `shellBackdrop` and floating `sheetSurface`.
      */
     fun buildThemeTokens(
         accentHex: String,
@@ -319,7 +380,8 @@ object AdaptiveContrastEngine {
         val hue = if (hasChroma) accentLch.h else 252.0
         val surfaceChroma = if (hasChroma) (accentLch.c * 0.12).coerceIn(0.007, 0.016) else 0.008
 
-        val canvasBg: Rgb
+        val shellBackdrop: Rgb
+        val inactiveTabSpine: Rgb
         val cardSurface: Rgb
         val sheetSurface: Rgb
         val elevatedMenuSurface: Rgb
@@ -329,35 +391,38 @@ object AdaptiveContrastEngine {
         val glassyAlpha: Float
 
         if (isDark) {
-            // Deep #0B0D11-class dark canvas, clearly separated islands (#171A23) & tonal controls (#252A37)
-            canvasBg = ColorSpace.fromOklch(Oklch(0.162, surfaceChroma * 0.9, hue))
-            cardSurface = ColorSpace.fromOklch(Oklch(0.224, surfaceChroma * 1.1, hue))
-            sheetSurface = ColorSpace.fromOklch(Oklch(0.214, surfaceChroma, hue))
-            elevatedMenuSurface = ColorSpace.fromOklch(Oklch(0.252, surfaceChroma * 1.15, hue))
-            inputSurface = ColorSpace.fromOklch(Oklch(0.258, surfaceChroma * 1.15, hue))
-            tonalSurface = ColorSpace.fromOklch(Oklch(0.292, (surfaceChroma * 1.45).coerceAtMost(0.024), hue))
-            glassyPlateSurface = ColorSpace.fromOklch(Oklch(0.265, (surfaceChroma * 1.3).coerceAtMost(0.022), hue))
+            // Deep #07090D-class dark ShellBackdrop vs clearly elevated matte #141821-class floating ContentSheet
+            shellBackdrop = ColorSpace.fromOklch(Oklch(0.138, surfaceChroma * 0.85, hue))
+            inactiveTabSpine = ColorSpace.fromOklch(Oklch(0.178, surfaceChroma * 0.95, hue))
+            sheetSurface = ColorSpace.fromOklch(Oklch(0.220, surfaceChroma * 1.05, hue))
+            cardSurface = ColorSpace.fromOklch(Oklch(0.236, surfaceChroma * 1.10, hue))
+            elevatedMenuSurface = ColorSpace.fromOklch(Oklch(0.262, surfaceChroma * 1.15, hue))
+            inputSurface = ColorSpace.fromOklch(Oklch(0.268, surfaceChroma * 1.15, hue))
+            tonalSurface = ColorSpace.fromOklch(Oklch(0.304, (surfaceChroma * 1.45).coerceAtMost(0.024), hue))
+            glassyPlateSurface = ColorSpace.fromOklch(Oklch(0.274, (surfaceChroma * 1.3).coerceAtMost(0.022), hue))
             glassyAlpha = if (disableTransparency) 1.0f else 0.88f
         } else {
-            // Soft hue-tinted Light canvas (L ~ 95.5%), crisp pure white islands/sheet (L = 100%), tonal controls (L ~ 90.5%)
-            canvasBg = ColorSpace.fromOklch(Oklch(0.956, surfaceChroma * 0.85, hue))
-            cardSurface = Rgb(255, 255, 255)
+            // Soft hue-tinted Light ShellBackdrop (L ~ 93.2%) vs crisp pure white floating ContentSheet (L = 100%)
+            shellBackdrop = ColorSpace.fromOklch(Oklch(0.932, surfaceChroma * 0.95, hue))
+            inactiveTabSpine = ColorSpace.fromOklch(Oklch(0.964, surfaceChroma * 0.65, hue))
             sheetSurface = Rgb(255, 255, 255)
+            cardSurface = Rgb(255, 255, 255)
             elevatedMenuSurface = ColorSpace.fromOklch(Oklch(0.988, surfaceChroma * 0.4, hue))
-            inputSurface = ColorSpace.fromOklch(Oklch(0.934, surfaceChroma * 1.05, hue))
-            tonalSurface = ColorSpace.fromOklch(Oklch(0.904, (surfaceChroma * 1.45).coerceAtMost(0.024), hue))
-            glassyPlateSurface = ColorSpace.fromOklch(Oklch(0.975, surfaceChroma * 0.6, hue))
+            inputSurface = ColorSpace.fromOklch(Oklch(0.936, surfaceChroma * 1.05, hue))
+            tonalSurface = ColorSpace.fromOklch(Oklch(0.900, (surfaceChroma * 1.45).coerceAtMost(0.024), hue))
+            glassyPlateSurface = ColorSpace.fromOklch(Oklch(0.978, surfaceChroma * 0.55, hue))
             glassyAlpha = if (disableTransparency) 1.0f else 0.88f
         }
 
         val allBaseSurfaces = listOf(
-            canvasBg,
+            shellBackdrop,
+            inactiveTabSpine,
             cardSurface,
             sheetSurface,
             elevatedMenuSurface,
             inputSurface,
             tonalSurface,
-            ColorSpace.compositeOver(glassyPlateSurface, glassyAlpha.toDouble(), canvasBg),
+            ColorSpace.compositeOver(glassyPlateSurface, glassyAlpha.toDouble(), shellBackdrop),
             ColorSpace.compositeOver(glassyPlateSurface, glassyAlpha.toDouble(), sheetSurface)
         )
 
@@ -427,7 +492,9 @@ object AdaptiveContrastEngine {
             isDark = isDark,
             disableTransparency = disableTransparency,
             themeHue = hue,
-            canvasBg = canvasBg,
+            shellBackdrop = shellBackdrop,
+            canvasBg = shellBackdrop,
+            inactiveTabSpine = inactiveTabSpine,
             cardSurface = cardSurface,
             sheetSurface = sheetSurface,
             elevatedMenuSurface = elevatedMenuSurface,

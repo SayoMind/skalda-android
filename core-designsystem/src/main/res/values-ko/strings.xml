@@ -28,6 +28,10 @@
     <string name="nav_trash">휴지통</string>
     <string name="nav_p2p">주변 기기</string>
     <string name="nav_settings">설정</string>
+    <string name="nav_appearance">화면 스타일</string>
+    <string name="nav_toggle_sidebar">사이드바</string>
+    <string name="nav_new_tab">새 탭</string>
+    <string name="nav_profile">프로필</string>
     <string name="action_new_page">새 페이지</string>
     <string name="action_new_database">새 데이터베이스</string>
     <string name="action_add_subpage">하위 페이지 추가</string>
@@ -155,7 +159,7 @@
     <string name="p2p_camera_perm_grant">카메라 허용</string>
     <string name="p2p_paste_link_label">또는 연결 링크 붙여넣기</string>
     <string name="p2p_invalid_uri">유효하지 않은 연결 링크입니다</string>
-    <string name="p2p_save_local_copy">내 보관함에 사본 저장</string>
+    <string name="p2p_save_local_copy">사본 저장</string>
     <string name="p2p_fork_only_page">이 페이지만</string>
     <string name="p2p_fork_branch">하위 페이지 및 DB 전체</string>
     <string name="p2p_fork_destination">저장 위치</string>

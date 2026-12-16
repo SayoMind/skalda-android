@@ -28,6 +28,10 @@
     <string name="nav_trash">Lixeira</string>
     <string name="nav_p2p">Por perto</string>
     <string name="nav_settings">Configurações</string>
+    <string name="nav_appearance">Aparência</string>
+    <string name="nav_toggle_sidebar">Barra lateral</string>
+    <string name="nav_new_tab">Nova aba</string>
+    <string name="nav_profile">Perfil</string>
     <string name="action_new_page">Nova página</string>
     <string name="action_new_database">Novo banco de dados</string>
     <string name="action_add_subpage">Adicionar subpágina</string>
@@ -155,7 +159,7 @@
     <string name="p2p_camera_perm_grant">Permitir câmera</string>
     <string name="p2p_paste_link_label">Ou cole o link de conexão</string>
     <string name="p2p_invalid_uri">Link de conexão inválido</string>
-    <string name="p2p_save_local_copy">Salvar cópia no meu espaço</string>
+    <string name="p2p_save_local_copy">Salvar cópia</string>
     <string name="p2p_fork_only_page">Apenas esta página</string>
     <string name="p2p_fork_branch">Ramo inteiro e bancos</string>
     <string name="p2p_fork_destination">Salvar em</string>

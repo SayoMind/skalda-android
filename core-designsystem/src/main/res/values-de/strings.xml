@@ -28,6 +28,10 @@
     <string name="nav_trash">Papierkorb</string>
     <string name="nav_p2p">In der Nähe</string>
     <string name="nav_settings">Einstellungen</string>
+    <string name="nav_appearance">Darstellung</string>
+    <string name="nav_toggle_sidebar">Seitenleiste</string>
+    <string name="nav_new_tab">Neuer Tab</string>
+    <string name="nav_profile">Profil</string>
     <string name="action_new_page">Neue Seite</string>
     <string name="action_new_database">Neue Datenbank</string>
     <string name="action_add_subpage">Unterseite hinzufügen</string>
@@ -155,7 +159,7 @@
     <string name="p2p_camera_perm_grant">Kamera erlauben</string>
     <string name="p2p_paste_link_label">Oder Kopplungslink einfügen</string>
     <string name="p2p_invalid_uri">Ungültiger Skalda-Verbindungslink</string>
-    <string name="p2p_save_local_copy">Kopie lokal speichern</string>
+    <string name="p2p_save_local_copy">Kopie speichern</string>
     <string name="p2p_fork_only_page">Nur diese Seite</string>
     <string name="p2p_fork_branch">Gesamter Zweig &amp; Datenbanken</string>
     <string name="p2p_fork_destination">Speichern unter</string>

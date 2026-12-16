@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
+import androidx.compose.material.icons.automirrored.outlined.Notes
 import androidx.compose.material.icons.automirrored.outlined.Redo
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.*
@@ -73,6 +74,7 @@ fun PageEditorScreen(
     coverFile: File? = null,
     remoteMeta: RemotePageMetadata? = null,
     presencePeers: List<PeerPresenceState> = emptyList(),
+    hasFloatingBottomBar: Boolean = true,
     onTopBarDarkSurfaceChanged: (Boolean) -> Unit = {},
     onTitleChange: (String) -> Unit,
     onBlockTextChange: (blockId: String, newText: String) -> Unit,
@@ -155,7 +157,12 @@ fun PageEditorScreen(
     }
 
     val untitledStr = stringResource(DsR.string.untitled)
-    val pageDefaultStr = stringResource(DsR.string.common_page)
+    val navBarsBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val bottomScrollPadding = when {
+        isImeVisible -> 28.dp
+        hasFloatingBottomBar -> 112.dp + navBarsBottom
+        else -> 36.dp
+    }
 
     Box(
         modifier = modifier
@@ -172,15 +179,14 @@ fun PageEditorScreen(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(bottom = if (isImeVisible) 24.dp else 116.dp)
+                contentPadding = PaddingValues(bottom = bottomScrollPadding)
             ) {
-                // Edge-to-Edge Cover Banner seamlessly flowing into rounded-top Skalda Floating Sheet
+                // Cover Banner cleanly clipped inside the floating ContentSheet (zero border stroke)
                 item {
                     CoverWithSheetCap(
                         cover = page.cover,
                         coverFile = coverFile,
                         sheetColor = sheetBgColor,
-                        sheetBorderColor = palette.borderSubtle,
                         themeHue = palette.tokens.themeHue,
                         isDark = isDark,
                         readOnly = isReadOnly,
@@ -295,7 +301,14 @@ fun PageEditorScreen(
                         }
 
                         Spacer(Modifier.height(14.dp))
-                        var titleState by remember(page.id, page.title) { mutableStateOf(page.title) }
+                        val normalizedInitialTitle = if (page.title.trim().equals("Untitled", ignoreCase = true)) {
+                            ""
+                        } else {
+                            page.title
+                        }
+                        var titleState by remember(page.id, normalizedInitialTitle) {
+                            mutableStateOf(normalizedInitialTitle)
+                        }
                         BasicTextField(
                             value = titleState,
                             onValueChange = {
@@ -335,7 +348,7 @@ fun PageEditorScreen(
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 backlinks.take(3).forEach { bl ->
                                     SkaldaTonalButton(
-                                        text = "↗ ${bl.title.ifBlank { pageDefaultStr }}",
+                                        text = "↗ ${SkaldaLocaleManager.resolveDisplayTitle(bl.title, untitledStr)}",
                                         onClick = { onOpenPageLink(bl.id) }
                                     )
                                 }
@@ -445,7 +458,7 @@ fun PageEditorScreen(
     // Slash / `+` Block Inserter Bottom Sheet
     if (showBlockPicker && !isReadOnly) {
         val blockOptions = listOf(
-            Triple(BlockType.PARAGRAPH, Icons.Outlined.Notes, stringResource(DsR.string.block_text)),
+            Triple(BlockType.PARAGRAPH, Icons.AutoMirrored.Outlined.Notes, stringResource(DsR.string.block_text)),
             Triple(BlockType.HEADING_1, Icons.Outlined.Title, stringResource(DsR.string.block_h1)),
             Triple(BlockType.HEADING_2, Icons.Outlined.Title, stringResource(DsR.string.block_h2)),
             Triple(BlockType.HEADING_3, Icons.Outlined.Title, stringResource(DsR.string.block_h3)),
@@ -755,17 +768,17 @@ private fun FormattingBarIcon(
 }
 
 /**
- * Edge-to-Edge Cover Banner with:
- * - Protective upper status-bar gradient scrim so white clock/icons are always crisp
- * - Rounded-top Skalda Floating Sheet cap (`28.dp` top corners) smoothly transitioning into the page
- * - Support for uploaded photo covers (`coverFile`), solid colors, and OKLCH theme-harmonized gradients
+ * Cover Banner inside the floating `ContentSheet`:
+ * - Uses `AdaptiveContrastEngine.resolveCoverGradientStops` vertical gradient so the upper edge of the cover
+ *   matches the active Tablet Index Card spine color (`0 px` seam)
+ * - Rounded-top Skalda sheet cap (`24.dp` top corners, zero hard border stroke) smoothly transitioning into the page
+ * - Support for uploaded photo covers (`coverFile`), solid colors, and OKLCH theme-harmonized gradients.
  */
 @Composable
 private fun CoverWithSheetCap(
     cover: String?,
     coverFile: File?,
     sheetColor: Color,
-    sheetBorderColor: Color,
     themeHue: Double,
     isDark: Boolean,
     readOnly: Boolean,
@@ -784,10 +797,8 @@ private fun CoverWithSheetCap(
                 SolidColor(Color(rgb.toComposeInt()))
             }
             else -> {
-                val c1 = ColorSpace.fromOklch(Oklch(if (isDark) 0.25 else 0.32, 0.08, themeHue))
-                val c2 = ColorSpace.fromOklch(Oklch(if (isDark) 0.36 else 0.46, 0.14, (themeHue + 28.0) % 360.0))
-                val c3 = ColorSpace.fromOklch(Oklch(if (isDark) 0.44 else 0.56, 0.13, (themeHue + 58.0) % 360.0))
-                Brush.linearGradient(
+                val (c1, c2, c3) = AdaptiveContrastEngine.resolveCoverGradientStops(themeHue, isDark)
+                Brush.verticalGradient(
                     listOf(
                         Color(c1.toComposeInt()),
                         Color(c2.toComposeInt()),
@@ -804,7 +815,7 @@ private fun CoverWithSheetCap(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(186.dp)
+            .height(162.dp)
     ) {
         if (coverBitmap != null) {
             Image(
@@ -824,29 +835,13 @@ private fun CoverWithSheetCap(
             )
         }
 
-        // Protective top status-bar scrim for crisp Edge-to-Edge clock & battery icons
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(72.dp)
-                .align(Alignment.TopCenter)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            Color(0x6B000000),
-                            Color(0x00000000)
-                        )
-                    )
-                )
-        )
-
         if (!readOnly) {
             Surface(
                 shape = RoundedCornerShape(18.dp),
-                color = Color(pillBg.toComposeInt()).copy(alpha = 0.76f),
+                color = Color(pillBg.toComposeInt()).copy(alpha = 0.74f),
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = 16.dp, bottom = 32.dp)
+                    .padding(end = 16.dp, bottom = 28.dp)
                     .clickable(onClick = onPickCover)
             ) {
                 Row(
@@ -872,19 +867,14 @@ private fun CoverWithSheetCap(
             }
         }
 
-        // Rounded-top Skalda Floating Sheet cap overlapping the cover
+        // Borderless rounded-top Skalda Floating Sheet cap overlapping the cover
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(22.dp)
+                .height(20.dp)
                 .align(Alignment.BottomCenter)
-                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
                 .background(sheetColor)
-                .border(
-                    width = 1.dp,
-                    color = sheetBorderColor,
-                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-                )
         )
     }
 }
@@ -910,9 +900,9 @@ private fun RemotePageBanner(
     }
 
     OneUiSquircleIsland(
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
         containerColor = palette.cardSurface,
-        contentPadding = PaddingValues(14.dp)
+        contentPadding = PaddingValues(12.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
@@ -933,6 +923,7 @@ private fun RemotePageBanner(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
+                Spacer(Modifier.width(8.dp))
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = Color(roleBg.toComposeInt())
@@ -950,18 +941,59 @@ private fun RemotePageBanner(
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                SkaldaPrimaryButton(
-                    text = stringResource(DsR.string.p2p_save_local_copy),
-                    icon = Icons.Outlined.Download,
+                Button(
                     onClick = onSaveLocalCopy,
-                    modifier = Modifier.weight(1f)
-                )
-                SkaldaTonalButton(
-                    text = stringResource(DsR.string.p2p_disconnect),
-                    onClick = onDisconnect
-                )
+                    shape = RoundedCornerShape(18.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.accentFill,
+                        contentColor = palette.onAccentFill
+                    ),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Icon(
+                        Icons.Outlined.Download,
+                        contentDescription = null,
+                        modifier = Modifier.size(17.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(DsR.string.p2p_save_local_copy),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Surface(
+                    onClick = onDisconnect,
+                    shape = RoundedCornerShape(18.dp),
+                    color = palette.tonalSurface,
+                    contentColor = palette.inkPrimary,
+                    border = BorderStroke(1.dp, palette.borderSubtle),
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(DsR.string.p2p_disconnect),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
         }
     }

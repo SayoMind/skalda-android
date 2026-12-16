@@ -1,0 +1,126 @@
+package com.skalda.core.designsystem
+
+import androidx.compose.ui.unit.dp
+import org.junit.Assert.*
+import org.junit.Test
+
+class NavigationAndCardStackGeometryTest {
+
+    @Test
+    fun compactNavigation_hasStrictlyFourBottomActionsThreeDrawerFooterActionsAndZeroOverlap() {
+        val bottom = NavigationHierarchySpec.compactBottomBarActions
+        val drawerFooter = NavigationHierarchySpec.compactDrawerFooterActions
+
+        assertEquals(
+            listOf(
+                SkaldaNavAction.MENU,
+                SkaldaNavAction.SEARCH,
+                SkaldaNavAction.CREATE,
+                SkaldaNavAction.P2P
+            ),
+            bottom
+        )
+        assertEquals(
+            listOf(
+                SkaldaNavAction.TRASH,
+                SkaldaNavAction.APPEARANCE,
+                SkaldaNavAction.SETTINGS
+            ),
+            drawerFooter
+        )
+        assertTrue(
+            "Compact Bottom Bar and Compact Drawer Footer must have zero duplicate actions",
+            bottom.intersect(drawerFooter.toSet()).isEmpty()
+        )
+    }
+
+    @Test
+    fun expandedNavigation_hidesBottomBarAndSeparatesTopAndBottomSidebarCapsulesWithoutDuplicates() {
+        assertTrue(
+            "Expanded mode (>= 600dp) must completely hide the floating bottom capsule",
+            NavigationHierarchySpec.expandedBottomBarActions.isEmpty()
+        )
+        val top = NavigationHierarchySpec.expandedSidebarTopActions
+        val bottom = NavigationHierarchySpec.expandedSidebarBottomActions
+
+        assertEquals(
+            listOf(
+                SkaldaNavAction.TOGGLE_SIDEBAR,
+                SkaldaNavAction.SEARCH,
+                SkaldaNavAction.CREATE
+            ),
+            top
+        )
+        assertEquals(
+            listOf(
+                SkaldaNavAction.PROFILE,
+                SkaldaNavAction.P2P,
+                SkaldaNavAction.TRASH,
+                SkaldaNavAction.SETTINGS
+            ),
+            bottom
+        )
+        assertTrue(
+            "Expanded Sidebar Row 0 and Row 2 must not duplicate actions",
+            top.intersect(bottom.toSet()).isEmpty()
+        )
+    }
+
+    @Test
+    fun tabletIndexCardGeometry_enforcesZeroDeltaXTailOverlapAndSeamlessCornerSwitching() {
+        // 1. Shared WorkArea X-bounds: zero horizontal offset between TabletTabStrip and ContentSheet
+        assertEquals(0.dp, TabletIndexCardGeometry.workAreaLeftDelta)
+        assertEquals(0.dp, TabletIndexCardGeometry.workAreaRightDelta)
+
+        // 2. Spine downward tail overlap strictly exceeds ContentSheet corner radius (zero backdrop gap)
+        assertTrue(
+            "Spine tail overlap (${TabletIndexCardGeometry.spineTailOverlap}) must exceed sheet radius (${TabletIndexCardGeometry.tabletSheetCornerRadius})",
+            TabletIndexCardGeometry.spineTailOverlap > TabletIndexCardGeometry.tabletSheetCornerRadius
+        )
+        assertEquals(20.dp, TabletIndexCardGeometry.tabletSheetCornerRadius)
+        assertEquals(24.dp, TabletIndexCardGeometry.spineTailOverlap)
+        assertEquals(16.dp, TabletIndexCardGeometry.spineTopCornerRadius)
+        assertTrue(TabletIndexCardGeometry.visibleTabHeight in 40.dp..44.dp)
+
+        // 3. Active Tab 0 -> topStart = 0.dp (monolithic seamless card), other corners = 20.dp
+        val tab0Corners = TabletIndexCardGeometry.tabletSheetCorners(activeTabIndex = 0, hasTabsStrip = true)
+        assertEquals(0.dp, tab0Corners.topStart)
+        assertEquals(20.dp, tab0Corners.topEnd)
+        assertEquals(20.dp, tab0Corners.bottomEnd)
+        assertEquals(20.dp, tab0Corners.bottomStart)
+
+        // 4. Active Tab 1+ -> topStart = 20.dp (reveals Tab 0's +24.dp spine tail in corner pocket)
+        for (idx in listOf(1, 2, 5)) {
+            val otherCorners = TabletIndexCardGeometry.tabletSheetCorners(activeTabIndex = idx, hasTabsStrip = true)
+            assertEquals(20.dp, otherCorners.topStart)
+            assertEquals(20.dp, otherCorners.topEnd)
+            assertEquals(20.dp, otherCorners.bottomEnd)
+            assertEquals(20.dp, otherCorners.bottomStart)
+        }
+
+        // 5. Smartphone floating squircle sheet uses 24.dp on all 4 corners
+        val phoneCorners = TabletIndexCardGeometry.phoneSheetCorners()
+        assertEquals(24.dp, phoneCorners.topStart)
+        assertEquals(24.dp, phoneCorners.topEnd)
+        assertEquals(24.dp, phoneCorners.bottomEnd)
+        assertEquals(24.dp, phoneCorners.bottomStart)
+    }
+
+    @Test
+    fun resolveDisplayTitle_translatesBlankAndLegacyUntitledStrings() {
+        assertEquals("Без названия", SkaldaLocaleManager.resolveDisplayTitle("", "Без названия"))
+        assertEquals("Без названия", SkaldaLocaleManager.resolveDisplayTitle("   ", "Без названия"))
+        assertEquals("Без названия", SkaldaLocaleManager.resolveDisplayTitle("Untitled", "Без названия"))
+        assertEquals("Без названия", SkaldaLocaleManager.resolveDisplayTitle("untitled", "Без названия"))
+        assertEquals(
+            "Новая база данных",
+            SkaldaLocaleManager.resolveDisplayTitle(
+                "Untitled Database",
+                untitledLabel = "Без названия",
+                isDatabase = true,
+                untitledDatabaseLabel = "Новая база данных"
+            )
+        )
+        assertEquals("Мои заметки", SkaldaLocaleManager.resolveDisplayTitle("Мои заметки", "Без названия"))
+    }
+}

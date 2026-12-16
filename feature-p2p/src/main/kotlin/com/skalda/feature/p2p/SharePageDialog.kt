@@ -170,7 +170,7 @@ fun HumanShareFlowContent(
                                 text = stringResource(
                                     DsR.string.p2p_invite_card_title_fmt,
                                     invite.fromPeer.displayName,
-                                    invite.sectionTitle.ifBlank { untitledStr }
+                                    SkaldaLocaleManager.resolveDisplayTitle(invite.sectionTitle, untitledStr)
                                 ),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
@@ -223,7 +223,7 @@ fun HumanShareFlowContent(
                         text = stringResource(
                             DsR.string.p2p_request_card_title_fmt,
                             req.peer.displayName,
-                            req.sectionTitle.ifBlank { untitledStr }
+                            SkaldaLocaleManager.resolveDisplayTitle(req.sectionTitle, untitledStr)
                         ),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
@@ -275,7 +275,7 @@ fun HumanShareFlowContent(
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = selectedPage.title.ifBlank { untitledStr },
+                                        text = SkaldaLocaleManager.resolveDisplayTitle(selectedPage.title, untitledStr),
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.SemiBold,
                                         color = palette.inkPrimary,
@@ -355,7 +355,7 @@ fun HumanShareFlowContent(
                                 Text(
                                     text = stringResource(
                                         DsR.string.p2p_sharing_active_fmt,
-                                        activeSharePolicy.sectionTitle.ifBlank { untitledStr }
+                                        SkaldaLocaleManager.resolveDisplayTitle(activeSharePolicy.sectionTitle, untitledStr)
                                     ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = palette.accentText,
@@ -734,7 +734,7 @@ fun HumanShareFlowContent(
                             ) {
                                 Text(p.icon?.takeIf { !it.startsWith("asset:") } ?: "📄")
                                 Text(
-                                    text = p.title.ifBlank { untitledStr },
+                                    text = SkaldaLocaleManager.resolveDisplayTitle(p.title, untitledStr),
                                     fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
                                     color = if (isCurrent) palette.onAccentContainer else palette.inkPrimary,
                                     maxLines = 1,
@@ -762,13 +762,14 @@ fun HumanShareFlowContent(
                     port = if (localPort > 0) localPort else 47820,
                     keyFingerprint = localIdentity.keyFingerprint.take(16),
                     sectionPageId = selectedPage?.id,
-                    sectionTitle = selectedPage?.title?.ifBlank { untitledStr }
+                    sectionTitle = selectedPage?.let { SkaldaLocaleManager.resolveDisplayTitle(it.title, untitledStr) }
                 )
             } else null
         }
         QrPairingBottomSheet(
             myQrPayload = qrPayload,
-            pageTitle = selectedPage?.title?.ifBlank { untitledStr } ?: stringResource(DsR.string.app_name),
+            pageTitle = selectedPage?.let { SkaldaLocaleManager.resolveDisplayTitle(it.title, untitledStr) }
+                ?: stringResource(DsR.string.app_name),
             onQrScanned = { parsed ->
                 showQrSheet = false
                 onConnectByQr(parsed)
@@ -955,7 +956,7 @@ fun SaveLocalCopyDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = pageTitle.ifBlank { untitledStr },
+                    text = SkaldaLocaleManager.resolveDisplayTitle(pageTitle, untitledStr),
                     fontWeight = FontWeight.SemiBold,
                     color = palette.inkPrimary
                 )
@@ -990,7 +991,7 @@ fun SaveLocalCopyDialog(
                     )
                     localParents.take(2).forEach { parent ->
                         SkaldaSelectablePill(
-                            text = parent.title.ifBlank { untitledStr },
+                            text = SkaldaLocaleManager.resolveDisplayTitle(parent.title, untitledStr),
                             selected = selectedParentId == parent.id,
                             enabled = !isSaving,
                             onClick = { selectedParentId = parent.id },

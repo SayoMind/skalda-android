@@ -28,6 +28,10 @@
     <string name="nav_trash">ゴミ箱</string>
     <string name="nav_p2p">近くのデバイス</string>
     <string name="nav_settings">設定</string>
+    <string name="nav_appearance">外観</string>
+    <string name="nav_toggle_sidebar">サイドバー</string>
+    <string name="nav_new_tab">新しいタブ</string>
+    <string name="nav_profile">プロフィール</string>
     <string name="action_new_page">新規ページ</string>
     <string name="action_new_database">新規データベース</string>
     <string name="action_add_subpage">サブページを追加</string>
@@ -155,7 +159,7 @@
     <string name="p2p_camera_perm_grant">カメラを許可</string>
     <string name="p2p_paste_link_label">または接続リンクを貼り付け</string>
     <string name="p2p_invalid_uri">無効な接続リンクです</string>
-    <string name="p2p_save_local_copy">自分のスペースにコピーを保存</string>
+    <string name="p2p_save_local_copy">コピーを保存</string>
     <string name="p2p_fork_only_page">このページのみ</string>
     <string name="p2p_fork_branch">サブページとDBをすべて保存</string>
     <string name="p2p_fork_destination">保存先</string>

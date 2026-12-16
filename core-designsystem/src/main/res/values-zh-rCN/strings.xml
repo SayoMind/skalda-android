@@ -28,6 +28,10 @@
     <string name="nav_trash">回收站</string>
     <string name="nav_p2p">附近</string>
     <string name="nav_settings">设置</string>
+    <string name="nav_appearance">外观</string>
+    <string name="nav_toggle_sidebar">侧边栏</string>
+    <string name="nav_new_tab">新建标签页</string>
+    <string name="nav_profile">个人资料</string>
     <string name="action_new_page">新建页面</string>
     <string name="action_new_database">新建数据库</string>
     <string name="action_add_subpage">添加子页面</string>
@@ -155,7 +159,7 @@
     <string name="p2p_camera_perm_grant">允许使用相机</string>
     <string name="p2p_paste_link_label">或粘贴配对链接</string>
     <string name="p2p_invalid_uri">无效的 Skalda 配对链接</string>
-    <string name="p2p_save_local_copy">保存副本到本地</string>
+    <string name="p2p_save_local_copy">保存副本</string>
     <string name="p2p_fork_only_page">仅当前页面</string>
     <string name="p2p_fork_branch">整支页面与数据库</string>
     <string name="p2p_fork_destination">保存位置</string>
