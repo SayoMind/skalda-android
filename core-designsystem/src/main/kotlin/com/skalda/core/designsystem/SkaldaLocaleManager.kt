@@ -2,6 +2,9 @@ package com.skalda.core.designsystem
 
 import android.app.LocaleManager
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.res.AssetManager
+import android.content.res.Resources
 import android.content.res.Configuration
 import android.os.Build
 import android.os.LocaleList
@@ -103,6 +106,20 @@ object SkaldaLocaleManager {
     }
 }
 
+/**
+ * Context that keeps the original host (`Activity`) in its `ContextWrapper` chain while serving
+ * localized `Resources`. `createConfigurationContext` alone returns a detached `ContextImpl`, which
+ * breaks every Compose owner lookup that walks `LocalContext` (`ActivityResultRegistryOwner`,
+ * `OnBackPressedDispatcherOwner`, window access) and crashed cold start in 0.2.4.
+ */
+class SkaldaLocalizedContextWrapper(
+    host: Context,
+    private val localized: Context
+) : ContextWrapper(host) {
+    override fun getResources(): Resources = localized.resources
+    override fun getAssets(): AssetManager = localized.assets
+}
+
 @Composable
 fun SkaldaLocalizedContent(
     languageTag: String,
@@ -111,7 +128,7 @@ fun SkaldaLocalizedContent(
     val baseContext = LocalContext.current
     val baseConfig = LocalConfiguration.current
     val localizedContext = remember(baseContext, baseConfig, languageTag) {
-        SkaldaLocaleManager.wrapContext(baseContext, languageTag)
+        SkaldaLocalizedContextWrapper(baseContext, SkaldaLocaleManager.wrapContext(baseContext, languageTag))
     }
     val effectiveLocale = remember(baseConfig, languageTag) {
         SkaldaLocaleManager.resolveLocale(languageTag)
