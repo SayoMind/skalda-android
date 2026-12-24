@@ -101,7 +101,12 @@ class P2PChunkSyncService(
         val totalChunks = entries.size
         val ext = (manifestResp.ext ?: manifestResp.originalName?.substringAfterLast('.', "") ?: "bin")
             .trimStart('.').ifBlank { "bin" }
-        val originalName = File(manifestResp.originalName ?: "$hash.$ext").name.ifBlank { "$hash.$ext" }
+        val rawName = File(manifestResp.originalName ?: "$hash.$ext").name.ifBlank { "$hash.$ext" }
+        val originalName = if (rawName.contains('.') && rawName.substringAfterLast('.').isNotBlank()) {
+            rawName
+        } else {
+            "$rawName.$ext"
+        }
         val mime = manifestResp.mime?.takeIf { it.isNotBlank() } ?: guessMimeFromExt(ext)
 
         onProgress(AssetTransferProgress(hash, originalName, 0, totalChunks, manifest.totalSize, isCompleted = false))

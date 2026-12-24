@@ -2,6 +2,31 @@
 
 All notable changes to **Skalda for Android** are documented in this file.
 
+## [0.2.5-pre-alpha.1] - 2026-12-24
+
+### Added
+- **Interactive Page Style & Cover Pickers:** Tapping a page icon now opens a One UI 9.5 bottom sheet for choosing page icons and OKLCH page backgrounds (with `asset:<sha256>` icon rendering); cover customization now opens a dedicated Cover Picker supporting photo uploads, OKLCH gradients, solid colors, and cover removal.
+- **Page Management Actions (Move to Trash / Rename / Duplicate):** Added long-press context menus on workspace tree items and an editor overflow menu so users can rename, duplicate, or move pages to Trash cleanly.
+- **Database Inline Cell Editing:** Restricted status cycling to `STATUS`/`SELECT` columns with localized labels and added a clean inline value editor dialog for text, date, number, and URL cells.
+- **Regression Test Suite:** Added unit and real-network E2E tests covering `SkaldaLocalizedContextWrapper` `ContextWrapper` chain preservation, missing `asset:` cover fallback, Windows `v0.4.0-beta.2` JSON parity (`ShareInvite`, `PresenceUpdate`, dual `chunkHashes`/`chunks`), 5 s / 13 s heartbeat & auto-reconnect, synchronous `KICK_REVOKE` cleanup, CRDT LWW convergence, P2P section-scope authorization, 64-bit WebSocket frame overflow guarding, and WAL sidecar cleanup on backup restore.
+
+### Fixed
+- **Rapid Typing Stability & Performance:** Eliminated character dropping/scrambling during fast typing by guarding `BlockRowItem` and title synchronization against stale echoes, moving block persistence off the Main thread, and debouncing Ed25519 revision signing.
+- **Preserved User-Edited Starter Blocks:** Protected edited or checked starter page blocks from being overwritten on cold start or live language switching, and stripped `starter_slot` metadata on edit.
+- **WAL-Safe `.skalda.zip` Backup Restore:** Safely closes the active `WorkspaceDatabase` and `CrdtWorkspaceBridge`, removes stale `-wal`/`-shm` sidecars, replaces vault files with copy fallback, reopens the database cleanly, and closes SQLite on Activity teardown.
+- **P2P Reliability, Security & CRDT Convergence:**
+  - Handled `KICK_REVOKE` synchronously before `onConnectionDisconnected` so kicked peers immediately purge remote pages and never spin up auto-reconnect loops.
+  - Added LWW clock registers for `PAGE_META_UPDATE` and materialized remote SQLite mutations from converged CRDT state so concurrent metadata edits converge and stale `BLOCK_INSERT` ops never resurrect deleted blocks.
+  - Enforced active-session and section-subtree authorization across `CHUNK_MANIFEST_REQUEST`, `CHUNK_DATA_REQUEST`, `CRDT_SNAPSHOT_REQUEST`, `SECTION_FORK_REQUEST`, and `CRDT_OPERATIONS`.
+  - Decoupled the 13 s heartbeat Pong watchdog from outbound blocking Ping writes; moved `P2PConnection.close()` and disconnect I/O off the Main thread; fixed CameraX `unbindAll()`, `P2PForegroundService` `START_NOT_STICKY` cleanup, NSD `resolveService` serialization, multicast IGMP re-join on interface transitions, offline-LAN `ConnectivityManager` tracking, overlay-VPN direct IP fallback, `RawWebSocketFraming` 64-bit length overflow guard, single-page share scope (`includeSubpages`), localized fork progress stages, and missing-extension preservation during chunk sync.
+  - Wired CRDT `BLOCK_MOVE`, comment, and database cell replication plus persistent S Pen `SKETCH` strokes and clean `/` slash-command block conversion.
+- **One UI 9.5 Layout & Visual Polish:**
+  - Preserved active tab, navigation destination, and sidebar state across rotation and locale switches via `rememberSaveable`.
+  - Made the collapsed landscape sidebar rail scrollable so all buttons keep full `48 dp` touch targets with zero clipping.
+  - Expanded and enabled scrolling on `QuickAppearanceBottomSheet`, `QrPairingBottomSheet`, `SharePageBottomSheet`, and the Portrait `"Open Tabs"` sheet (with active-tab highlight, ellipsized titles, and safe icon/database labels).
+  - Fixed `TabletIndexCardStrip` full-width bottom contact occlusion shadows and unoccluded lateral overlap shadows via `drawWithContent`.
+  - Fixed `SettingsScreen`, `Insert block`, and `Version History` bottom navigation-bar insets, symmetric `44×48 dp` editor toolbar icon centering, async `inSampleSize` bitmap decoding, reactive `BlockType.IMAGE` updates on P2P download, and R8 keep rules for `AssetChunkEntry`.
+
 ## [0.2.4-pre-alpha.1] - 2026-12-16
 
 ### Changed

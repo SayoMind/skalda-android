@@ -11,6 +11,13 @@ data class LocalForkResult(
     val assetCount: Int
 )
 
+sealed class ForkProgressStage {
+    data object RequestingSnapshot : ForkProgressStage()
+    data class VerifyingAsset(val current: Int, val total: Int) : ForkProgressStage()
+    data class DownloadingAsset(val fileName: String, val percent: Int) : ForkProgressStage()
+    data object SavingCopy : ForkProgressStage()
+}
+
 /**
  * Lossless section/page fork builder & materializer compatible with Windows `P2PForkService.cs`.
  * Collects subtree blocks, page metadata, databases, and SHA-256 assets on the host;
@@ -21,7 +28,11 @@ object P2PForkService {
     private val assetHashPropRegex = Regex(""""hash"\s*:\s*"([0-9a-fA-F]{64})"""")
     private val json = Json { ignoreUnknownKeys = true }
 
-    fun buildSectionTree(db: WorkspaceDatabase, sectionPageId: String): List<RemotePageNode> {
+    fun buildSectionTree(
+        db: WorkspaceDatabase,
+        sectionPageId: String,
+        includeSubpages: Boolean = true
+    ): List<RemotePageNode> {
         val nodes = mutableListOf<RemotePageNode>()
         fun walk(pageId: String, parentPageId: String?) {
             val block = db.getBlock(pageId) ?: return
@@ -38,6 +49,7 @@ object P2PForkService {
                     isDatabase = block.type == BlockType.DATABASE
                 )
             )
+            if (!includeSubpages && pageId == sectionPageId) return
             for (child in db.getChildren(pageId)) {
                 if (child.deletedAt == null && child.type.isPageLike) {
                     walk(child.id, pageId)
@@ -253,16 +265,16 @@ object P2PForkService {
      * all missing SHA-256 assets in 64 KB chunks with progress reporting, remaps IDs & internal
      * `skalda://page/<id>` links, and commits an autonomous local copy into `destDb`.
      */
-    suspend fun saveLocalFork(
+    suspend fun saveLocalForkWithStages(
         destDb: WorkspaceDatabase,
         coordinator: P2PCoordinator,
         sectionPageId: String,
         rootPageId: String,
         includeSubpages: Boolean,
         targetParentPageId: String? = null,
-        onProgress: (completedAssets: Int, totalAssets: Int, currentStatus: String) -> Unit = { _, _, _ -> }
+        onStageProgress: (completedAssets: Int, totalAssets: Int, stage: ForkProgressStage) -> Unit
     ): LocalForkResult {
-        onProgress(0, 0, "Requesting snapshot from host…")
+        onStageProgress(0, 0, ForkProgressStage.RequestingSnapshot)
         val resp = coordinator.requestSectionFork(sectionPageId, rootPageId, includeSubpages)
             ?: throw IllegalStateException("Failed to fetch remote page snapshot.")
         if (!resp.found) {
@@ -273,13 +285,17 @@ object P2PForkService {
         var downloaded = 0
         for ((idx, rawHash) in resp.assetHashes.withIndex()) {
             val hash = rawHash.lowercase()
-            onProgress(idx, totalAssets, "Verifying asset ${idx + 1}/$totalAssets…")
+            onStageProgress(idx, totalAssets, ForkProgressStage.VerifyingAsset(idx + 1, totalAssets))
             val cs = coordinator.chunkSync
             if (cs != null && cs.verifyLocalAsset(hash)) {
                 continue
             }
             val ok = coordinator.downloadAssetFromSection(sectionPageId, hash) { prog ->
-                onProgress(idx, totalAssets, "Downloading ${prog.fileName} (${(prog.ratio * 100).toInt()}%)…")
+                onStageProgress(
+                    idx,
+                    totalAssets,
+                    ForkProgressStage.DownloadingAsset(prog.fileName, (prog.ratio * 100).toInt().coerceIn(0, 100))
+                )
             }
             if (!ok || (cs != null && !cs.verifyLocalAsset(hash))) {
                 throw IllegalStateException("Asset $hash failed transfer or SHA-256 integrity verification.")
@@ -287,7 +303,33 @@ object P2PForkService {
             downloaded++
         }
 
-        onProgress(totalAssets, totalAssets, "Saving local copy…")
+        onStageProgress(totalAssets, totalAssets, ForkProgressStage.SavingCopy)
         return materializeFork(destDb, resp, targetParentPageId, downloaded)
     }
+
+    suspend fun saveLocalFork(
+        destDb: WorkspaceDatabase,
+        coordinator: P2PCoordinator,
+        sectionPageId: String,
+        rootPageId: String,
+        includeSubpages: Boolean,
+        targetParentPageId: String? = null,
+        onProgress: (completedAssets: Int, totalAssets: Int, currentStatus: String) -> Unit = { _, _, _ -> }
+    ): LocalForkResult = saveLocalForkWithStages(
+        destDb = destDb,
+        coordinator = coordinator,
+        sectionPageId = sectionPageId,
+        rootPageId = rootPageId,
+        includeSubpages = includeSubpages,
+        targetParentPageId = targetParentPageId,
+        onStageProgress = { completed, total, stage ->
+            val label = when (stage) {
+                ForkProgressStage.RequestingSnapshot -> "Requesting snapshot from host…"
+                is ForkProgressStage.VerifyingAsset -> "Verifying asset ${stage.current}/${stage.total}…"
+                is ForkProgressStage.DownloadingAsset -> "Downloading ${stage.fileName} (${stage.percent}%)…"
+                ForkProgressStage.SavingCopy -> "Saving local copy…"
+            }
+            onProgress(completed, total, label)
+        }
+    )
 }

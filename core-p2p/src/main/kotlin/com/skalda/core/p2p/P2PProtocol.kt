@@ -86,6 +86,12 @@ data class PeerIdentity(
     val port: Int = 0
 )
 
+/**
+ * Thrown strictly when the remote host explicitly rejects access (`AccessDecision.granted == false`),
+ * as opposed to transient handshake/socket `SecurityException` errors during auto-reconnect.
+ */
+class P2PAccessDeniedException(message: String) : SecurityException(message)
+
 @Serializable
 data class SharePolicy(
     val sectionPageId: String,
@@ -94,7 +100,8 @@ data class SharePolicy(
     val defaultAccess: Int = ShareAccessLevel.READ_ONLY.wireValue,
     val allowedDomain: String? = null,
     val allowedGroup: String? = null,
-    val approvedPeers: MutableMap<String, Int> = mutableMapOf()
+    val approvedPeers: MutableMap<String, Int> = mutableMapOf(),
+    val includeSubpages: Boolean = true
 ) {
     fun findApprovedAccess(fingerprint: String?): ShareAccessLevel? {
         if (fingerprint.isNullOrBlank()) return null

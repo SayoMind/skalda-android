@@ -38,7 +38,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asComposeRenderEffect
@@ -721,6 +723,7 @@ fun TabletIndexCardStrip(
                 val isTabPressed by tabInteraction.collectIsPressedAsState()
 
                 val isRightNeighborOfActive = selectedIdx >= 0 && idx == selectedIdx + 1
+                val isLeftNeighborOfActive = selectedIdx > 0 && idx == selectedIdx - 1
                 val isInactiveOverlap = !tab.isSelected && !isRightNeighborOfActive && idx > 0 && !isTabHovered && !isTabPressed
 
                 val zOrder = when {
@@ -734,12 +737,75 @@ fun TabletIndexCardStrip(
                     else -> tab.spineColor
                 }
 
+                val drawLeftEdgeShadow = isRightNeighborOfActive || isInactiveOverlap
+                val leftEdgeAlpha = when {
+                    isRightNeighborOfActive -> if (palette.isDark) 0.30f else 0.14f
+                    else -> if (palette.isDark) 0.18f else 0.09f
+                }
+                val rightEdgeAlpha = if (palette.isDark) 0.28f else 0.13f
+                val bottomContactAlpha = if (palette.isDark) 0.28f else 0.12f
+
                 Box(
                     modifier = Modifier
                         .zIndex(zOrder)
                         .height(TabletIndexCardGeometry.totalSpineHeight)
                         .clip(spineShape)
                         .background(effectiveSpineBg)
+                        .drawWithContent {
+                            drawContent()
+                            val shadowColor = Color(0xFF000000)
+                            val tuckPx = 6.dp.toPx()
+                            val lateralWidthPx = 11.dp.toPx()
+
+                            // Unoccluded left-edge lateral overlap shadow starting right past the 6dp hidden tuck
+                            if (drawLeftEdgeShadow) {
+                                val startX = tuckPx
+                                drawRect(
+                                    brush = Brush.horizontalGradient(
+                                        0.0f to shadowColor.copy(alpha = leftEdgeAlpha),
+                                        0.45f to shadowColor.copy(alpha = leftEdgeAlpha * 0.35f),
+                                        1.0f to Color.Transparent,
+                                        startX = startX,
+                                        endX = startX + lateralWidthPx
+                                    ),
+                                    topLeft = Offset(startX, 0f),
+                                    size = Size(lateralWidthPx, size.height)
+                                )
+                            }
+
+                            // Symmetric right-edge overlap shadow on the inactive tab immediately to the left of the active tab
+                            if (isLeftNeighborOfActive) {
+                                val endX = (size.width - tuckPx).coerceAtLeast(0f)
+                                val startX = (endX - lateralWidthPx).coerceAtLeast(0f)
+                                drawRect(
+                                    brush = Brush.horizontalGradient(
+                                        0.0f to Color.Transparent,
+                                        0.55f to shadowColor.copy(alpha = rightEdgeAlpha * 0.35f),
+                                        1.0f to shadowColor.copy(alpha = rightEdgeAlpha),
+                                        startX = startX,
+                                        endX = endX
+                                    ),
+                                    topLeft = Offset(startX, 0f),
+                                    size = Size((endX - startX).coerceAtLeast(0f), size.height)
+                                )
+                            }
+
+                            // Full-width bottom contact occlusion shadow where `ContentSheet` sits over inactive spines
+                            if (!tab.isSelected) {
+                                val shadowHeightPx = 8.dp.toPx()
+                                val bottomY = TabletIndexCardGeometry.visibleTabHeight.toPx()
+                                val topY = (bottomY - shadowHeightPx).coerceAtLeast(0f)
+                                drawRect(
+                                    brush = Brush.verticalGradient(
+                                        colors = listOf(Color.Transparent, shadowColor.copy(alpha = bottomContactAlpha)),
+                                        startY = topY,
+                                        endY = bottomY
+                                    ),
+                                    topLeft = Offset(0f, topY),
+                                    size = Size(size.width, shadowHeightPx)
+                                )
+                            }
+                        }
                 ) {
                     // Visible interactive header strictly inside the top 42.dp zone
                     Row(
@@ -819,49 +885,6 @@ fun TabletIndexCardStrip(
                                 )
                             }
                         }
-                    }
-
-                    // Soft lateral overlap shadow (`5776b3e`) on inactive neighbor spines (zero flat 1dp borders)
-                    if (isRightNeighborOfActive || isInactiveOverlap) {
-                        val edgeAlpha = when {
-                            isRightNeighborOfActive -> if (palette.isDark) 0.26f else 0.13f
-                            else -> if (palette.isDark) 0.15f else 0.08f
-                        }
-                        val shadowColor = Color(0xFF000000)
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .width(11.dp)
-                                .height(TabletIndexCardGeometry.totalSpineHeight)
-                                .background(
-                                    Brush.horizontalGradient(
-                                        0.0f to shadowColor.copy(alpha = edgeAlpha),
-                                        0.42f to shadowColor.copy(alpha = edgeAlpha * 0.33f),
-                                        0.88f to Color.Transparent
-                                    )
-                                )
-                        )
-                    }
-
-                    // Soft bottom contact shadow along the lower edge of inactive spines where `ContentSheet` sits on top
-                    if (!tab.isSelected) {
-                        val contactAlpha = if (palette.isDark) 0.24f else 0.10f
-                        val shadowColor = Color(0xFF000000)
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .padding(top = TabletIndexCardGeometry.visibleTabHeight - 7.dp)
-                                .fillMaxWidth()
-                                .height(7.dp)
-                                .background(
-                                    Brush.verticalGradient(
-                                        listOf(
-                                            Color.Transparent,
-                                            shadowColor.copy(alpha = contactAlpha)
-                                        )
-                                    )
-                                )
-                        )
                     }
                 }
             }

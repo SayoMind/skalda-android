@@ -321,6 +321,7 @@ class LiveNetworkMonitor(context: Context) : Closeable {
             val lanReq = NetworkRequest.Builder()
                 .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
                 .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET)
+                .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
                 .build()
             val lanCb = createCallback()
             if (runCatching { mgr.registerNetworkCallback(lanReq, lanCb) }.isSuccess) {

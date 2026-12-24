@@ -229,4 +229,21 @@
     <string name="toast_fork_saved_fmt">Cópia salva (%1$d páginas)</string>
     <string name="toast_fork_failed_fmt">Não foi possível salvar a cópia: %1$s</string>
     <string name="toast_kicked_fmt">O proprietário encerrou o acesso compartilhado</string>
+    <string name="action_rename">Renomear</string>
+    <string name="action_duplicate">Duplicar</string>
+    <string name="action_delete_page">Mover para a lixeira</string>
+    <string name="editor_page_style_title">Ícone e cor da página</string>
+    <string name="editor_pick_icon">Ícone da página</string>
+    <string name="editor_page_color">Fundo da página</string>
+    <string name="editor_color_default">Padrão</string>
+    <string name="editor_cover_picker_title">Capa da página</string>
+    <string name="editor_cover_upload_photo">Escolher foto</string>
+    <string name="editor_cover_gradients">Gradientes</string>
+    <string name="editor_cover_solid_colors">Cores sólidas</string>
+    <string name="editor_cover_remove">Remover capa</string>
+    <string name="p2p_fork_requesting">Solicitando instantâneo do host…</string>
+    <string name="p2p_fork_verifying_fmt">Verificando arquivo %1$d/%2$d…</string>
+    <string name="p2p_fork_downloading_fmt">Baixando %1$s (%2$d%%)…</string>
+    <string name="db_edit_value_title_fmt">Editar %1$s</string>
+    <string name="editor_more_actions">Mais ações</string>
 </resources>

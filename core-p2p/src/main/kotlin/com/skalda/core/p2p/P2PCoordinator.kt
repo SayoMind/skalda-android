@@ -59,16 +59,24 @@ class P2PCoordinator(
     ) {
         private val wakeGate = Any()
         private var wakeDeferred = CompletableDeferred<Unit>()
+        private var wakePending = false
         @Volatile var loopJob: Job? = null
         @Volatile var exhaustedToOffline: Boolean = false
 
         suspend fun waitForWake() {
-            val d = synchronized(wakeGate) { wakeDeferred }
+            val d = synchronized(wakeGate) {
+                if (wakePending) {
+                    wakePending = false
+                    return
+                }
+                wakeDeferred
+            }
             d.await()
         }
 
         fun signalWake() {
             val prev = synchronized(wakeGate) {
+                wakePending = true
                 val p = wakeDeferred
                 wakeDeferred = CompletableDeferred()
                 p
@@ -97,6 +105,7 @@ class P2PCoordinator(
     private val disposed = AtomicBoolean(false)
     private val presenceSweepJob: Job
 
+    private val hostLock = Any()
     @Volatile private var host: P2PTransportHost? = null
     @Volatile private var activeProfile: UserProfile? = null
     @Volatile private var privateSeed: ByteArray? = null
@@ -168,17 +177,19 @@ class P2PCoordinator(
         if (!isAuthenticatedProfile) {
             throw IllegalStateException("Anonymous P2P is prohibited. Create or select a local profile first.")
         }
-        if (host != null) return
-        val h = P2PTransportHost(
-            identityProvider = { getLocalIdentity() ?: error("No active identity") },
-            privateSeedProvider = { privateSeed ?: error("No private seed") }
-        ).apply {
-            pingIntervalMs = heartbeatPingIntervalMs
-            pongTimeoutMs = heartbeatPongTimeoutMs
+        synchronized(hostLock) {
+            if (host != null) return
+            val h = P2PTransportHost(
+                identityProvider = { getLocalIdentity() ?: error("No active identity") },
+                privateSeedProvider = { privateSeed ?: error("No private seed") }
+            ).apply {
+                pingIntervalMs = heartbeatPingIntervalMs
+                pongTimeoutMs = heartbeatPongTimeoutMs
+            }
+            h.onClientConnected = { conn -> onIncomingClientConnected(conn) }
+            h.start(port)
+            host = h
         }
-        h.onClientConnected = { conn -> onIncomingClientConnected(conn) }
-        h.start(port)
-        host = h
         onStateChanged?.invoke()
     }
 
@@ -384,7 +395,7 @@ class P2PCoordinator(
             if (!decision.granted) {
                 markIntentionalDisconnect(conn.connectionId)
                 conn.close()
-                throw SecurityException(decision.reason ?: "Access denied by host.")
+                throw P2PAccessDeniedException(decision.reason ?: "Access denied by host.")
             }
 
             val resolvedSectionId = decision.sectionPageId.ifBlank { sectionPageId }
@@ -460,6 +471,10 @@ class P2PCoordinator(
 
             onStateChanged?.invoke()
             return session
+        } catch (e: Throwable) {
+            markIntentionalDisconnect(conn.connectionId)
+            runCatching { conn.close() }
+            throw e
         } finally {
             sessionReady.complete(Unit)
             pendingOutgoingSessions.remove(conn.connectionId)
@@ -885,6 +900,12 @@ class P2PCoordinator(
     }
 
     private fun onMessageReceived(conn: P2PConnection, msg: P2PMessage) {
+        // Handle KICK_REVOKE synchronously BEFORE P2PConnection's receive loop breaks into onConnectionDisconnected,
+        // so kicked peers immediately purge remote pages and never spin up an auto-reconnect loop.
+        if (msg.type == P2PMessageType.KICK_REVOKE) {
+            handleKickRevoke(conn, msg)
+            return
+        }
         val queue = connectionQueues.computeIfAbsent(conn.connectionId) {
             Channel<P2PMessage>(Channel.UNLIMITED).also { ch ->
                 scope.launch {
@@ -895,6 +916,33 @@ class P2PCoordinator(
             }
         }
         queue.trySend(msg)
+    }
+
+    private fun handleKickRevoke(conn: P2PConnection, msg: P2PMessage) {
+        val kick = runCatching { msg.deserialize<KickRevokePayload>() }.getOrNull()
+        val reason = kick?.reason ?: "Revoked"
+        markIntentionalDisconnect(conn.connectionId)
+        val kicked = sessions.remove(conn.connectionId)
+        removePeerPresenceIfNoLiveSession(conn.remotePeer.peerId)
+        if (kicked != null && !kicked.info.isIncoming) {
+            reconnectTargets.remove(kicked.sectionPageId)?.loopJob?.cancel()
+            remoteSections.remove(kicked.sectionPageId)
+            remoteSectionStatuses[kicked.sectionPageId] = RemoteSectionStatus.OFFLINE
+            onSectionDisconnected?.invoke(kicked.sectionPageId)
+        }
+        onKickedFromHost?.invoke(conn.connectionId, reason)
+        onStateChanged?.invoke()
+    }
+
+    private fun removePeerPresenceIfNoLiveSession(peerId: String) {
+        val stillConnected = sessions.values.any {
+            it.info.peer.peerId == peerId && it.connection.isOpen
+        }
+        if (!stillConnected) {
+            presenceByPeer.remove(peerId)
+            presenceUpdatedAtMsByPeer.remove(peerId)
+            onPresenceChanged?.invoke(getAllPresence())
+        }
     }
 
     private suspend fun processMessage(conn: P2PConnection, msg: P2PMessage) {
@@ -927,19 +975,30 @@ class P2PCoordinator(
                         return
                     }
                     val payload = msg.deserialize<CrdtOperationsPayload>()
-                    applyIncomingCrdtBatch(payload.operations)
+                    // Enforce section-scope isolation: ignore any ops targeting sections outside this session
+                    val scopedOps = payload.operations.filter { it.sectionPageId == session.sectionPageId }
+                    if (scopedOps.isEmpty()) return
+                    applyIncomingCrdtBatch(scopedOps)
                     if (session.info.isIncoming) {
+                        val scopedMsg = if (scopedOps.size == payload.operations.size && payload.sectionPageId == session.sectionPageId) {
+                            msg
+                        } else {
+                            P2PMessage.create(
+                                P2PMessageType.CRDT_OPERATIONS,
+                                CrdtOperationsPayload(session.sectionPageId, scopedOps)
+                            )
+                        }
                         for ((otherId, other) in sessions) {
-                            if (otherId != conn.connectionId && other.sectionPageId == payload.sectionPageId && other.connection.isOpen) {
-                                runCatching { other.connection.send(msg) }
+                            if (otherId != conn.connectionId && other.sectionPageId == session.sectionPageId && other.connection.isOpen) {
+                                runCatching { other.connection.send(scopedMsg) }
                             }
                         }
                     }
                 }
                 P2PMessageType.CRDT_SNAPSHOT_REQUEST -> {
                     val session = sessions[conn.connectionId] ?: return
-                    val req = runCatching { msg.deserialize<CrdtSnapshotRequestPayload>() }.getOrNull()
-                    val targetSec = req?.sectionPageId?.takeIf { it.isNotBlank() } ?: session.sectionPageId
+                    // Strictly bind snapshot reads to the authenticated session's sectionPageId
+                    val targetSec = session.sectionPageId
                     runCatching { sectionSeedProvider?.invoke(targetSec) }
                     val ops = crdt.allOperations().filter { it.sectionPageId == targetSec }
                     val hashes = collectReferencedAssetHashes(ops, targetSec)
@@ -1003,38 +1062,34 @@ class P2PCoordinator(
                 }
                 P2PMessageType.SECTION_FORK_REQUEST -> {
                     val provider = localSectionForkProvider ?: return
-                    sessions[conn.connectionId] ?: return
+                    val session = sessions[conn.connectionId] ?: return
                     val req = msg.deserialize<SectionForkRequestPayload>()
-                    val resp = provider(req.pageId, req.includeSubpages)
+                    val allowedIds = localSectionTreeProvider?.invoke(session.sectionPageId)?.map { it.pageId }?.toSet()
+                        ?: setOf(session.sectionPageId)
+                    val resp = if (allowedIds.contains(req.pageId)) {
+                        val policyIncludeSub = sharedSections[session.sectionPageId]?.includeSubpages ?: true
+                        provider(req.pageId, req.includeSubpages && policyIncludeSub)
+                    } else {
+                        SectionForkResponsePayload(req.pageId, found = false, error = "Access denied: page outside shared section")
+                    }
                     conn.send(P2PMessage.create(P2PMessageType.SECTION_FORK_RESPONSE, resp, msg.correlationId))
                 }
                 P2PMessageType.CHUNK_MANIFEST_REQUEST -> {
+                    sessions[conn.connectionId] ?: return
                     val cs = chunkSync ?: return
                     val req = msg.deserialize<ChunkManifestRequestPayload>()
                     val resp = cs.handleManifestRequest(req)
                     conn.send(P2PMessage.create(P2PMessageType.CHUNK_MANIFEST_RESPONSE, resp, msg.correlationId))
                 }
                 P2PMessageType.CHUNK_DATA_REQUEST -> {
+                    sessions[conn.connectionId] ?: return
                     val cs = chunkSync ?: return
                     val req = msg.deserialize<ChunkDataRequestPayload>()
                     val resp = cs.handleChunkDataRequest(req)
                     conn.send(P2PMessage.create(P2PMessageType.CHUNK_DATA_RESPONSE, resp, msg.correlationId))
                 }
                 P2PMessageType.KICK_REVOKE -> {
-                    val kick = msg.deserialize<KickRevokePayload>()
-                    markIntentionalDisconnect(conn.connectionId)
-                    val kicked = sessions.remove(conn.connectionId)
-                    presenceByPeer.remove(conn.remotePeer.peerId)
-                    presenceUpdatedAtMsByPeer.remove(conn.remotePeer.peerId)
-                    onPresenceChanged?.invoke(getAllPresence())
-                    if (kicked != null && !kicked.info.isIncoming) {
-                        reconnectTargets.remove(kicked.sectionPageId)?.loopJob?.cancel()
-                        remoteSections.remove(kicked.sectionPageId)
-                        remoteSectionStatuses[kicked.sectionPageId] = RemoteSectionStatus.OFFLINE
-                        onSectionDisconnected?.invoke(kicked.sectionPageId)
-                    }
-                    onKickedFromHost?.invoke(conn.connectionId, kick.reason)
-                    onStateChanged?.invoke()
+                    handleKickRevoke(conn, msg)
                 }
                 P2PMessageType.SHARE_INVITE -> {
                     val payload = msg.deserialize<ShareInvitePayload>()
@@ -1271,9 +1326,14 @@ class P2PCoordinator(
         val wasIntentional = consumeIntentionalDisconnect(conn.connectionId)
         connectionQueues.remove(conn.connectionId)?.close()
         val removed = sessions.remove(conn.connectionId)
-        presenceByPeer.remove(conn.remotePeer.peerId)
-        presenceUpdatedAtMsByPeer.remove(conn.remotePeer.peerId)
-        onPresenceChanged?.invoke(getAllPresence())
+        // Prune any pending access requests attached to the disconnected socket
+        for ((reqId, pending) in pendingRequests.entries.toList()) {
+            if (pending.connection.connectionId == conn.connectionId) {
+                pendingRequests.remove(reqId)
+            }
+        }
+        // Only remove live presence if this peer has no other active open session (avoids wiping a fresh reconnect's presence)
+        removePeerPresenceIfNoLiveSession(conn.remotePeer.peerId)
 
         scope.launch { runCatching { conn.close() } }
 
@@ -1355,8 +1415,8 @@ class P2PCoordinator(
         return try {
             connectToPeerCore(target.hostIp, target.hostPort, target.sectionPageId, isReconnect = true)
             true
-        } catch (_: SecurityException) {
-            // Host unshared the section or revoked our fingerprint -> stop reconnecting and mark OFFLINE
+        } catch (_: P2PAccessDeniedException) {
+            // Host explicitly unshared the section or revoked our fingerprint -> stop reconnecting and mark OFFLINE
             target.exhaustedToOffline = true
             remoteSectionStatuses[target.sectionPageId] = RemoteSectionStatus.OFFLINE
             onStateChanged?.invoke()

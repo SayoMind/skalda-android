@@ -87,8 +87,10 @@ fun QrPairingBottomSheet(
         }
     }
 
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = sheetState,
         containerColor = palette.elevatedMenuSurface,
         contentColor = palette.inkPrimary
     ) {
@@ -288,9 +290,16 @@ private fun CameraQrPreview(
             setHints(mapOf(DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE)))
         }
     }
+    val providerHolder = remember { arrayOfNulls<ProcessCameraProvider>(1) }
+    val disposedFlag = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
 
     DisposableEffect(Unit) {
-        onDispose { executor.shutdown() }
+        onDispose {
+            disposedFlag.set(true)
+            runCatching { providerHolder[0]?.unbindAll() }
+            providerHolder[0] = null
+            executor.shutdownNow()
+        }
     }
 
     AndroidView(
@@ -298,8 +307,14 @@ private fun CameraQrPreview(
             val previewView = PreviewView(ctx)
             val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
             cameraProviderFuture.addListener({
+                if (disposedFlag.get()) return@addListener
                 runCatching {
                     val cameraProvider = cameraProviderFuture.get()
+                    if (disposedFlag.get()) {
+                        cameraProvider.unbindAll()
+                        return@addListener
+                    }
+                    providerHolder[0] = cameraProvider
                     val preview = Preview.Builder().build().also {
                         it.surfaceProvider = previewView.surfaceProvider
                     }
@@ -307,10 +322,15 @@ private fun CameraQrPreview(
                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                         .build()
                     analysis.setAnalyzer(executor) { imageProxy ->
-                        decodeQrFromImageProxy(reader, imageProxy)?.let { text ->
-                            previewView.post { onRawText(text) }
+                        try {
+                            if (!disposedFlag.get()) {
+                                decodeQrFromImageProxy(reader, imageProxy)?.let { text ->
+                                    previewView.post { onRawText(text) }
+                                }
+                            }
+                        } finally {
+                            imageProxy.close()
                         }
-                        imageProxy.close()
                     }
                     cameraProvider.unbindAll()
                     cameraProvider.bindToLifecycle(

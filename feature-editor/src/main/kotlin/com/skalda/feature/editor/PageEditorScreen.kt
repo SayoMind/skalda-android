@@ -2,6 +2,7 @@ package com.skalda.feature.editor
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -20,6 +21,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.automirrored.outlined.Notes
@@ -61,8 +63,99 @@ import com.skalda.core.designsystem.*
 import com.skalda.core.designsystem.R as DsR
 import com.skalda.core.model.*
 import com.skalda.core.p2p.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.Locale
+
+private val PAGE_ICON_CHOICES = listOf(
+    "📄", "✨", "📝", "📚", "💡", "🎯", "🚀", "📌",
+    "🗂️", "📋", "📅", "🔥", "⭐", "💎", "🌿", "🦊",
+    "⚙️", "🔐", "🎨", "🧠", "📊", "🌍", "💬", "🎵"
+)
+
+private val COVER_GRADIENT_IDS = listOf(
+    "gradient:0" to 220.0,
+    "gradient:1" to 275.0,
+    "gradient:2" to 155.0,
+    "gradient:3" to 32.0,
+    "gradient:4" to 345.0,
+    "gradient:5" to 195.0
+)
+
+private fun decodeSampledBitmap(path: String, reqWidth: Int, reqHeight: Int): Bitmap? = runCatching {
+    val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(path, opts)
+    if (opts.outWidth <= 0 || opts.outHeight <= 0) return null
+    var sample = 1
+    while ((opts.outHeight / sample) > reqHeight * 2 && (opts.outWidth / sample) > reqWidth * 2) {
+        sample *= 2
+    }
+    BitmapFactory.decodeFile(path, BitmapFactory.Options().apply {
+        inSampleSize = sample
+        inPreferredConfig = Bitmap.Config.ARGB_8888
+    })
+}.getOrNull()
+
+@Composable
+private fun rememberSampledBitmap(
+    file: File?,
+    assetVersion: Int,
+    reqWidth: Int,
+    reqHeight: Int
+): Bitmap? {
+    val path = file?.absolutePath
+    val len = file?.takeIf { it.exists() }?.length() ?: 0L
+    val state by produceState<Bitmap?>(initialValue = null, path, len, assetVersion) {
+        value = if (path != null && len > 0L) {
+            withContext(Dispatchers.IO) { decodeSampledBitmap(path, reqWidth, reqHeight) }
+        } else {
+            null
+        }
+    }
+    return state
+}
+
+private fun parseSketchStrokes(propsJson: String): List<List<Offset>> {
+    val keyIdx = propsJson.indexOf("\"strokes\"")
+    if (keyIdx < 0) return emptyList()
+    val startBracket = propsJson.indexOf('[', keyIdx)
+    if (startBracket < 0) return emptyList()
+    val strokes = mutableListOf<List<Offset>>()
+    val strokeRegex = Regex("""\[\s*(\[\s*-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?\s*](?:\s*,\s*\[\s*-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?\s*])*)\s*]""")
+    val pointRegex = Regex("""\[\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*]""")
+    val sub = propsJson.substring(startBracket)
+    for (sm in strokeRegex.findAll(sub)) {
+        val pts = mutableListOf<Offset>()
+        for (pm in pointRegex.findAll(sm.groupValues[1])) {
+            val x = pm.groupValues[1].toFloatOrNull() ?: continue
+            val y = pm.groupValues[2].toFloatOrNull() ?: continue
+            pts.add(Offset(x, y))
+        }
+        if (pts.size > 1) strokes.add(pts)
+    }
+    return strokes
+}
+
+private fun serializeSketchStrokes(strokes: List<List<Offset>>): String {
+    val sb = StringBuilder("{\"strokes\":[")
+    strokes.forEachIndexed { sIdx, pts ->
+        if (sIdx > 0) sb.append(',')
+        sb.append('[')
+        pts.forEachIndexed { pIdx, pt ->
+            if (pIdx > 0) sb.append(',')
+            sb.append('[')
+            sb.append(String.format(Locale.US, "%.1f", pt.x))
+            sb.append(',')
+            sb.append(String.format(Locale.US, "%.1f", pt.y))
+            sb.append(']')
+        }
+        sb.append(']')
+    }
+    sb.append("]}")
+    return sb.toString()
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -76,6 +169,7 @@ fun PageEditorScreen(
     canUndo: Boolean,
     canRedo: Boolean,
     coverFile: File? = null,
+    assetVersion: Int = 0,
     remoteMeta: RemotePageMetadata? = null,
     presencePeers: List<PeerPresenceState> = emptyList(),
     hasFloatingBottomBar: Boolean = true,
@@ -84,6 +178,8 @@ fun PageEditorScreen(
     onBlockTextChange: (blockId: String, newText: String) -> Unit,
     onBlockToggleTodo: (blockId: String, checked: Boolean) -> Unit,
     onAddBlock: (type: BlockType, afterBlockId: String?) -> Unit,
+    onConvertBlockType: (blockId: String, type: BlockType) -> Unit = { _, _ -> },
+    onUpdateBlockProps: (blockId: String, propsJson: String) -> Unit = { _, _ -> },
     onMoveBlock: (blockId: String, up: Boolean) -> Unit,
     onDeleteBlock: (blockId: String) -> Unit,
     onUndo: () -> Unit,
@@ -97,6 +193,10 @@ fun PageEditorScreen(
     onDisconnectRemote: () -> Unit = {},
     onBlockPresenceChanged: (blockId: String?, caretOffset: Int) -> Unit = { _, _ -> },
     onPickCoverPhoto: () -> Unit,
+    onUpdatePageIcon: (String?) -> Unit = {},
+    onUpdatePageBackground: (String?) -> Unit = {},
+    onUpdatePageCover: (String?) -> Unit = {},
+    onDeletePage: () -> Unit = {},
     resolveAssetFile: (String) -> File? = { null },
     modifier: Modifier = Modifier
 ) {
@@ -130,20 +230,26 @@ fun PageEditorScreen(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var showBlockPicker by remember { mutableStateOf(false) }
+    var slashSourceBlockId by remember { mutableStateOf<String?>(null) }
     var showCommentsSheet by remember { mutableStateOf(false) }
     var showHistorySheet by remember { mutableStateOf(false) }
     var showPresenceSheet by remember { mutableStateOf(false) }
+    var showStyleSheet by remember { mutableStateOf(false) }
+    var showCoverSheet by remember { mutableStateOf(false) }
+    var showMoreMenu by remember { mutableStateOf(false) }
     var focusedBlockId by remember { mutableStateOf<String?>(null) }
     var isEditorTextFocused by remember { mutableStateOf(false) }
 
-    // Clear active block presence cleanly when navigating away or disposing this page screen
+    // Clear active block presence cleanly only when a block on this page had focus (prevents overwriting a newly selected page)
     DisposableEffect(page.id) {
         onDispose {
-            onBlockPresenceChanged(null, 0)
+            if (focusedBlockId != null) {
+                onBlockPresenceChanged(null, 0)
+            }
         }
     }
 
-    val coverFileExists = remember(coverFile?.absolutePath, coverFile?.length()) {
+    val coverFileExists = remember(coverFile?.absolutePath, coverFile?.length(), assetVersion) {
         coverFile != null && coverFile.exists() && coverFile.length() > 0L
     }
     val hasRenderableCover = remember(page.cover, coverFileExists) {
@@ -210,11 +316,12 @@ fun PageEditorScreen(
                         CoverWithSheetCap(
                             cover = page.cover,
                             coverFile = coverFile,
+                            assetVersion = assetVersion,
                             sheetColor = sheetBgColor,
                             themeHue = palette.tokens.themeHue,
                             isDark = isDark,
                             readOnly = isReadOnly,
-                            onPickCover = onPickCoverPhoto
+                            onPickCover = { showCoverSheet = true }
                         )
                     }
                 }
@@ -256,18 +363,38 @@ fun PageEditorScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
+                                val iconAssetFile = remember(page.icon, assetVersion) {
+                                    if (page.icon?.startsWith("asset:") == true) {
+                                        resolveAssetFile(page.icon!!.removePrefix("asset:"))
+                                    } else null
+                                }
+                                val iconBitmap = rememberSampledBitmap(iconAssetFile, assetVersion, 128, 128)
                                 Surface(
                                     shape = RoundedCornerShape(20.dp),
-                                    color = palette.tonalSurface
+                                    color = palette.tonalSurface,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .then(if (!isReadOnly) Modifier.clickable { showStyleSheet = true } else Modifier)
                                 ) {
                                     Box(
                                         modifier = Modifier.size(52.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Text(
-                                            text = page.icon?.takeIf { !it.startsWith("asset:") } ?: "📄",
-                                            fontSize = 28.sp
-                                        )
+                                        if (iconBitmap != null) {
+                                            Image(
+                                                bitmap = iconBitmap.asImageBitmap(),
+                                                contentDescription = stringResource(DsR.string.editor_pick_icon),
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .size(44.dp)
+                                                    .clip(RoundedCornerShape(14.dp))
+                                            )
+                                        } else {
+                                            Text(
+                                                text = page.icon?.takeIf { !it.startsWith("asset:") } ?: "📄",
+                                                fontSize = 28.sp
+                                            )
+                                        }
                                     }
                                 }
                                 if (presencePeers.isNotEmpty()) {
@@ -278,7 +405,7 @@ fun PageEditorScreen(
                                 }
                             }
 
-                            // One UI 9.5 Tonal Action Capsule (48dp touch height, guaranteed breathing gap from page icon)
+                            // One UI 9.5 Tonal Action Capsule (48dp touch height, symmetric 44dp icon cells)
                             Box(
                                 modifier = Modifier.weight(1f),
                                 contentAlignment = Alignment.CenterEnd
@@ -293,75 +420,126 @@ fun PageEditorScreen(
                                             .padding(horizontal = 4.dp, vertical = 2.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                    if (!isReadOnly) {
-                                        CapsuleActionIcon(
-                                            icon = Icons.AutoMirrored.Outlined.Undo,
-                                            contentDescription = stringResource(DsR.string.action_undo),
-                                            enabled = canUndo,
-                                            tint = palette.inkPrimary,
-                                            disabledTint = palette.inkSecondary.copy(alpha = 0.38f),
-                                            onClick = onUndo
-                                        )
-                                        CapsuleActionIcon(
-                                            icon = Icons.AutoMirrored.Outlined.Redo,
-                                            contentDescription = stringResource(DsR.string.action_redo),
-                                            enabled = canRedo,
-                                            tint = palette.inkPrimary,
-                                            disabledTint = palette.inkSecondary.copy(alpha = 0.38f),
-                                            onClick = onRedo
-                                        )
-                                        if (!hasRenderableCover) {
+                                        if (!isReadOnly) {
                                             CapsuleActionIcon(
-                                                icon = Icons.Outlined.Image,
-                                                contentDescription = stringResource(DsR.string.editor_change_cover),
+                                                icon = Icons.AutoMirrored.Outlined.Undo,
+                                                contentDescription = stringResource(DsR.string.action_undo),
+                                                enabled = canUndo,
                                                 tint = palette.inkPrimary,
-                                                onClick = onPickCoverPhoto
+                                                disabledTint = palette.inkSecondary.copy(alpha = 0.38f),
+                                                onClick = onUndo
                                             )
+                                            CapsuleActionIcon(
+                                                icon = Icons.AutoMirrored.Outlined.Redo,
+                                                contentDescription = stringResource(DsR.string.action_redo),
+                                                enabled = canRedo,
+                                                tint = palette.inkPrimary,
+                                                disabledTint = palette.inkSecondary.copy(alpha = 0.38f),
+                                                onClick = onRedo
+                                            )
+                                            if (!hasRenderableCover) {
+                                                CapsuleActionIcon(
+                                                    icon = Icons.Outlined.Image,
+                                                    contentDescription = stringResource(DsR.string.editor_change_cover),
+                                                    tint = palette.inkPrimary,
+                                                    onClick = { showCoverSheet = true }
+                                                )
+                                            }
                                         }
-                                    }
-                                    CapsuleActionIcon(
-                                        icon = if (page.favoriteKey != null) Icons.Outlined.Star else Icons.Outlined.StarBorder,
-                                        contentDescription = stringResource(DsR.string.editor_favorite),
-                                        tint = if (page.favoriteKey != null) palette.accentText else palette.inkPrimary,
-                                        onClick = onToggleFavorite
-                                    )
-                                    CapsuleActionIcon(
-                                        icon = Icons.Outlined.ChatBubbleOutline,
-                                        contentDescription = stringResource(DsR.string.editor_comments),
-                                        tint = palette.inkPrimary,
-                                        onClick = { showCommentsSheet = true }
-                                    )
-                                    CapsuleActionIcon(
-                                        icon = Icons.Outlined.History,
-                                        contentDescription = stringResource(DsR.string.editor_history),
-                                        tint = palette.inkPrimary,
-                                        onClick = { showHistorySheet = true }
-                                    )
+                                        CapsuleActionIcon(
+                                            icon = if (page.favoriteKey != null) Icons.Outlined.Star else Icons.Outlined.StarBorder,
+                                            contentDescription = stringResource(DsR.string.editor_favorite),
+                                            tint = if (page.favoriteKey != null) palette.accentText else palette.inkPrimary,
+                                            onClick = onToggleFavorite
+                                        )
+                                        CapsuleActionIcon(
+                                            icon = Icons.Outlined.ChatBubbleOutline,
+                                            contentDescription = stringResource(DsR.string.editor_comments),
+                                            tint = palette.inkPrimary,
+                                            onClick = { showCommentsSheet = true }
+                                        )
+                                        CapsuleActionIcon(
+                                            icon = Icons.Outlined.History,
+                                            contentDescription = stringResource(DsR.string.editor_history),
+                                            tint = palette.inkPrimary,
+                                            onClick = { showHistorySheet = true }
+                                        )
                                         CapsuleActionIcon(
                                             icon = Icons.Outlined.IosShare,
                                             contentDescription = stringResource(DsR.string.editor_share),
                                             tint = palette.accentText,
                                             onClick = onOpenShareP2P
                                         )
+                                        if (!isReadOnly && remoteMeta == null) {
+                                            Box {
+                                                CapsuleActionIcon(
+                                                    icon = Icons.Outlined.MoreVert,
+                                                    contentDescription = stringResource(DsR.string.editor_more_actions),
+                                                    tint = palette.inkPrimary,
+                                                    onClick = { showMoreMenu = true }
+                                                )
+                                                DropdownMenu(
+                                                    expanded = showMoreMenu,
+                                                    onDismissRequest = { showMoreMenu = false },
+                                                    containerColor = palette.elevatedMenuSurface
+                                                ) {
+                                                    DropdownMenuItem(
+                                                        leadingIcon = { Icon(Icons.Outlined.Palette, contentDescription = null, tint = palette.inkPrimary) },
+                                                        text = { Text(stringResource(DsR.string.editor_page_style_title), color = palette.inkPrimary) },
+                                                        onClick = {
+                                                            showMoreMenu = false
+                                                            showStyleSheet = true
+                                                        }
+                                                    )
+                                                    DropdownMenuItem(
+                                                        leadingIcon = { Icon(Icons.Outlined.Image, contentDescription = null, tint = palette.inkPrimary) },
+                                                        text = { Text(stringResource(DsR.string.editor_cover_picker_title), color = palette.inkPrimary) },
+                                                        onClick = {
+                                                            showMoreMenu = false
+                                                            showCoverSheet = true
+                                                        }
+                                                    )
+                                                    DropdownMenuItem(
+                                                        leadingIcon = { Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = palette.dangerText) },
+                                                        text = { Text(stringResource(DsR.string.action_delete_page), color = palette.dangerText) },
+                                                        onClick = {
+                                                            showMoreMenu = false
+                                                            onDeletePage()
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
 
                         Spacer(Modifier.height(14.dp))
-                        val normalizedInitialTitle = if (page.title.trim().equals("Untitled", ignoreCase = true)) {
+                        val normalizedPageTitle = if (page.title.trim().equals("Untitled", ignoreCase = true)) {
                             ""
                         } else {
                             page.title
                         }
-                        var titleState by remember(page.id, normalizedInitialTitle) {
-                            mutableStateOf(normalizedInitialTitle)
+                        var titleState by remember(page.id) { mutableStateOf(normalizedPageTitle) }
+                        var lastSentTitle by remember(page.id) { mutableStateOf(normalizedPageTitle) }
+                        LaunchedEffect(page.id, page.title) {
+                            val external = if (page.title.trim().equals("Untitled", ignoreCase = true) && lastSentTitle.isEmpty()) {
+                                ""
+                            } else {
+                                page.title
+                            }
+                            if (external != lastSentTitle && external != titleState) {
+                                titleState = external
+                                lastSentTitle = external
+                            }
                         }
                         BasicTextField(
                             value = titleState,
                             onValueChange = {
                                 if (!isReadOnly) {
                                     titleState = it
+                                    lastSentTitle = it
                                     onTitleChange(it)
                                 }
                             },
@@ -417,6 +595,7 @@ fun PageEditorScreen(
                     BlockRowItem(
                         block = block,
                         index = idx,
+                        assetVersion = assetVersion,
                         inkColor = inkColor,
                         secondaryInkColor = secondaryInkColor,
                         fontFamily = fontFamily,
@@ -437,17 +616,21 @@ fun PageEditorScreen(
                                 onBlockPresenceChanged(block.id, caretOffset)
                             }
                         },
-                        onTextChange = { newText, caretOffset ->
-                            if (isReadOnly) return@BlockRowItem
-                            if (newText == "/") {
-                                showBlockPicker = true
-                            } else {
+                        onSlashTriggered = {
+                            if (!isReadOnly) {
+                                slashSourceBlockId = block.id
                                 focusedBlockId = block.id
-                                onBlockTextChange(block.id, newText)
-                                onBlockPresenceChanged(block.id, caretOffset)
+                                showBlockPicker = true
                             }
                         },
+                        onTextChange = { newText, caretOffset ->
+                            if (isReadOnly) return@BlockRowItem
+                            focusedBlockId = block.id
+                            onBlockTextChange(block.id, newText)
+                            onBlockPresenceChanged(block.id, caretOffset)
+                        },
                         onToggleTodo = { checked -> if (!isReadOnly) onBlockToggleTodo(block.id, checked) },
+                        onUpdateProps = { props -> if (!isReadOnly) onUpdateBlockProps(block.id, props) },
                         onMoveUp = { if (!isReadOnly) onMoveBlock(block.id, true) },
                         onMoveDown = { if (!isReadOnly) onMoveBlock(block.id, false) },
                         onDelete = { if (!isReadOnly) onDeleteBlock(block.id) },
@@ -462,7 +645,10 @@ fun PageEditorScreen(
                             SkaldaTonalButton(
                                 text = stringResource(DsR.string.editor_add_block_prompt),
                                 icon = Icons.Outlined.Add,
-                                onClick = { showBlockPicker = true }
+                                onClick = {
+                                    slashSourceBlockId = null
+                                    showBlockPicker = true
+                                }
                             )
                         }
                     }
@@ -485,7 +671,10 @@ fun PageEditorScreen(
                         FormattingBarIcon(
                             icon = Icons.Outlined.AddCircleOutline,
                             contentDescription = stringResource(DsR.string.editor_insert_block),
-                            onClick = { showBlockPicker = true }
+                            onClick = {
+                                slashSourceBlockId = null
+                                showBlockPicker = true
+                            }
                         )
                         FormattingBarIcon(
                             icon = Icons.Outlined.Title,
@@ -536,15 +725,19 @@ fun PageEditorScreen(
             Triple(BlockType.EQUATION, Icons.Outlined.Functions, stringResource(DsR.string.block_equation)),
             Triple(BlockType.DIVIDER, Icons.Outlined.HorizontalRule, stringResource(DsR.string.block_divider))
         )
+        val blockPickerSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
-            onDismissRequest = { showBlockPicker = false },
+            onDismissRequest = {
+                slashSourceBlockId = null
+                showBlockPicker = false
+            },
+            sheetState = blockPickerSheetState,
             containerColor = palette.elevatedMenuSurface,
             contentColor = palette.inkPrimary
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 8.dp)
             ) {
                 Text(
@@ -556,6 +749,7 @@ fun PageEditorScreen(
                 )
                 LazyColumn(
                     modifier = Modifier.heightIn(max = 420.dp),
+                    contentPadding = PaddingValues(bottom = navBarsBottom + 20.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     itemsIndexed(blockOptions) { _, (type, iconVec, label) ->
@@ -565,8 +759,14 @@ fun PageEditorScreen(
                                 .defaultMinSize(minHeight = 48.dp)
                                 .clip(RoundedCornerShape(16.dp))
                                 .clickable {
-                                    onAddBlock(type, focusedBlockId)
+                                    val srcId = slashSourceBlockId
+                                    slashSourceBlockId = null
                                     showBlockPicker = false
+                                    if (srcId != null) {
+                                        onConvertBlockType(srcId, type)
+                                    } else {
+                                        onAddBlock(type, focusedBlockId)
+                                    }
                                 }
                                 .padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -586,18 +786,266 @@ fun PageEditorScreen(
         }
     }
 
-    // Live Presence Sheet
-    if (showPresenceSheet) {
+    // Page Icon & Page Background Color Picker Sheet (BUG-12)
+    if (showStyleSheet && !isReadOnly) {
+        val styleSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
-            onDismissRequest = { showPresenceSheet = false },
+            onDismissRequest = { showStyleSheet = false },
+            sheetState = styleSheetState,
             containerColor = palette.elevatedMenuSurface,
             contentColor = palette.inkPrimary
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                    .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Text(
+                    text = stringResource(DsR.string.editor_page_style_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.inkPrimary
+                )
+                Text(
+                    text = stringResource(DsR.string.editor_pick_icon),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.inkSecondary
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PAGE_ICON_CHOICES.chunked(6).forEach { rowIcons ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            rowIcons.forEach { emoji ->
+                                val selected = page.icon == emoji
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(if (selected) palette.accentContainer else palette.tonalSurface)
+                                        .clickable {
+                                            onUpdatePageIcon(emoji)
+                                            showStyleSheet = false
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(text = emoji, fontSize = 22.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Text(
+                    text = stringResource(DsR.string.editor_page_color),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.inkSecondary
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SkaldaSelectablePill(
+                        text = stringResource(DsR.string.editor_color_default),
+                        selected = page.background.isNullOrBlank(),
+                        onClick = {
+                            onUpdatePageBackground(null)
+                            showStyleSheet = false
+                        }
+                    )
+                    AdaptiveContrastEngine.BUILTIN_PRESETS.forEach { preset ->
+                        val pRgb = Rgb.fromHex(preset.hex) ?: Rgb(79, 140, 255)
+                        val isSelected = page.background.equals(preset.hex, ignoreCase = true)
+                        val checkInk = AdaptiveContrastEngine.selectBestInk(pRgb)
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(Color(pRgb.toComposeInt()))
+                                .border(
+                                    width = if (isSelected) 2.5.dp else 1.dp,
+                                    color = if (isSelected) palette.inkPrimary else palette.borderSubtle,
+                                    shape = CircleShape
+                                )
+                                .clickable {
+                                    onUpdatePageBackground(preset.hex)
+                                    showStyleSheet = false
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isSelected) {
+                                Icon(
+                                    Icons.Outlined.Check,
+                                    contentDescription = null,
+                                    tint = Color(checkInk.toComposeInt()),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Cover Picker Sheet: Upload Photo / Gradient / Solid Color / Remove Cover (BUG-12)
+    if (showCoverSheet && !isReadOnly) {
+        val coverSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showCoverSheet = false },
+            sheetState = coverSheetState,
+            containerColor = palette.elevatedMenuSurface,
+            contentColor = palette.inkPrimary
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Text(
+                    text = stringResource(DsR.string.editor_cover_picker_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.inkPrimary
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    SkaldaPrimaryButton(
+                        text = stringResource(DsR.string.editor_cover_upload_photo),
+                        icon = Icons.Outlined.PhotoLibrary,
+                        onClick = {
+                            showCoverSheet = false
+                            onPickCoverPhoto()
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (!page.cover.isNullOrBlank()) {
+                        SkaldaTonalButton(
+                            text = stringResource(DsR.string.editor_cover_remove),
+                            onClick = {
+                                onUpdatePageCover(null)
+                                showCoverSheet = false
+                            }
+                        )
+                    }
+                }
+                Text(
+                    text = stringResource(DsR.string.editor_cover_gradients),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.inkSecondary
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    COVER_GRADIENT_IDS.forEach { (gradId, hue) ->
+                        val (c1, c2, c3) = AdaptiveContrastEngine.resolveCoverGradientStops(hue, isDark)
+                        val isSelected = page.cover == gradId
+                        Box(
+                            modifier = Modifier
+                                .size(width = 88.dp, height = 52.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            Color(c1.toComposeInt()),
+                                            Color(c2.toComposeInt()),
+                                            Color(c3.toComposeInt())
+                                        )
+                                    )
+                                )
+                                .border(
+                                    width = if (isSelected) 2.5.dp else 1.dp,
+                                    color = if (isSelected) palette.inkPrimary else palette.borderSubtle,
+                                    shape = RoundedCornerShape(14.dp)
+                                )
+                                .clickable {
+                                    onUpdatePageCover(gradId)
+                                    showCoverSheet = false
+                                }
+                        )
+                    }
+                }
+                Text(
+                    text = stringResource(DsR.string.editor_cover_solid_colors),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.inkSecondary
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    AdaptiveContrastEngine.BUILTIN_PRESETS.forEach { preset ->
+                        val pRgb = Rgb.fromHex(preset.hex) ?: Rgb(79, 140, 255)
+                        val spec = "color:${preset.hex}"
+                        val isSelected = page.cover.equals(spec, ignoreCase = true)
+                        val checkInk = AdaptiveContrastEngine.selectBestInk(pRgb)
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(Color(pRgb.toComposeInt()))
+                                .border(
+                                    width = if (isSelected) 2.5.dp else 1.dp,
+                                    color = if (isSelected) palette.inkPrimary else palette.borderSubtle,
+                                    shape = CircleShape
+                                )
+                                .clickable {
+                                    onUpdatePageCover(spec)
+                                    showCoverSheet = false
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isSelected) {
+                                Icon(
+                                    Icons.Outlined.Check,
+                                    contentDescription = null,
+                                    tint = Color(checkInk.toComposeInt()),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Live Presence Sheet
+    if (showPresenceSheet) {
+        val presenceSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showPresenceSheet = false },
+            sheetState = presenceSheetState,
+            containerColor = palette.elevatedMenuSurface,
+            contentColor = palette.inkPrimary
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
@@ -665,17 +1113,20 @@ fun PageEditorScreen(
 
     // Comments Sheet
     if (showCommentsSheet) {
+        val commentsSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
             onDismissRequest = { showCommentsSheet = false },
+            sheetState = commentsSheetState,
             containerColor = palette.elevatedMenuSurface,
             contentColor = palette.inkPrimary
         ) {
             var commentInput by remember { mutableStateOf("") }
             Column(
                 modifier = Modifier
+                    .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
                     .imePadding()
-                    .padding(horizontal = 20.dp, vertical = 12.dp)
+                    .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 20.dp)
             ) {
                 Text(
                     text = stringResource(DsR.string.editor_comments_count_fmt, comments.size),
@@ -723,14 +1174,15 @@ fun PageEditorScreen(
 
     // Revision History Sheet
     if (showHistorySheet) {
+        val historySheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
             onDismissRequest = { showHistorySheet = false },
+            sheetState = historySheetState,
             containerColor = palette.elevatedMenuSurface,
             contentColor = palette.inkPrimary
         ) {
             Column(
                 modifier = Modifier
-                    .navigationBarsPadding()
                     .padding(horizontal = 20.dp, vertical = 12.dp)
             ) {
                 Text(
@@ -740,7 +1192,10 @@ fun PageEditorScreen(
                     color = palette.inkPrimary
                 )
                 Spacer(Modifier.height(12.dp))
-                LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
+                LazyColumn(
+                    modifier = Modifier.heightIn(max = 360.dp),
+                    contentPadding = PaddingValues(bottom = navBarsBottom + 20.dp)
+                ) {
                     itemsIndexed(revisions) { _, rev ->
                         val actionStr = when (rev.action) {
                             RevisionAction.CREATED -> stringResource(DsR.string.rev_action_created)
@@ -750,6 +1205,11 @@ fun PageEditorScreen(
                             RevisionAction.PROPERTY_CHANGED -> stringResource(DsR.string.rev_action_property)
                             RevisionAction.COMMENTED -> stringResource(DsR.string.rev_action_commented)
                         }
+                        val canRestoreRev = !isReadOnly && (
+                            rev.action == RevisionAction.UPDATED ||
+                                rev.action == RevisionAction.DELETED ||
+                                rev.action == RevisionAction.PROPERTY_CHANGED
+                            )
                         ListItem(
                             headlineContent = {
                                 Text(
@@ -769,7 +1229,7 @@ fun PageEditorScreen(
                                 )
                             },
                             trailingContent = {
-                                if (!isReadOnly) {
+                                if (canRestoreRev) {
                                     SkaldaTonalButton(
                                         text = stringResource(DsR.string.action_restore),
                                         onClick = {
@@ -782,7 +1242,6 @@ fun PageEditorScreen(
                         )
                     }
                 }
-                Spacer(Modifier.height(16.dp))
             }
         }
     }
@@ -799,7 +1258,7 @@ private fun CapsuleActionIcon(
 ) {
     Box(
         modifier = Modifier
-            .defaultMinSize(minWidth = 42.dp, minHeight = 48.dp)
+            .size(width = 44.dp, height = 48.dp)
             .clip(CircleShape)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
@@ -847,23 +1306,31 @@ private fun FormattingBarIcon(
 private fun CoverWithSheetCap(
     cover: String?,
     coverFile: File?,
+    assetVersion: Int,
     sheetColor: Color,
     themeHue: Double,
     isDark: Boolean,
     readOnly: Boolean,
     onPickCover: () -> Unit
 ) {
-    val coverBitmap = remember(cover, coverFile?.absolutePath) {
-        if (coverFile != null && coverFile.exists()) {
-            runCatching { BitmapFactory.decodeFile(coverFile.absolutePath) }.getOrNull()
-        } else null
-    }
+    val coverBitmap = rememberSampledBitmap(coverFile, assetVersion, reqWidth = 1440, reqHeight = 540)
 
     val brush = remember(cover, themeHue, isDark) {
         when {
             cover?.startsWith("color:") == true -> {
                 val rgb = Rgb.fromHex(cover.removePrefix("color:")) ?: Rgb(59, 130, 246)
                 SolidColor(Color(rgb.toComposeInt()))
+            }
+            cover?.startsWith("gradient:") == true -> {
+                val gradHue = COVER_GRADIENT_IDS.firstOrNull { it.first == cover }?.second ?: themeHue
+                val (c1, c2, c3) = AdaptiveContrastEngine.resolveCoverGradientStops(gradHue, isDark)
+                Brush.verticalGradient(
+                    listOf(
+                        Color(c1.toComposeInt()),
+                        Color(c2.toComposeInt()),
+                        Color(c3.toComposeInt())
+                    )
+                )
             }
             else -> {
                 val (c1, c2, c3) = AdaptiveContrastEngine.resolveCoverGradientStops(themeHue, isDark)
@@ -1093,6 +1560,7 @@ private val blockAssetHashRegex = Regex("""(?:asset:|"hash"\s*:\s*")([0-9a-fA-F]
 private fun BlockRowItem(
     block: BlockRecord,
     index: Int,
+    assetVersion: Int,
     inkColor: Color,
     secondaryInkColor: Color,
     fontFamily: FontFamily,
@@ -1100,8 +1568,10 @@ private fun BlockRowItem(
     activePeersOnBlock: List<PeerPresenceState>,
     onFocusChanged: (Boolean, Int) -> Unit,
     onCaretChanged: (Int) -> Unit,
+    onSlashTriggered: () -> Unit,
     onTextChange: (String, Int) -> Unit,
     onToggleTodo: (Boolean) -> Unit,
+    onUpdateProps: (String) -> Unit,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
     onDelete: () -> Unit,
@@ -1114,22 +1584,34 @@ private fun BlockRowItem(
     var tfv by remember(block.id) {
         mutableStateOf(TextFieldValue(block.plainText, TextRange(block.plainText.length)))
     }
+    var lastSentText by remember(block.id) { mutableStateOf(block.plainText) }
+    // Only overwrite local tfv when an external change (CRDT / Undo / Locale) updates block.plainText,
+    // never when a stale snapshot echoes back during rapid local typing.
     LaunchedEffect(block.plainText) {
-        if (block.plainText != tfv.text) {
+        if (block.plainText != lastSentText && block.plainText != tfv.text) {
             val safeSel = tfv.selection.end.coerceIn(0, block.plainText.length)
             tfv = TextFieldValue(block.plainText, TextRange(safeSel))
+            lastSentText = block.plainText
         }
     }
     val handleValueChange: (TextFieldValue) -> Unit = { next ->
         if (!readOnly) {
             val prevText = tfv.text
             val prevSel = tfv.selection
-            tfv = next
-            val caret = next.selection.end.coerceAtLeast(0)
-            if (next.text != prevText) {
-                onTextChange(next.text, caret)
-            } else if (next.selection != prevSel) {
-                onCaretChanged(caret)
+            if (prevText.isEmpty() && next.text == "/") {
+                // Consume "/" immediately so it never gets stuck inside the block after picking from the slash sheet
+                tfv = TextFieldValue("", TextRange(0))
+                lastSentText = ""
+                onSlashTriggered()
+            } else {
+                tfv = next
+                val caret = next.selection.end.coerceAtLeast(0)
+                if (next.text != prevText) {
+                    lastSentText = next.text
+                    onTextChange(next.text, caret)
+                } else if (next.selection != prevSel) {
+                    onCaretChanged(caret)
+                }
             }
         }
     }
@@ -1249,12 +1731,10 @@ private fun BlockRowItem(
                                 blockAssetHashRegex.find(block.propsJson)?.groupValues?.get(1)?.lowercase()
                                     ?: blockAssetHashRegex.find(block.plainText)?.groupValues?.get(1)?.lowercase()
                             }
-                            val assetFile = assetHash?.let(resolveAssetFile)
-                            val bmp = remember(assetFile?.absolutePath, assetFile?.length()) {
-                                if (assetFile != null && assetFile.exists() && assetFile.length() > 0L) {
-                                    runCatching { BitmapFactory.decodeFile(assetFile.absolutePath) }.getOrNull()
-                                } else null
+                            val assetFile = remember(assetHash, assetVersion) {
+                                assetHash?.let(resolveAssetFile)
                             }
+                            val bmp = rememberSampledBitmap(assetFile, assetVersion, reqWidth = 1280, reqHeight = 960)
                             Surface(
                                 shape = RoundedCornerShape(20.dp),
                                 color = palette.tonalSurface,
@@ -1298,8 +1778,19 @@ private fun BlockRowItem(
                             }
                         }
                         BlockType.SKETCH -> {
-                            val strokes = remember { mutableStateListOf<List<Offset>>() }
-                            var currentStroke by remember { mutableStateOf<List<Offset>>(emptyList()) }
+                            val strokes = remember(block.id) {
+                                mutableStateListOf<List<Offset>>().apply {
+                                    addAll(parseSketchStrokes(block.propsJson))
+                                }
+                            }
+                            LaunchedEffect(block.id, block.propsJson) {
+                                val parsed = parseSketchStrokes(block.propsJson)
+                                if (parsed.size != strokes.size) {
+                                    strokes.clear()
+                                    strokes.addAll(parsed)
+                                }
+                            }
+                            var currentStroke by remember(block.id) { mutableStateOf<List<Offset>>(emptyList()) }
                             Surface(
                                 shape = RoundedCornerShape(20.dp),
                                 color = palette.tonalSurface,
@@ -1312,7 +1803,7 @@ private fun BlockRowItem(
                                         .fillMaxSize()
                                         .then(
                                             if (!readOnly) {
-                                                Modifier.pointerInput(Unit) {
+                                                Modifier.pointerInput(block.id) {
                                                     detectDragGestures(
                                                         onDragStart = { pos -> currentStroke = listOf(pos) },
                                                         onDrag = { change, _ ->
@@ -1320,10 +1811,11 @@ private fun BlockRowItem(
                                                             currentStroke = currentStroke + change.position
                                                         },
                                                         onDragEnd = {
-                                                            if (currentStroke.isNotEmpty()) {
+                                                            if (currentStroke.size > 1) {
                                                                 strokes.add(currentStroke)
-                                                                currentStroke = emptyList()
+                                                                onUpdateProps(serializeSketchStrokes(strokes.toList()))
                                                             }
+                                                            currentStroke = emptyList()
                                                         }
                                                     )
                                                 }

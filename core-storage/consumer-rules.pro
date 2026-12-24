@@ -1,1 +1,4 @@
 -keep class com.hierynomus.smbj.** { *; }
+-keep class com.skalda.core.storage.BackupManifest { *; }
+-keep class com.skalda.core.storage.AssetChunkManifest { *; }
+-keep class com.skalda.core.storage.AssetChunkEntry { *; }

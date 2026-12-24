@@ -229,4 +229,21 @@
     <string name="toast_fork_saved_fmt">사본 저장 완료 (%1$d페이지)</string>
     <string name="toast_fork_failed_fmt">사본 저장 실패: %1$s</string>
     <string name="toast_kicked_fmt">소유자가 공유 세션을 종료했습니다</string>
+    <string name="action_rename">이름 바꾸기</string>
+    <string name="action_duplicate">복제</string>
+    <string name="action_delete_page">휴지통으로 이동</string>
+    <string name="editor_page_style_title">아이콘 및 페이지 색상</string>
+    <string name="editor_pick_icon">페이지 아이콘</string>
+    <string name="editor_page_color">페이지 배경</string>
+    <string name="editor_color_default">기본값</string>
+    <string name="editor_cover_picker_title">페이지 커버</string>
+    <string name="editor_cover_upload_photo">사진 선택</string>
+    <string name="editor_cover_gradients">그라데이션</string>
+    <string name="editor_cover_solid_colors">단색</string>
+    <string name="editor_cover_remove">커버 제거</string>
+    <string name="p2p_fork_requesting">호스트에서 스냅샷 요청 중…</string>
+    <string name="p2p_fork_verifying_fmt">파일 확인 중 %1$d/%2$d…</string>
+    <string name="p2p_fork_downloading_fmt">%1$s 다운로드 중 (%2$d%%)…</string>
+    <string name="db_edit_value_title_fmt">%1$s 편집</string>
+    <string name="editor_more_actions">더 많은 작업</string>
 </resources>

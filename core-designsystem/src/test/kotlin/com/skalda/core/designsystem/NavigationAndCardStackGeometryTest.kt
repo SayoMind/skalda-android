@@ -162,4 +162,41 @@ class NavigationAndCardStackGeometryTest {
         assertFalse(TabletIndexCardGeometry.shouldOverlapIconOnCover(hasRenderableCover = false, isRemotePage = false))
         assertFalse(TabletIndexCardGeometry.shouldOverlapIconOnCover(hasRenderableCover = false, isRemotePage = true))
     }
+
+    @Test
+    fun localizedContextWrapper_preservesContextWrapperChainAndOverridesOnlyResourcesAndAssets() {
+        val wrapperClass = SkaldaLocalizedContextWrapper::class.java
+        // Must inherit directly from ContextWrapper so Activity / ActivityResultRegistryOwner /
+        // OnBackPressedDispatcherOwner lookup walks baseContext intact (0.2.4 cold-start regression).
+        assertEquals(android.content.ContextWrapper::class.java, wrapperClass.superclass)
+        assertTrue(android.content.ContextWrapper::class.java.isAssignableFrom(wrapperClass))
+
+        val ctor = wrapperClass.getDeclaredConstructor(
+            android.content.Context::class.java,
+            android.content.Context::class.java
+        )
+        assertNotNull(ctor)
+
+        // Must override getResources() and getAssets() for localized resources while leaving getBaseContext() untouched
+        assertEquals(wrapperClass, wrapperClass.getMethod("getResources").declaringClass)
+        assertEquals(wrapperClass, wrapperClass.getMethod("getAssets").declaringClass)
+        assertEquals(
+            android.content.ContextWrapper::class.java,
+            wrapperClass.getMethod("getBaseContext").declaringClass
+        )
+
+        // Verify SkaldaLocalizedContent wraps LocalContext.current in SkaldaLocalizedContextWrapper
+        var root = java.io.File(".").canonicalFile
+        while (root.parentFile != null && !java.io.File(root, "settings.gradle.kts").exists()) {
+            root = root.parentFile!!
+        }
+        val localeSource = java.io.File(
+            root,
+            "core-designsystem/src/main/kotlin/com/skalda/core/designsystem/SkaldaLocaleManager.kt"
+        ).readText()
+        assertTrue(
+            "SkaldaLocalizedContent must wrap baseContext in SkaldaLocalizedContextWrapper",
+            localeSource.contains("SkaldaLocalizedContextWrapper(baseContext, SkaldaLocaleManager.wrapContext(")
+        )
+    }
 }

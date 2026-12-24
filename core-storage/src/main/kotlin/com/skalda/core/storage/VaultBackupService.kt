@@ -154,10 +154,17 @@ object VaultBackupService {
             }
 
             targetVaultRoot.mkdirs()
+            // Remove stale WAL/SHM sidecars before replacing skalda.db so SQLite never replays old WAL frames over the restored DB
+            listOf("skalda.db-wal", "skalda.db-shm", "skalda.db-journal").forEach { sidecar ->
+                File(targetVaultRoot, sidecar).takeIf { it.exists() }?.delete()
+            }
             tempExtract.listFiles()?.forEach { child ->
                 val dest = File(targetVaultRoot, child.name)
                 if (dest.exists()) dest.deleteRecursively()
-                child.renameTo(dest)
+                if (!child.renameTo(dest)) {
+                    child.copyRecursively(dest, overwrite = true)
+                    child.deleteRecursively()
+                }
             }
             return verifiedManifest
         } finally {

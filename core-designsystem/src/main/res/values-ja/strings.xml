@@ -229,4 +229,21 @@
     <string name="toast_fork_saved_fmt">コピーを保存しました (%1$d ページ)</string>
     <string name="toast_fork_failed_fmt">コピーの保存に失敗しました: %1$s</string>
     <string name="toast_kicked_fmt">オーナーが共有セッションを終了しました</string>
+    <string name="action_rename">名前を変更</string>
+    <string name="action_duplicate">複製</string>
+    <string name="action_delete_page">ゴミ箱へ移動</string>
+    <string name="editor_page_style_title">アイコンとページ色</string>
+    <string name="editor_pick_icon">ページアイコン</string>
+    <string name="editor_page_color">ページ背景</string>
+    <string name="editor_color_default">デフォルト</string>
+    <string name="editor_cover_picker_title">ページカバー</string>
+    <string name="editor_cover_upload_photo">写真を選択</string>
+    <string name="editor_cover_gradients">グラデーション</string>
+    <string name="editor_cover_solid_colors">単色</string>
+    <string name="editor_cover_remove">カバーを削除</string>
+    <string name="p2p_fork_requesting">ホストからスナップショットを要求中…</string>
+    <string name="p2p_fork_verifying_fmt">ファイルを確認中 %1$d/%2$d…</string>
+    <string name="p2p_fork_downloading_fmt">%1$s をダウンロード中 (%2$d%%)…</string>
+    <string name="db_edit_value_title_fmt">%1$s を編集</string>
+    <string name="editor_more_actions">その他の操作</string>
 </resources>

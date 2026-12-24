@@ -19,6 +19,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,6 +31,7 @@ import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSiz
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,6 +44,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.core.content.FileProvider
@@ -62,13 +66,20 @@ import com.skalda.feature.p2p.SaveLocalCopyDialog
 import com.skalda.feature.p2p.SharePageBottomSheet
 import com.skalda.feature.settings.SettingsScreen
 import com.skalda.feature.workspace.*
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.ConnectException
 import java.net.NoRouteToHostException
 import java.net.SocketTimeoutException
+import java.util.concurrent.atomic.AtomicReference
 
 private enum class MainDestination { EDITOR, SEARCH, TRASH, P2P, SETTINGS }
 
@@ -81,16 +92,25 @@ private data class EditorUndoEntry(
 )
 
 class MainActivity : ComponentActivity() {
+    @Volatile
+    private var activeDbRef: WorkspaceDatabase? = null
 
     override fun attachBaseContext(newBase: Context) {
         val savedSettings = SettingsStore(File(newBase.filesDir, "settings.json")).load()
         super.attachBaseContext(SkaldaLocaleManager.wrapContext(newBase, savedSettings.languageTag))
     }
 
+    override fun onDestroy() {
+        runCatching { activeDbRef?.driver?.close() }
+        activeDbRef = null
+        super.onDestroy()
+    }
+
     @OptIn(
         ExperimentalMaterial3WindowSizeClassApi::class,
         ExperimentalMaterial3Api::class,
-        ExperimentalFoundationApi::class
+        ExperimentalFoundationApi::class,
+        ExperimentalCoroutinesApi::class
     )
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -106,7 +126,8 @@ class MainActivity : ComponentActivity() {
             val defaultVaultTitle = startupCtx.getString(DsR.string.vault_default_name)
             vaultInfoFile.writeText("""{"formatVersion":1,"name":"$defaultVaultTitle","id":"default"}""")
         }
-        val db = WorkspaceDatabase(AndroidSqliteDriver(File(vaultRoot, "skalda.db").absolutePath))
+        val initialDb = WorkspaceDatabase(AndroidSqliteDriver(File(vaultRoot, "skalda.db").absolutePath))
+        activeDbRef = initialDb
         val assetStore = AssetStore(vaultRoot)
         val sessionStore = SessionStateStore(File(filesDir, "session.json"))
         val secretProtector = KeystoreSecretProtector(this)
@@ -121,25 +142,25 @@ class MainActivity : ComponentActivity() {
         }
 
         // Create localized starter page on fresh install
-        if (db.getPageTree().isEmpty()) {
-            val welcome = db.createPage(
+        if (initialDb.getPageTree().isEmpty()) {
+            val welcome = initialDb.createPage(
                 title = startupCtx.getString(DsR.string.starter_page_title),
                 icon = "✨"
             )
-            db.updateBlock(welcome.id, propsJson = """{"starter":true}""")
-            db.insertBlock(
+            initialDb.updateBlock(welcome.id, propsJson = """{"starter":true}""")
+            initialDb.insertBlock(
                 pageId = welcome.id,
                 type = BlockType.CALLOUT,
                 content = listOf(RichTextSpan(startupCtx.getString(DsR.string.starter_callout_welcome))),
                 propsJson = """{"starter_slot":"welcome"}"""
             )
-            db.insertBlock(
+            initialDb.insertBlock(
                 pageId = welcome.id,
                 type = BlockType.TODO,
                 content = listOf(RichTextSpan(startupCtx.getString(DsR.string.starter_todo_slash))),
                 propsJson = """{"starter_slot":"slash","checked":false}"""
             )
-            db.insertBlock(
+            initialDb.insertBlock(
                 pageId = welcome.id,
                 type = BlockType.TODO,
                 content = listOf(RichTextSpan(startupCtx.getString(DsR.string.starter_todo_p2p))),
@@ -150,7 +171,7 @@ class MainActivity : ComponentActivity() {
         var initialPageId: String? = null
         var pendingP2PUri: P2PConnectUri? = null
         intent?.let { incoming ->
-            handleIncomingIntent(incoming, db, startupCtx)?.let { (pid, p2p) ->
+            handleIncomingIntent(incoming, initialDb, startupCtx)?.let { (pid, p2p) ->
                 if (pid != null) initialPageId = pid
                 if (p2p != null) pendingP2PUri = p2p
             }
@@ -162,10 +183,12 @@ class MainActivity : ComponentActivity() {
             SkaldaLocalizedContent(languageTag = settings.languageTag) {
                 val ctx = LocalContext.current
                 val scope = rememberCoroutineScope()
+                val dbWriteDispatcher = remember { Dispatchers.IO.limitedParallelism(1) }
                 val windowSize = calculateWindowSizeClass(this)
                 val isExpandedScreen = windowSize.widthSizeClass >= WindowWidthSizeClass.Medium
                 val isImeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
+                var db by remember { mutableStateOf(initialDb) }
                 var profiles by remember { mutableStateOf(profileStore.loadAll().second) }
                 var activeProfile by remember { mutableStateOf<UserProfile?>(initialProfileAndSeed.first) }
                 var activeSeed by remember { mutableStateOf<ByteArray?>(initialProfileAndSeed.second) }
@@ -175,35 +198,49 @@ class MainActivity : ComponentActivity() {
                 var editorTopHasDarkCover by remember { mutableStateOf(true) }
 
                 // Automatically translate untouched starter page & default profile title on language change
-                LaunchedEffect(settings.languageTag) {
+                LaunchedEffect(settings.languageTag, db) {
                     val changed = localizeUntouchedStarterContent(db, ctx)
                     if (changed) dbVersion++
                 }
 
-                val pageTree = remember(dbVersion) { db.getPageTree() }
+                val pageTree = remember(db, dbVersion) { db.getPageTree() }
                 val savedSession = remember { sessionStore.load("default") }
 
-                var openTabs by remember {
+                var openTabs by rememberSaveable {
                     mutableStateOf(
                         savedSession.tabs.map { it.pageId }.filter { db.getPageMeta(it) != null }.ifEmpty {
                             listOfNotNull(initialPageId ?: pageTree.firstOrNull()?.page?.id)
                         }
                     )
                 }
-                var activePageId by remember {
-                    mutableStateOf(initialPageId ?: openTabs.firstOrNull())
+                var activePageId by rememberSaveable {
+                    mutableStateOf(
+                        initialPageId
+                            ?: savedSession.tabs.getOrNull(savedSession.activeTabIndex)?.pageId?.takeIf { db.getPageMeta(it) != null }
+                            ?: openTabs.firstOrNull()
+                    )
                 }
-                var selectedSharePageId by remember(activePageId) {
+                val activePageIdRef = remember { AtomicReference<String?>(activePageId) }
+                SideEffect { activePageIdRef.set(activePageId) }
+
+                var selectedSharePageId by rememberSaveable {
                     mutableStateOf(activePageId)
                 }
-                var expandedIds by remember { mutableStateOf(savedSession.expandedPageIds) }
-                var destination by remember {
-                    mutableStateOf(if (pendingP2PUri != null) MainDestination.P2P else MainDestination.EDITOR)
+                var expandedIdsList by rememberSaveable {
+                    mutableStateOf(savedSession.expandedPageIds.toList())
+                }
+                val expandedIds = remember(expandedIdsList) { expandedIdsList.toSet() }
+                var destination by rememberSaveable {
+                    mutableStateOf(
+                        if (pendingP2PUri != null) MainDestination.P2P else MainDestination.EDITOR
+                    )
                 }
                 val drawerState = rememberDrawerState(DrawerValue.Closed)
 
                 val undoStack = remember { mutableStateListOf<EditorUndoEntry>() }
                 val redoStack = remember { mutableStateListOf<EditorUndoEntry>() }
+                val revisionDebounceJobs = remember { mutableMapOf<String, Job>() }
+                var textDbRefreshJob by remember { mutableStateOf<Job?>(null) }
 
                 val deviceDisplayName = remember {
                     "${Build.MANUFACTURER} ${Build.MODEL}".trim()
@@ -216,21 +253,23 @@ class MainActivity : ComponentActivity() {
                         localPeerId = initialProfileAndSeed.first.id,
                         deviceName = deviceDisplayName
                     ).apply {
-                        chunkSync = P2PChunkSyncService(db, assetStore)
+                        chunkSync = P2PChunkSyncService(initialDb, assetStore)
                         setProfile(initialProfileAndSeed.first, initialProfileAndSeed.second)
                     }
                 }
-                val bridge = remember {
-                    CrdtWorkspaceBridge(
-                        db = db,
-                        coordinator = coordinator,
-                        profileProvider = { activeProfile },
-                        onWorkspaceExternallyChanged = {
-                            scope.launch(Dispatchers.Main) {
-                                dbVersion++
-                                p2pVersion++
+                var bridge by remember {
+                    mutableStateOf(
+                        CrdtWorkspaceBridge(
+                            db = initialDb,
+                            coordinator = coordinator,
+                            profileProvider = { activeProfile },
+                            onWorkspaceExternallyChanged = {
+                                scope.launch(Dispatchers.Main) {
+                                    dbVersion++
+                                    p2pVersion++
+                                }
                             }
-                        }
+                        )
                     )
                 }
                 val nsdDiscovery = remember {
@@ -258,7 +297,7 @@ class MainActivity : ComponentActivity() {
                 var showTabSwitcherSheet by remember { mutableStateOf(false) }
                 var showQuickAppearanceSheet by remember { mutableStateOf(false) }
                 var showBottomCreateMenu by remember { mutableStateOf(false) }
-                var isSidebarCollapsed by remember { mutableStateOf(false) }
+                var isSidebarCollapsed by rememberSaveable { mutableStateOf(false) }
 
                 val formatConnectError: (Throwable) -> String = { err ->
                     val msg = (err.message ?: "").lowercase()
@@ -327,27 +366,31 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // Re-announce immediately and wake P2P reconnect loops on live Wi-Fi / Hotspot / VPN change
-                var lastObservedNetKey by remember {
-                    mutableStateOf("${networkSnapshot.primaryIp}|${networkSnapshot.isVpnActive}")
-                }
-                LaunchedEffect(networkSnapshot.primaryIp, networkSnapshot.isVpnActive) {
-                    val curNetKey = "${networkSnapshot.primaryIp}|${networkSnapshot.isVpnActive}"
-                    val transitioned = curNetKey != lastObservedNetKey
-                    lastObservedNetKey = curNetKey
-                    p2pVersion++
-                    if (coordinator.isRunning && coordinator.boundPort > 0) {
-                        withContext(Dispatchers.IO) {
-                            nsdDiscovery.registerService(
-                                activeProfile?.displayName ?: "Skalda",
-                                coordinator.boundPort
-                            )
-                            nsdDiscovery.triggerImmediateAnnounce()
-                            if (transitioned) {
-                                coordinator.onNetworkTransition()
+                // Observe network transitions in a background IO coroutine (not Compose LaunchedEffect)
+                // so VPN/Wi-Fi/Hotspot changes wake mDNS & reconnect loops even when MainActivity is backgrounded.
+                DisposableEffect(liveNetworkMonitor, coordinator, nsdDiscovery) {
+                    val netScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+                    val initialSnap = liveNetworkMonitor.snapshot.value
+                    var lastNetKey = "${initialSnap.primaryIp}|${initialSnap.isVpnActive}"
+                    netScope.launch {
+                        liveNetworkMonitor.snapshot.collect { snap ->
+                            val curKey = "${snap.primaryIp}|${snap.isVpnActive}"
+                            val transitioned = curKey != lastNetKey
+                            lastNetKey = curKey
+                            withContext(Dispatchers.Main) { p2pVersion++ }
+                            if (coordinator.isRunning && coordinator.boundPort > 0) {
+                                nsdDiscovery.registerService(
+                                    activeProfile?.displayName ?: "Skalda",
+                                    coordinator.boundPort
+                                )
+                                nsdDiscovery.triggerImmediateAnnounce()
+                                if (transitioned) {
+                                    coordinator.onNetworkTransition()
+                                }
                             }
                         }
                     }
+                    onDispose { netScope.cancel() }
                 }
 
                 // Keep Foreground Service alive automatically whenever sections are shared or sessions are active
@@ -390,11 +433,16 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     onDispose {
-                        nsdDiscovery.unregisterService()
-                        nsdDiscovery.stopDiscovery()
-                        liveNetworkMonitor.close()
-                        bridge.close()
-                        coordinator.close()
+                        P2PForegroundService.onStopRequested = null
+                        P2PForegroundService.stop(applicationContext)
+                        val bridgeToClose = bridge
+                        CoroutineScope(Dispatchers.IO).launch {
+                            runCatching { nsdDiscovery.unregisterService() }
+                            runCatching { nsdDiscovery.stopDiscovery() }
+                            runCatching { liveNetworkMonitor.close() }
+                            runCatching { bridgeToClose.close() }
+                            runCatching { coordinator.close() }
+                        }
                     }
                 }
 
@@ -413,6 +461,68 @@ class MainActivity : ComponentActivity() {
                     val created = db.createPage("", parentId = parentId, isDatabase = isDb)
                     dbVersion++
                     selectPage(created.id)
+                }
+
+                val deleteLocalPage: (String) -> Unit = { pageId ->
+                    db.softDeleteBlock(pageId)
+                    bridge.onLocalBlockChanged(pageId)
+                    val remainingTabs = openTabs.filter { it != pageId }
+                    if (remainingTabs.isNotEmpty()) {
+                        openTabs = remainingTabs
+                        if (activePageId == pageId) {
+                            activePageId = remainingTabs.first()
+                        }
+                    } else {
+                        val fallback = db.getPageTree().firstOrNull()?.page
+                            ?: db.createPage("", parentId = null, isDatabase = false)
+                        openTabs = listOf(fallback.id)
+                        activePageId = fallback.id
+                    }
+                    dbVersion++
+                }
+
+                val renameLocalPage: (String, String) -> Unit = { pageId, newTitle ->
+                    db.getPageMeta(pageId)?.let { cur ->
+                        db.updatePageMeta(cur.copy(title = newTitle))
+                        bridge.onLocalPageMetaChanged(pageId)
+                        dbVersion++
+                    }
+                }
+
+                val duplicateLocalPage: (String) -> Unit = { pageId ->
+                    val srcMeta = db.getPageMeta(pageId)
+                    val srcBlock = db.getBlock(pageId)
+                    if (srcMeta != null && srcBlock != null) {
+                        val copy = db.createPage(
+                            title = srcMeta.title,
+                            parentId = srcBlock.parentId,
+                            icon = srcMeta.icon,
+                            isDatabase = srcBlock.type == BlockType.DATABASE
+                        )
+                        db.updatePageMeta(
+                            copy.copy(
+                                cover = srcMeta.cover,
+                                coverOffset = srcMeta.coverOffset,
+                                font = srcMeta.font,
+                                smallText = srcMeta.smallText,
+                                fullWidth = srcMeta.fullWidth,
+                                background = srcMeta.background
+                            )
+                        )
+                        if (srcBlock.type != BlockType.DATABASE) {
+                            for (b in db.getPageBlocks(pageId)) {
+                                val cleanProps = stripStarterSlotProp(b.propsJson)
+                                db.insertBlock(
+                                    pageId = copy.id,
+                                    type = b.type,
+                                    content = b.content,
+                                    propsJson = cleanProps
+                                )
+                            }
+                        }
+                        dbVersion++
+                        selectPage(copy.id)
+                    }
                 }
 
                 val connectToRemoteHost: (String, Int, String) -> Unit = { host, port, sectionId ->
@@ -445,7 +555,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                val ensureLocalSectionShared: suspend (PageMeta, ShareAccessLevel) -> Unit = { pageToShare, access ->
+                val ensureLocalSectionShared: suspend (PageMeta, ShareAccessLevel, Boolean) -> Unit = { pageToShare, access, includeBranch ->
                     ensureP2PAutoReady()
                     val freshTitle = SkaldaLocaleManager.resolveDisplayTitle(
                         db.getPageMeta(pageToShare.id)?.title ?: pageToShare.title,
@@ -455,10 +565,12 @@ class MainActivity : ComponentActivity() {
                     coordinator.shareSection(
                         (existing ?: SharePolicy(
                             sectionPageId = pageToShare.id,
-                            sectionTitle = freshTitle
+                            sectionTitle = freshTitle,
+                            includeSubpages = includeBranch
                         )).copy(
                             sectionTitle = freshTitle,
-                            defaultAccess = access.wireValue
+                            defaultAccess = access.wireValue,
+                            includeSubpages = includeBranch
                         )
                     )
                     bridge.seedSectionSnapshot(pageToShare.id, emitInitialOps = true)
@@ -495,18 +607,71 @@ class MainActivity : ComponentActivity() {
                     ActivityResultContracts.OpenDocument()
                 ) { uri: Uri? ->
                     if (uri != null) {
-                        scope.launch(Dispatchers.IO) {
+                        scope.launch(dbWriteDispatcher) {
                             runCatching {
+                                // Safely close active bridge & SQLite WAL handle BEFORE replacing skalda.db on disk
+                                revisionDebounceJobs.values.forEach { it.cancel() }
+                                revisionDebounceJobs.clear()
+                                val oldBridge = bridge
+                                val oldDb = db
+                                runCatching { oldBridge.close() }
+                                runCatching { oldDb.driver.close() }
                                 contentResolver.openInputStream(uri)?.use { inp ->
                                     VaultBackupService.restoreBackup(inp, vaultRoot)
-                                }
-                            }.onSuccess {
+                                } ?: error("Cannot open backup stream")
+                                val reopenedDb = WorkspaceDatabase(
+                                    AndroidSqliteDriver(File(vaultRoot, "skalda.db").absolutePath)
+                                )
+                                activeDbRef = reopenedDb
+                                coordinator.chunkSync = P2PChunkSyncService(reopenedDb, assetStore)
+                                val reopenedBridge = CrdtWorkspaceBridge(
+                                    db = reopenedDb,
+                                    coordinator = coordinator,
+                                    profileProvider = { activeProfile },
+                                    onWorkspaceExternallyChanged = {
+                                        scope.launch(Dispatchers.Main) {
+                                            dbVersion++
+                                            p2pVersion++
+                                        }
+                                    }
+                                )
+                                val firstRestoredId = reopenedDb.getPageTree().firstOrNull()?.page?.id
+                                Triple(reopenedDb, reopenedBridge, firstRestoredId)
+                            }.onSuccess { (reopenedDb, reopenedBridge, firstId) ->
                                 withContext(Dispatchers.Main) {
+                                    db = reopenedDb
+                                    bridge = reopenedBridge
+                                    openTabs = listOfNotNull(firstId)
+                                    activePageId = firstId
+                                    undoStack.clear()
+                                    redoStack.clear()
                                     dbVersion++
+                                    p2pVersion++
                                     Toast.makeText(ctx, ctx.getString(DsR.string.toast_backup_restored), Toast.LENGTH_SHORT).show()
                                 }
                             }.onFailure { err ->
+                                // Reopen DB if restore failed after closing old handle
+                                val recoveredDb = runCatching {
+                                    WorkspaceDatabase(AndroidSqliteDriver(File(vaultRoot, "skalda.db").absolutePath))
+                                }.getOrNull()
                                 withContext(Dispatchers.Main) {
+                                    if (recoveredDb != null) {
+                                        activeDbRef = recoveredDb
+                                        coordinator.chunkSync = P2PChunkSyncService(recoveredDb, assetStore)
+                                        db = recoveredDb
+                                        bridge = CrdtWorkspaceBridge(
+                                            db = recoveredDb,
+                                            coordinator = coordinator,
+                                            profileProvider = { activeProfile },
+                                            onWorkspaceExternallyChanged = {
+                                                scope.launch(Dispatchers.Main) {
+                                                    dbVersion++
+                                                    p2pVersion++
+                                                }
+                                            }
+                                        )
+                                        dbVersion++
+                                    }
                                     Toast.makeText(
                                         ctx,
                                         ctx.getString(DsR.string.toast_restore_failed_fmt, err.message.orEmpty()),
@@ -632,10 +797,10 @@ class MainActivity : ComponentActivity() {
                 val activeSess = remember(p2pVersion) { coordinator.getActiveSessions() }
 
                 val handleSendToPeer: (DiscoveredPeer, PageMeta, Boolean, ShareAccessLevel) -> Unit =
-                    { peer, pageToShare, _, access ->
+                    { peer, pageToShare, includeBranch, access ->
                         scope.launch(Dispatchers.IO) {
                             runCatching {
-                                ensureLocalSectionShared(pageToShare, access)
+                                ensureLocalSectionShared(pageToShare, access, includeBranch)
                                 coordinator.sendShareInviteToPeer(
                                     targetHost = peer.host,
                                     targetPort = peer.port,
@@ -738,12 +903,16 @@ class MainActivity : ComponentActivity() {
                     val hasActiveP2P = activeSess.isNotEmpty() || sharedList.isNotEmpty() || incomingInvites.isNotEmpty()
 
                     val disconnectRemoteSection: (String) -> Unit = { secId ->
-                        coordinator.disconnectFromSection(secId)
                         if (activePageId != null && remotePageIds.contains(activePageId)) {
                             activePageId = allLocalPages.firstOrNull()?.id
                         }
-                        p2pVersion++
-                        dbVersion++
+                        scope.launch(Dispatchers.IO) {
+                            coordinator.disconnectFromSection(secId)
+                            withContext(Dispatchers.Main) {
+                                p2pVersion++
+                                dbVersion++
+                            }
+                        }
                     }
 
                     val updateAndPersistSettings: (AppSettings) -> Unit = { next ->
@@ -822,7 +991,7 @@ class MainActivity : ComponentActivity() {
                                     onSendToPeer = handleSendToPeer,
                                     onEnsurePageSharedForQr = { page, access ->
                                         scope.launch(Dispatchers.IO) {
-                                            ensureLocalSectionShared(page, access)
+                                            ensureLocalSectionShared(page, access, true)
                                             withContext(Dispatchers.Main) { p2pVersion++ }
                                         }
                                     },
@@ -950,14 +1119,18 @@ class MainActivity : ComponentActivity() {
                                         views = views,
                                         hasFloatingBottomBar = hasFloatingBottomBar,
                                         onAddRow = { title -> db.addDbRow(pid, title); dbVersion++ },
-                                        onUpdateCell = { rowId, propId, v -> db.setDbCellValue(rowId, propId, v); dbVersion++ },
+                                        onUpdateCell = { rowId, propId, v ->
+                                            db.setDbCellValue(rowId, propId, v)
+                                            bridge.onLocalDbCellChanged(rowId, propId, v)
+                                            dbVersion++
+                                        },
                                         onOpenRowPage = selectPage
                                     )
                                 } else if (pid != null && pageMeta != null) {
-                                    val blocks = remember(pid, dbVersion) { db.getPageBlocks(pid) }
-                                    val backlinks = remember(pid, dbVersion) { db.getBacklinks(pid) }
-                                    val comments = remember(pid, dbVersion) { db.getCommentThreads(pid) }
-                                    val revisions = remember(pid, dbVersion) { db.getRevisions(pid) }
+                                    val blocks = remember(pid, db, dbVersion) { db.getPageBlocks(pid) }
+                                    val backlinks = remember(pid, db, dbVersion) { db.getBacklinks(pid) }
+                                    val comments = remember(pid, db, dbVersion) { db.getCommentThreads(pid) }
+                                    val revisions = remember(pid, db, dbVersion) { db.getRevisions(pid) }
                                     val coverFile = remember(pageMeta.cover, dbVersion) {
                                         if (pageMeta.cover?.startsWith("asset:") == true) {
                                             assetStore.findAssetFile(pageMeta.cover!!.removePrefix("asset:"))
@@ -973,6 +1146,7 @@ class MainActivity : ComponentActivity() {
                                         canUndo = undoStack.any { it.pageId == pid },
                                         canRedo = redoStack.any { it.pageId == pid },
                                         coverFile = coverFile,
+                                        assetVersion = dbVersion,
                                         remoteMeta = remoteMeta,
                                         presencePeers = pagePresence,
                                         hasFloatingBottomBar = hasFloatingBottomBar,
@@ -980,27 +1154,52 @@ class MainActivity : ComponentActivity() {
                                             editorTopHasDarkCover = isDarkCover
                                         },
                                         onTitleChange = { newTitle ->
-                                            val prev = pageMeta.title
+                                            val prev = db.getPageMeta(pid)?.title ?: pageMeta.title
                                             if (prev != newTitle) {
                                                 undoStack.add(EditorUndoEntry(pid, null, true, prev, newTitle))
                                                 redoStack.clear()
-                                                db.updatePageMeta(pageMeta.copy(title = newTitle))
-                                                bridge.onLocalPageMetaChanged(pid)
-                                                dbVersion++
+                                                scope.launch(dbWriteDispatcher) {
+                                                    db.getPageMeta(pid)?.let { cur ->
+                                                        db.updatePageMeta(cur.copy(title = newTitle))
+                                                        bridge.onLocalPageMetaChanged(pid)
+                                                    }
+                                                }
+                                                textDbRefreshJob?.cancel()
+                                                textDbRefreshJob = scope.launch {
+                                                    delay(220L)
+                                                    dbVersion++
+                                                }
                                             }
                                         },
                                         onBlockTextChange = { blockId, newText ->
-                                            val prev = db.getBlock(blockId)?.plainText ?: ""
-                                            if (prev != newText) {
-                                                undoStack.add(EditorUndoEntry(pid, blockId, false, prev, newText))
-                                                redoStack.clear()
-                                                db.updateBlock(blockId, content = listOf(RichTextSpan(newText)))
-                                                activeProfile?.let { prof ->
-                                                    activeSeed?.let { seed ->
-                                                        db.recordRevision(pid, blockId, RevisionAction.UPDATED, prof, prev, newText, seed)
-                                                    }
+                                            val currentBlock = blocks.firstOrNull { it.id == blockId }
+                                            val prev = currentBlock?.plainText ?: ""
+                                            undoStack.add(EditorUndoEntry(pid, blockId, false, prev, newText))
+                                            redoStack.clear()
+                                            scope.launch(dbWriteDispatcher) {
+                                                val liveBlock = db.getBlock(blockId)
+                                                val updatedProps = liveBlock?.propsJson?.let { p ->
+                                                    if (p.contains("\"starter_slot\"")) stripStarterSlotProp(p) else null
                                                 }
+                                                db.updateBlock(
+                                                    blockId,
+                                                    content = listOf(RichTextSpan(newText)),
+                                                    propsJson = updatedProps
+                                                )
                                                 bridge.onLocalBlockChanged(blockId)
+                                            }
+                                            revisionDebounceJobs.remove(blockId)?.cancel()
+                                            val prof = activeProfile
+                                            val seed = activeSeed
+                                            if (prof != null && seed != null) {
+                                                revisionDebounceJobs[blockId] = scope.launch(dbWriteDispatcher) {
+                                                    delay(450L)
+                                                    db.recordRevision(pid, blockId, RevisionAction.UPDATED, prof, prev, newText, seed)
+                                                }
+                                            }
+                                            textDbRefreshJob?.cancel()
+                                            textDbRefreshJob = scope.launch {
+                                                delay(320L)
                                                 dbVersion++
                                             }
                                         },
@@ -1012,6 +1211,21 @@ class MainActivity : ComponentActivity() {
                                         onAddBlock = { type, afterId ->
                                             val created = db.insertBlock(pageId = pid, type = type, afterBlockId = afterId)
                                             bridge.onLocalBlockChanged(created.id)
+                                            dbVersion++
+                                        },
+                                        onConvertBlockType = { blockId, type ->
+                                            val existing = db.getBlock(blockId)
+                                            val newProps = when (type) {
+                                                BlockType.TODO -> """{"checked":false}"""
+                                                else -> stripStarterSlotProp(existing?.propsJson ?: "{}")
+                                            }
+                                            db.updateBlock(blockId, content = emptyList(), type = type, propsJson = newProps)
+                                            bridge.onLocalBlockChanged(blockId)
+                                            dbVersion++
+                                        },
+                                        onUpdateBlockProps = { blockId, propsJson ->
+                                            db.updateBlock(blockId, propsJson = propsJson)
+                                            bridge.onLocalBlockChanged(blockId)
                                             dbVersion++
                                         },
                                         onMoveBlock = { blockId, up ->
@@ -1073,33 +1287,66 @@ class MainActivity : ComponentActivity() {
                                         onOpenPageLink = selectPage,
                                         onAddComment = { blockId, body ->
                                             activeProfile?.let { prof ->
-                                                db.createCommentThread(pid, blockId, prof, body)
+                                                val thread = db.createCommentThread(pid, blockId, prof, body)
+                                                bridge.onLocalCommentAdded(pid, blockId, thread.id, body)
                                                 dbVersion++
                                             }
                                         },
                                         onRestoreRevision = { rev ->
-                                            if (rev.blockId != null && rev.newJson != null) {
-                                                db.updateBlock(rev.blockId!!, content = listOf(RichTextSpan(rev.newJson!!)))
-                                                bridge.onLocalBlockChanged(rev.blockId!!)
-                                                dbVersion++
+                                            when (rev.action) {
+                                                RevisionAction.UPDATED -> {
+                                                    val targetText = rev.newJson ?: rev.previousJson
+                                                    if (rev.blockId != null && targetText != null) {
+                                                        db.updateBlock(rev.blockId!!, content = listOf(RichTextSpan(targetText)))
+                                                        bridge.onLocalBlockChanged(rev.blockId!!)
+                                                        dbVersion++
+                                                    }
+                                                }
+                                                RevisionAction.DELETED -> {
+                                                    rev.blockId?.let { bid ->
+                                                        db.restoreFromTrash(bid)
+                                                        bridge.onLocalBlockChanged(bid)
+                                                        dbVersion++
+                                                    }
+                                                }
+                                                RevisionAction.PROPERTY_CHANGED -> {
+                                                    val cur = db.getPageMeta(pid)
+                                                    if (cur != null) {
+                                                        val updated = when (rev.previousJson) {
+                                                            "title" -> cur.copy(title = rev.newJson.orEmpty())
+                                                            "icon" -> cur.copy(icon = rev.newJson)
+                                                            "cover" -> cur.copy(cover = rev.newJson)
+                                                            else -> null
+                                                        }
+                                                        if (updated != null) {
+                                                            db.updatePageMeta(updated)
+                                                            bridge.onLocalPageMetaChanged(pid)
+                                                            dbVersion++
+                                                        }
+                                                    }
+                                                }
+                                                else -> Unit
                                             }
                                         },
                                         onOpenShareP2P = {
-                                            selectedSharePageId = pid
+                                            selectedSharePageId = if (remotePageIds.contains(pid)) {
+                                                allLocalPages.firstOrNull()?.id
+                                            } else {
+                                                pid
+                                            }
                                             showShareSheet = true
                                         },
                                         onSaveLocalCopy = { showSaveLocalCopyDialog = true },
                                         onDisconnectRemote = {
                                             remoteMeta?.let { rm ->
-                                                coordinator.disconnectFromSection(rm.sectionPageId)
-                                                activePageId = allLocalPages.firstOrNull()?.id
-                                                p2pVersion++
-                                                dbVersion++
+                                                disconnectRemoteSection(rm.sectionPageId)
                                             }
                                         },
                                         onBlockPresenceChanged = { blockId, caretOffset ->
-                                            scope.launch(Dispatchers.IO) {
-                                                coordinator.broadcastPresence(pid, blockId, caretOffset)
+                                            if (activePageIdRef.get() == pid) {
+                                                scope.launch(Dispatchers.IO) {
+                                                    coordinator.broadcastPresence(pid, blockId, caretOffset)
+                                                }
                                             }
                                         },
                                         onPickCoverPhoto = {
@@ -1107,6 +1354,28 @@ class MainActivity : ComponentActivity() {
                                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                             )
                                         },
+                                        onUpdatePageIcon = { newIcon ->
+                                            db.getPageMeta(pid)?.let { cur ->
+                                                db.updatePageMeta(cur.copy(icon = newIcon))
+                                                bridge.onLocalPageMetaChanged(pid)
+                                                dbVersion++
+                                            }
+                                        },
+                                        onUpdatePageBackground = { newBg ->
+                                            db.getPageMeta(pid)?.let { cur ->
+                                                db.updatePageMeta(cur.copy(background = newBg))
+                                                bridge.onLocalPageMetaChanged(pid)
+                                                dbVersion++
+                                            }
+                                        },
+                                        onUpdatePageCover = { newCover ->
+                                            db.getPageMeta(pid)?.let { cur ->
+                                                db.updatePageMeta(cur.copy(cover = newCover))
+                                                bridge.onLocalPageMetaChanged(pid)
+                                                dbVersion++
+                                            }
+                                        },
+                                        onDeletePage = { deleteLocalPage(pid) },
                                         resolveAssetFile = { hash -> assetStore.findAssetFile(hash) }
                                     )
                                 }
@@ -1177,7 +1446,7 @@ class MainActivity : ComponentActivity() {
                         // - Uniform ShellOuterGap = 12.dp on all outer and inter-panel edges
                         val outerGap = TabletIndexCardGeometry.shellOuterGap
                         val tabStripScrollState = rememberScrollState()
-                        val tabModels = remember(openTabs, activePageId, dbVersion, remotePageIds, palette) {
+                        val tabModels = remember(openTabs, activePageId, db, dbVersion, remotePageIds, palette, untitledStr, untitledDbStr) {
                             openTabs.map { tabId ->
                                 val tabMeta = db.getPageMeta(tabId)
                                 val tabBlock = db.getBlock(tabId)
@@ -1284,10 +1553,17 @@ class MainActivity : ComponentActivity() {
                                     hasActiveP2P = hasActiveP2P,
                                     onToggleCollapsed = { isSidebarCollapsed = !isSidebarCollapsed },
                                     onToggleExpand = { id ->
-                                        expandedIds = if (expandedIds.contains(id)) expandedIds - id else expandedIds + id
+                                        expandedIdsList = if (expandedIds.contains(id)) {
+                                            (expandedIds - id).toList()
+                                        } else {
+                                            (expandedIds + id).toList()
+                                        }
                                     },
                                     onSelectPage = selectPage,
                                     onCreatePage = createPage,
+                                    onDeletePage = deleteLocalPage,
+                                    onRenamePage = renameLocalPage,
+                                    onDuplicatePage = duplicateLocalPage,
                                     onDisconnectRemoteSection = disconnectRemoteSection,
                                     onOpenSearch = { destination = MainDestination.SEARCH },
                                     onOpenProfile = { showQuickAppearanceSheet = true },
@@ -1395,10 +1671,17 @@ class MainActivity : ComponentActivity() {
                                         expandedIds = expandedIds,
                                         openTabsCount = openTabs.size,
                                         onToggleExpand = { id ->
-                                            expandedIds = if (expandedIds.contains(id)) expandedIds - id else expandedIds + id
+                                            expandedIdsList = if (expandedIds.contains(id)) {
+                                                (expandedIds - id).toList()
+                                            } else {
+                                                (expandedIds + id).toList()
+                                            }
                                         },
                                         onSelectPage = selectPage,
                                         onCreatePage = createPage,
+                                        onDeletePage = deleteLocalPage,
+                                        onRenamePage = renameLocalPage,
+                                        onDuplicatePage = duplicateLocalPage,
                                         onDisconnectRemoteSection = disconnectRemoteSection,
                                         onOpenTabSwitcher = {
                                             scope.launch { drawerState.close() }
@@ -1560,9 +1843,10 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    // Editor Share Bottom Sheet (2-tap human flow)
+                    // Editor Share Bottom Sheet (2-tap human flow) — always binds strictly to a LOCAL page
                     val currentSharePage = remember(selectedSharePageId, activePageId, dbVersion, allLocalPages) {
-                        (selectedSharePageId ?: activePageId)?.let { id -> db.getPageMeta(id) }
+                        val preferredId = selectedSharePageId ?: activePageId
+                        preferredId?.let { id -> allLocalPages.firstOrNull { it.id == id } }
                             ?: allLocalPages.firstOrNull()
                     }
                     if (showShareSheet && currentSharePage != null) {
@@ -1602,7 +1886,7 @@ class MainActivity : ComponentActivity() {
                             onSendToPeer = handleSendToPeer,
                             onEnsurePageSharedForQr = { page, access ->
                                 scope.launch(Dispatchers.IO) {
-                                    ensureLocalSectionShared(page, access)
+                                    ensureLocalSectionShared(page, access, true)
                                     withContext(Dispatchers.Main) { p2pVersion++ }
                                 }
                             },
@@ -1694,18 +1978,29 @@ class MainActivity : ComponentActivity() {
                                 forkProgressText = ctx.getString(DsR.string.p2p_fork_saving)
                                 scope.launch(Dispatchers.IO) {
                                     runCatching {
-                                        P2PForkService.saveLocalFork(
+                                        P2PForkService.saveLocalForkWithStages(
                                             destDb = db,
                                             coordinator = coordinator,
                                             sectionPageId = forkRemoteMeta.sectionPageId,
                                             rootPageId = forkPage.id,
                                             includeSubpages = includeSubpages,
-                                            targetParentPageId = targetParentId
-                                        ) { done, total, status ->
-                                            val pct = if (total > 0) (done * 100 / total).coerceIn(0, 100) else -1
-                                            P2PForegroundService.start(ctx, status, pct)
-                                            scope.launch(Dispatchers.Main) { forkProgressText = status }
-                                        }
+                                            targetParentPageId = targetParentId,
+                                            onStageProgress = { done, total, stage ->
+                                                val localizedStatus = when (stage) {
+                                                    ForkProgressStage.RequestingSnapshot ->
+                                                        ctx.getString(DsR.string.p2p_fork_requesting)
+                                                    is ForkProgressStage.VerifyingAsset ->
+                                                        ctx.getString(DsR.string.p2p_fork_verifying_fmt, stage.current, stage.total)
+                                                    is ForkProgressStage.DownloadingAsset ->
+                                                        ctx.getString(DsR.string.p2p_fork_downloading_fmt, stage.fileName, stage.percent)
+                                                    ForkProgressStage.SavingCopy ->
+                                                        ctx.getString(DsR.string.p2p_fork_saving)
+                                                }
+                                                val pct = if (total > 0) (done * 100 / total).coerceIn(0, 100) else -1
+                                                P2PForegroundService.start(ctx, localizedStatus, pct)
+                                                scope.launch(Dispatchers.Main) { forkProgressText = localizedStatus }
+                                            }
+                                        )
                                     }.onSuccess { res ->
                                         withContext(Dispatchers.Main) {
                                             isSavingFork = false
@@ -1738,15 +2033,16 @@ class MainActivity : ComponentActivity() {
 
                     // Compact Tab Switcher Sheet (phones)
                     if (showTabSwitcherSheet) {
+                        val tabSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
                         ModalBottomSheet(
                             onDismissRequest = { showTabSwitcherSheet = false },
+                            sheetState = tabSheetState,
                             containerColor = palette.elevatedMenuSurface,
                             contentColor = palette.inkPrimary
                         ) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .navigationBarsPadding()
                                     .padding(horizontal = 20.dp, vertical = 12.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
@@ -1756,52 +2052,75 @@ class MainActivity : ComponentActivity() {
                                     fontWeight = FontWeight.Bold,
                                     color = palette.inkPrimary
                                 )
-                                openTabs.forEach { tabId ->
-                                    val meta = db.getPageMeta(tabId)
-                                    val isRemote = remotePageIds.contains(tabId)
-                                    ListItem(
-                                        headlineContent = {
-                                            Text(
-                                                text = SkaldaLocaleManager.resolveDisplayTitle(meta?.title, untitledStr),
-                                                color = palette.inkPrimary,
-                                                fontWeight = FontWeight.Medium
-                                            )
-                                        },
-                                        leadingContent = {
-                                            if (isRemote) {
-                                                Icon(
-                                                    Icons.Outlined.WifiTethering,
-                                                    contentDescription = stringResource(DsR.string.p2p_shared_over_network),
-                                                    tint = palette.accentText
+                                LazyColumn(
+                                    modifier = Modifier.heightIn(max = 420.dp),
+                                    contentPadding = PaddingValues(
+                                        bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp
+                                    ),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    items(openTabs, key = { it }) { tabId ->
+                                        val meta = db.getPageMeta(tabId)
+                                        val isTabDb = db.getBlock(tabId)?.type == BlockType.DATABASE
+                                        val isRemote = remotePageIds.contains(tabId)
+                                        val isActiveTab = tabId == activePageId
+                                        val rowBg = if (isActiveTab) palette.accentContainer else Color.Transparent
+                                        val rowInk = if (isActiveTab) palette.onAccentContainer else palette.inkPrimary
+                                        val rowMuted = if (isActiveTab) palette.onAccentContainer else palette.inkSecondary
+                                        val displayIcon = meta?.icon?.takeIf { it.isNotBlank() && !it.startsWith("asset:") }
+                                            ?: if (isTabDb) "🗂️" else "📄"
+                                        ListItem(
+                                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                            headlineContent = {
+                                                Text(
+                                                    text = SkaldaLocaleManager.resolveDisplayTitle(
+                                                        meta?.title,
+                                                        untitledStr,
+                                                        isTabDb,
+                                                        untitledDbStr
+                                                    ),
+                                                    color = rowInk,
+                                                    fontWeight = if (isActiveTab) FontWeight.Bold else FontWeight.Medium,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
-                                            } else {
-                                                Text(meta?.icon ?: "📄")
-                                            }
-                                        },
-                                        trailingContent = {
-                                            if (openTabs.size > 1) {
-                                                IconButton(onClick = {
-                                                    val remaining = openTabs - tabId
-                                                    openTabs = remaining
-                                                    if (activePageId == tabId) activePageId = remaining.firstOrNull()
-                                                }) {
+                                            },
+                                            leadingContent = {
+                                                if (isRemote) {
                                                     Icon(
-                                                        Icons.Outlined.Close,
-                                                        contentDescription = stringResource(DsR.string.nav_close_tab),
-                                                        tint = palette.inkSecondary
+                                                        Icons.Outlined.WifiTethering,
+                                                        contentDescription = stringResource(DsR.string.p2p_shared_over_network),
+                                                        tint = if (isActiveTab) palette.onAccentContainer else palette.accentText
                                                     )
+                                                } else {
+                                                    Text(displayIcon)
                                                 }
-                                            }
-                                        },
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(16.dp))
-                                            .clickable {
-                                                showTabSwitcherSheet = false
-                                                selectPage(tabId)
-                                            }
-                                    )
+                                            },
+                                            trailingContent = {
+                                                if (openTabs.size > 1) {
+                                                    IconButton(onClick = {
+                                                        val remaining = openTabs - tabId
+                                                        openTabs = remaining
+                                                        if (activePageId == tabId) activePageId = remaining.firstOrNull()
+                                                    }) {
+                                                        Icon(
+                                                            Icons.Outlined.Close,
+                                                            contentDescription = stringResource(DsR.string.nav_close_tab),
+                                                            tint = rowMuted
+                                                        )
+                                                    }
+                                                }
+                                            },
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(16.dp))
+                                                .background(rowBg)
+                                                .clickable {
+                                                    showTabSwitcherSheet = false
+                                                    selectPage(tabId)
+                                                }
+                                        )
+                                    }
                                 }
-                                Spacer(Modifier.height(12.dp))
                             }
                         }
                     }
@@ -1810,14 +2129,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun stripStarterSlotProp(propsJson: String): String {
+        val cleaned = propsJson
+            .replace(Regex(""""starter_slot"\s*:\s*"[^"]*"\s*,?\s*"""), "")
+            .replace(Regex(""",\s*}"""), "}")
+            .trim()
+        return if (cleaned.isEmpty() || cleaned == "{,}") "{}" else cleaned
+    }
+
     /**
      * Translates the default starter page & starter blocks live when the user switches languages,
-     * without ever overwriting pages or blocks that the user edited.
+     * without ever overwriting pages or blocks that the user edited or checked.
      */
     private fun localizeUntouchedStarterContent(db: WorkspaceDatabase, localizedCtx: Context): Boolean {
-        val knownDefaultTitles = rememberKnownStarterTitles(localizedCtx)
-        val legacyWelcome = "Welcome to Skalda for Android (One UI 9 + Android 16)."
-        val legacyTodo = "Try typing '/' to insert blocks or open LAN P2P to collaborate with Windows."
+        val knownDefaultTitles = collectKnownLocalizedStrings(localizedCtx, DsR.string.starter_page_title) + "Getting Started"
+        val knownWelcomes = collectKnownLocalizedStrings(localizedCtx, DsR.string.starter_callout_welcome) +
+            "Welcome to Skalda for Android (One UI 9 + Android 16)."
+        val knownSlashes = collectKnownLocalizedStrings(localizedCtx, DsR.string.starter_todo_slash) +
+            "Try typing '/' to insert blocks or open LAN P2P to collaborate with Windows."
+        val knownP2ps = collectKnownLocalizedStrings(localizedCtx, DsR.string.starter_todo_p2p)
 
         var updated = false
 
@@ -1850,22 +2180,23 @@ class MainActivity : ComponentActivity() {
 
             val childBlocks = db.getPageBlocks(node.page.id)
             for (cb in childBlocks) {
+                val isChecked = cb.propsJson.contains("\"checked\":true")
                 when {
-                    cb.propsJson.contains("\"starter_slot\":\"welcome\"") || cb.plainText == legacyWelcome -> {
+                    cb.propsJson.contains("\"starter_slot\":\"welcome\"") && knownWelcomes.contains(cb.plainText) -> {
                         val target = localizedCtx.getString(DsR.string.starter_callout_welcome)
                         if (cb.plainText != target) {
                             db.updateBlock(cb.id, content = listOf(RichTextSpan(target)), propsJson = """{"starter_slot":"welcome"}""")
                             updated = true
                         }
                     }
-                    cb.propsJson.contains("\"starter_slot\":\"slash\"") || cb.plainText == legacyTodo -> {
+                    cb.propsJson.contains("\"starter_slot\":\"slash\"") && !isChecked && knownSlashes.contains(cb.plainText) -> {
                         val target = localizedCtx.getString(DsR.string.starter_todo_slash)
                         if (cb.plainText != target) {
                             db.updateBlock(cb.id, content = listOf(RichTextSpan(target)), propsJson = """{"starter_slot":"slash","checked":false}""")
                             updated = true
                         }
                     }
-                    cb.propsJson.contains("\"starter_slot\":\"p2p\"") -> {
+                    cb.propsJson.contains("\"starter_slot\":\"p2p\"") && !isChecked && knownP2ps.contains(cb.plainText) -> {
                         val target = localizedCtx.getString(DsR.string.starter_todo_p2p)
                         if (cb.plainText != target) {
                             db.updateBlock(cb.id, content = listOf(RichTextSpan(target)), propsJson = """{"starter_slot":"p2p","checked":false}""")
@@ -1878,12 +2209,11 @@ class MainActivity : ComponentActivity() {
         return updated
     }
 
-    private fun rememberKnownStarterTitles(base: Context): Set<String> {
+    private fun collectKnownLocalizedStrings(base: Context, resId: Int): Set<String> {
         val set = HashSet<String>()
-        set.add("Getting Started")
         for (loc in SkaldaLocaleManager.SUPPORTED_LOCALES) {
             val c = SkaldaLocaleManager.wrapContext(base, loc.tag)
-            set.add(c.getString(DsR.string.starter_page_title))
+            set.add(c.getString(resId))
         }
         return set
     }

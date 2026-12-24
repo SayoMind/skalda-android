@@ -837,7 +837,7 @@ fun HumanShareFlowContent(
 
     // Unified QR Pairing Sheet
     if (showQrSheet) {
-        val qrPayload = remember(localIdentity, primaryIp, localPort, selectedPage) {
+        val qrPayload = remember(localIdentity, primaryIp, localPort, selectedPage, untitledStr) {
             if (localIdentity != null && primaryIp.isNotBlank() && primaryIp != "127.0.0.1") {
                 P2PQrPayload.buildUri(
                     host = primaryIp,
@@ -862,8 +862,10 @@ fun HumanShareFlowContent(
 
     // Quick Share Format Picker Sheet (.skalda.zip or .md)
     if (showQuickShareMenu) {
+        val quickShareSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
             onDismissRequest = { showQuickShareMenu = false },
+            sheetState = quickShareSheetState,
             containerColor = palette.elevatedMenuSurface,
             contentColor = palette.inkPrimary
         ) {
@@ -945,8 +947,10 @@ fun SharePageBottomSheet(
     onDismiss: () -> Unit
 ) {
     val palette = LocalSkaldaPalette.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = sheetState,
         containerColor = palette.canvasBg,
         contentColor = palette.inkPrimary
     ) {

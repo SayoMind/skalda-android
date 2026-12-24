@@ -17,6 +17,7 @@
 -keep class com.skalda.core.p2p.** { *; }
 -keep class com.skalda.core.storage.BackupManifest { *; }
 -keep class com.skalda.core.storage.AssetChunkManifest { *; }
+-keep class com.skalda.core.storage.AssetChunkEntry { *; }
 -keep class com.skalda.feature.workspace.** { *; }
 -keepclassmembers class * {
     @kotlinx.serialization.SerialName <fields>;

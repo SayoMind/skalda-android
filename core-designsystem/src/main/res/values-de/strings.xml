@@ -229,4 +229,21 @@
     <string name="toast_fork_saved_fmt">Kopie gespeichert (%1$d Seiten)</string>
     <string name="toast_fork_failed_fmt">Kopie fehlgeschlagen: %1$s</string>
     <string name="toast_kicked_fmt">Eigentümer hat die Freigabe beendet</string>
+    <string name="action_rename">Umbenennen</string>
+    <string name="action_duplicate">Duplizieren</string>
+    <string name="action_delete_page">In den Papierkorb</string>
+    <string name="editor_page_style_title">Symbol &amp; Seitenfarbe</string>
+    <string name="editor_pick_icon">Seitensymbol</string>
+    <string name="editor_page_color">Seitenhintergrund</string>
+    <string name="editor_color_default">Standard</string>
+    <string name="editor_cover_picker_title">Seiten-Titelbild</string>
+    <string name="editor_cover_upload_photo">Foto auswählen</string>
+    <string name="editor_cover_gradients">Farbverläufe</string>
+    <string name="editor_cover_solid_colors">Einfarbig</string>
+    <string name="editor_cover_remove">Titelbild entfernen</string>
+    <string name="p2p_fork_requesting">Schnappschuss vom Host wird angefordert…</string>
+    <string name="p2p_fork_verifying_fmt">Datei %1$d/%2$d wird geprüft…</string>
+    <string name="p2p_fork_downloading_fmt">%1$s wird heruntergeladen (%2$d%%)…</string>
+    <string name="db_edit_value_title_fmt">%1$s bearbeiten</string>
+    <string name="editor_more_actions">Weitere Aktionen</string>
 </resources>

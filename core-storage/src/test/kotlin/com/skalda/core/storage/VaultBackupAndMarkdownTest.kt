@@ -153,4 +153,38 @@ class VaultBackupAndMarkdownTest {
             assertTrue(exported.contains("println(\"Skalda\")"))
         }
     }
+
+    @Test
+    fun restoreBackup_cleansStaleWalAndShmSidecars() {
+        val vaultDir = Files.createTempDirectory("skalda-wal-src-").toFile()
+        val restoreDir = Files.createTempDirectory("skalda-wal-dst-").toFile()
+        try {
+            File(vaultDir, "vault.json").writeText("""{"formatVersion":1,"name":"Test","id":"v1"}""")
+            val dbFile = File(vaultDir, "skalda.db")
+            val zipBytes = ByteArrayOutputStream()
+            StorageTestJdbcDriver(dbFile.absolutePath).use { driver ->
+                val db = WorkspaceDatabase(driver)
+                db.createPage("Restored OK")
+                VaultBackupService.exportBackup(vaultDir, db, zipBytes)
+            }
+
+            // Plant stale WAL/SHM sidecars in destination vault before restore
+            val staleWal = File(restoreDir, "skalda.db-wal").apply { writeText("STALE_WAL_GARBAGE") }
+            val staleShm = File(restoreDir, "skalda.db-shm").apply { writeText("STALE_SHM_GARBAGE") }
+            assertTrue(staleWal.exists() && staleShm.exists())
+
+            VaultBackupService.restoreBackup(ByteArrayInputStream(zipBytes.toByteArray()), restoreDir)
+
+            assertTrue(!staleWal.exists())
+            assertTrue(!staleShm.exists())
+            assertTrue(File(restoreDir, "skalda.db").exists())
+            StorageTestJdbcDriver(File(restoreDir, "skalda.db").absolutePath).use { restoredDriver ->
+                val restoredDb = WorkspaceDatabase(restoredDriver)
+                assertTrue(restoredDb.getPageTree().any { it.page.title == "Restored OK" })
+            }
+        } finally {
+            vaultDir.deleteRecursively()
+            restoreDir.deleteRecursively()
+        }
+    }
 }

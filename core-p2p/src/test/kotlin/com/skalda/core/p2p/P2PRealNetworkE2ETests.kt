@@ -680,4 +680,134 @@ class P2PRealNetworkE2ETests {
             host.close()
         }
     }
+
+    @Test
+    fun kickRevoke_synchronouslyPurgesRemotePagesAndNeverEntersReconnectLoop() = runBlocking {
+        val host = createNode("HostKick", "Desktop")
+        val guest = createNode("GuestKick", "Phone")
+        try {
+            guest.coordinator.reconnectBackoffDelaysMs = listOf(150L, 300L)
+            val page = host.db.createPage("Secret Plan")
+            val block = host.db.insertBlock(page.id, content = listOf(RichTextSpan("Top secret")))
+
+            host.coordinator.startHost(0)
+            val policy = SharePolicy(page.id, page.title)
+            policy.approvePeer(guest.profile.keyFingerprint, ShareAccessLevel.EDIT)
+            host.coordinator.shareSection(policy)
+            host.bridge.seedSectionSnapshot(page.id, emitInitialOps = true)
+
+            guest.coordinator.connectToPeer("127.0.0.1", host.coordinator.boundPort, page.id)
+            awaitCondition { guest.db.getBlock(block.id)?.plainText == "Top secret" && guest.bridge.isRemotePage(page.id) }
+
+            val sid = host.coordinator.getActiveSessions().single().sessionId
+            host.coordinator.kickPeer(sid, "Revoked")
+
+            // Must synchronously clean up remoteSections & purge SQLite without entering RECONNECTING
+            awaitCondition(timeoutMs = 3_000L) {
+                guest.coordinator.getRemoteSections().isEmpty() &&
+                    guest.coordinator.getRemoteSectionStatus(page.id) == RemoteSectionStatus.OFFLINE &&
+                    guest.db.getBlock(block.id) == null
+            }
+
+            // Wait past reconnect backoff delays -> must stay OFFLINE and never reconnect or trigger pending requests on host
+            delay(500L)
+            assertEquals(RemoteSectionStatus.OFFLINE, guest.coordinator.getRemoteSectionStatus(page.id))
+            assertTrue(guest.coordinator.getRemoteSections().isEmpty())
+            assertTrue(host.coordinator.getPendingRequests().isEmpty())
+        } finally {
+            guest.close()
+            host.close()
+        }
+    }
+
+    @Test
+    fun p2pSecurityIsolation_blocksUnauthenticatedChunkReadsAndCrossSectionForkOrSnapshot() = runBlocking {
+        val host = createNode("SecHost", "Desktop")
+        val guest = createNode("SecGuest", "Phone")
+        try {
+            val publicPage = host.db.createPage("Public Section")
+            val privatePage = host.db.createPage("Private Vault Page")
+            val privateBlock = host.db.insertBlock(privatePage.id, content = listOf(RichTextSpan("Private Secret")))
+            val secretBytes = "private-binary-asset".toByteArray()
+            val secretAsset = host.assets.storeStream(secretBytes.inputStream(), "secret.txt", "text/plain")
+            host.db.upsertAssetMeta(secretAsset)
+
+            host.coordinator.startHost(0)
+            val policy = SharePolicy(publicPage.id, publicPage.title)
+            policy.approvePeer(guest.profile.keyFingerprint, ShareAccessLevel.EDIT)
+            host.coordinator.shareSection(policy)
+            host.bridge.seedSectionSnapshot(publicPage.id, emitInitialOps = true)
+
+            // 1. Unauthenticated raw peer completes Ed25519 handshake WITHOUT AccessRequest -> chunk manifest must be ignored (timeout)
+            val unauthConn = P2PPeerClient.connect(
+                host = "127.0.0.1",
+                port = host.coordinator.boundPort,
+                localIdentity = guest.coordinator.getLocalIdentity()!!,
+                privateSeed = guest.seed
+            )
+            unauthConn.startReceiveLoop()
+            val unauthResp = runCatching {
+                unauthConn.request(
+                    P2PMessage.create(P2PMessageType.CHUNK_MANIFEST_REQUEST, ChunkManifestRequestPayload(secretAsset.hash)),
+                    timeoutMs = 500L
+                )
+            }.getOrNull()
+            unauthConn.close()
+            assertNull("Unauthenticated peer must NOT receive chunk manifest", unauthResp)
+
+            // 2. Admitted guest on publicPage tries to fork privatePage -> must be denied
+            guest.coordinator.connectToPeer("127.0.0.1", host.coordinator.boundPort, publicPage.id)
+            awaitCondition { guest.bridge.isRemotePage(publicPage.id) }
+
+            val forkAttempt = guest.coordinator.requestSectionFork(publicPage.id, privatePage.id, includeSubpages = true)
+            assertNotNull(forkAttempt)
+            assertFalse("Cross-section fork of privatePage must be denied", forkAttempt!!.found)
+
+            // 3. Admitted guest tries to inject CRDT op targeting privatePage's section -> must be ignored by host
+            guest.coordinator.crdt.createPageMetaUpdate(
+                privatePage.id, privatePage.id, "title", "PWNED",
+                guest.profile.id, guest.profile.displayName
+            )
+            delay(300L)
+            assertEquals("Private Vault Page", host.db.getPageMeta(privatePage.id)?.title)
+            assertEquals("Private Secret", host.db.getBlock(privateBlock.id)?.plainText)
+        } finally {
+            guest.close()
+            host.close()
+        }
+    }
+
+    @Test
+    fun sharePolicySinglePageScope_excludesSubpages_andChunkSyncPreservesExtensionWithoutDot() = runBlocking {
+        val host = createNode("ScopeHost", "PC")
+        val guest = createNode("ScopeGuest", "Phone")
+        try {
+            val parent = host.db.createPage("Parent Only")
+            val child = host.db.createPage("Hidden Child", parentId = parent.id)
+            val treeSingle = P2PForkService.buildSectionTree(host.db, parent.id, includeSubpages = false)
+            assertEquals(listOf(parent.id), treeSingle.map { it.pageId })
+
+            // Verify chunk sync preserves `ext` when `originalName` lacks a file extension (BUG-25)
+            val imgBytes = ByteArray(1024) { (it % 127).toByte() }
+            val expectedHash = MessageDigest.getInstance("SHA-256").digest(imgBytes).joinToString("") { "%02x".format(it) }
+            val storedOnHost = host.assets.storeStream(imgBytes.inputStream(), "cover.jpg", "image/jpeg")
+            host.db.upsertAssetMeta(storedOnHost)
+
+            val guestCs = guest.coordinator.chunkSync!!
+            val synced = guestCs.syncAsset(
+                assetHash = expectedHash,
+                requestManifest = { req ->
+                    host.coordinator.chunkSync!!.handleManifestRequest(req).copy(originalName = "cover", ext = "jpg")
+                },
+                requestChunk = { req -> host.coordinator.chunkSync!!.handleChunkDataRequest(req) }
+            )
+            assertNotNull(synced)
+            assertEquals("jpg", synced!!.ext)
+            assertTrue(guest.assets.findAssetFile(expectedHash)?.name?.endsWith(".jpg") == true)
+            assertNotNull(host.db.getBlock(child.id))
+        } finally {
+            guest.close()
+            host.close()
+        }
+    }
 }

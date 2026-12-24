@@ -85,15 +85,18 @@ class P2PForegroundService : Service() {
             builder.setProgress(100, progress, false)
         }
 
-        runCatching {
+        val started = runCatching {
             val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
             } else {
                 0
             }
             ServiceCompat.startForeground(this, NOTIF_ID, builder.build(), fgsType)
+        }.isSuccess
+        if (!started) {
+            stopSelf()
         }
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     private fun ensureChannel() {

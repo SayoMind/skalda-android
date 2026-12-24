@@ -229,4 +229,21 @@
     <string name="toast_fork_saved_fmt">تم حفظ النسخة (%1$d صفحات)</string>
     <string name="toast_fork_failed_fmt">تعذر حفظ النسخة: %1$s</string>
     <string name="toast_kicked_fmt">أنهى المالك الوصول المشترك</string>
+    <string name="action_rename">إعادة تسمية</string>
+    <string name="action_duplicate">تكرار</string>
+    <string name="action_delete_page">نقل إلى سلة المهملات</string>
+    <string name="editor_page_style_title">الأيقونة ولون الصفحة</string>
+    <string name="editor_pick_icon">أيقونة الصفحة</string>
+    <string name="editor_page_color">خلفية الصفحة</string>
+    <string name="editor_color_default">افتراضي</string>
+    <string name="editor_cover_picker_title">غلاف الصفحة</string>
+    <string name="editor_cover_upload_photo">اختيار صورة</string>
+    <string name="editor_cover_gradients">تدرجات</string>
+    <string name="editor_cover_solid_colors">ألوان ثابتة</string>
+    <string name="editor_cover_remove">إزالة الغلاف</string>
+    <string name="p2p_fork_requesting">جارٍ طلب لقطة من المضيف…</string>
+    <string name="p2p_fork_verifying_fmt">جارٍ التحقق من الملف %1$d/%2$d…</string>
+    <string name="p2p_fork_downloading_fmt">جارٍ تنزيل %1$s (%2$d%%)…</string>
+    <string name="db_edit_value_title_fmt">تعديل %1$s</string>
+    <string name="editor_more_actions">مزيد من الإجراءات</string>
 </resources>

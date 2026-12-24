@@ -229,4 +229,21 @@
     <string name="toast_fork_saved_fmt">Копия сохранена (страниц: %1$d)</string>
     <string name="toast_fork_failed_fmt">Не удалось сохранить копию: %1$s</string>
     <string name="toast_kicked_fmt">Владелец закрыл доступ к странице</string>
+    <string name="action_rename">Переименовать</string>
+    <string name="action_duplicate">Дублировать</string>
+    <string name="action_delete_page">В корзину</string>
+    <string name="editor_page_style_title">Иконка и цвет страницы</string>
+    <string name="editor_pick_icon">Иконка страницы</string>
+    <string name="editor_page_color">Фон страницы</string>
+    <string name="editor_color_default">По умолчанию</string>
+    <string name="editor_cover_picker_title">Обложка страницы</string>
+    <string name="editor_cover_upload_photo">Выбрать фото</string>
+    <string name="editor_cover_gradients">Градиенты</string>
+    <string name="editor_cover_solid_colors">Сплошной цвет</string>
+    <string name="editor_cover_remove">Удалить обложку</string>
+    <string name="p2p_fork_requesting">Запрос снимка с хоста…</string>
+    <string name="p2p_fork_verifying_fmt">Проверка файла %1$d/%2$d…</string>
+    <string name="p2p_fork_downloading_fmt">Загрузка %1$s (%2$d%%)…</string>
+    <string name="db_edit_value_title_fmt">Изменить: %1$s</string>
+    <string name="editor_more_actions">Ещё</string>
 </resources>

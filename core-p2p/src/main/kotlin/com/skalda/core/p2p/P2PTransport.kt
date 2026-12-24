@@ -6,6 +6,7 @@ import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
 import com.skalda.core.storage.AssetStore
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.bouncycastle.asn1.x500.X500Name
@@ -15,12 +16,15 @@ import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder
 import org.bouncycastle.operator.ContentSigner
 import java.io.*
 import java.math.BigInteger
+import java.net.ConnectException
 import java.net.DatagramPacket
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.MulticastSocket
+import java.net.NoRouteToHostException
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.security.*
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
@@ -49,6 +53,8 @@ class AndroidNsdDiscovery(private val context: Context) {
 
     private var multicastScope: CoroutineScope? = null
     private var multicastSocket: MulticastSocket? = null
+    @Volatile private var joinedInterfaceName: String? = null
+    private var nsdResolveQueue: Channel<NsdServiceInfo>? = null
     private val discoveredMap = ConcurrentHashMap<String, DiscoveredPeer>()
 
     @Volatile private var localIdentityProvider: (() -> PeerIdentity?)? = null
@@ -122,49 +128,73 @@ class AndroidNsdDiscovery(private val context: Context) {
             }
         }
 
-        // 1. Android NSD Browser
+        // 1. Android NSD Browser (serialized resolve queue prevents FAILURE_ALREADY_ACTIVE on Android)
+        val resolveChannel = Channel<NsdServiceInfo>(Channel.UNLIMITED)
+        nsdResolveQueue = resolveChannel
+        val resolveScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        multicastScope = resolveScope
+
+        resolveScope.launch {
+            for (service in resolveChannel) {
+                val done = CompletableDeferred<Unit>()
+                val submitted = runCatching {
+                    @Suppress("DEPRECATION")
+                    nsdManager.resolveService(service, object : NsdManager.ResolveListener {
+                        override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
+                            done.complete(Unit)
+                        }
+
+                        override fun onServiceResolved(resolved: NsdServiceInfo) {
+                            try {
+                                @Suppress("DEPRECATION")
+                                val addr = resolved.host
+                                if (addr !is Inet4Address || addr.isLoopbackAddress) return
+                                val host = addr.hostAddress ?: return
+                                if (host.startsWith("169.254.")) return
+
+                                val attrs = runCatching { resolved.attributes }.getOrNull().orEmpty()
+                                fun attrStr(k: String): String =
+                                    attrs[k]?.let { String(it, Charsets.UTF_8) }?.trim().orEmpty()
+
+                                val fp = attrStr("fp")
+                                val localId = localIdentityProvider?.invoke()
+                                if (localId != null) {
+                                    if (fp.isNotEmpty() && fp.equals(localId.keyFingerprint, ignoreCase = true)) return
+                                    if (host == P2PNetworkInterfaceHelper.getPrimaryLanIp() && resolved.port == (localPortProvider?.invoke() ?: 0)) return
+                                }
+
+                                val displayName = attrStr("name").ifBlank { resolved.serviceName }
+                                val pid = attrStr("pid").ifBlank { resolved.serviceName }
+                                val dev = attrStr("dev")
+                                val secs = attrStr("sec").split(',').map { it.trim() }.filter { it.isNotEmpty() }
+
+                                val peer = DiscoveredPeer(
+                                    peerId = pid,
+                                    displayName = displayName,
+                                    host = host,
+                                    port = resolved.port,
+                                    keyFingerprint = fp,
+                                    sharedSectionIds = secs,
+                                    deviceName = dev,
+                                    lastSeenUtcMs = System.currentTimeMillis()
+                                )
+                                recordDiscoveredPeer(peer, onPeerFound)
+                            } finally {
+                                done.complete(Unit)
+                            }
+                        }
+                    })
+                }.isSuccess
+                if (submitted) {
+                    withTimeoutOrNull(3_000L) { done.await() }
+                }
+            }
+        }
+
         val listener = object : NsdManager.DiscoveryListener {
             override fun onDiscoveryStarted(regType: String) {}
             override fun onServiceFound(service: NsdServiceInfo) {
-                @Suppress("DEPRECATION")
-                nsdManager.resolveService(service, object : NsdManager.ResolveListener {
-                    override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {}
-                    override fun onServiceResolved(resolved: NsdServiceInfo) {
-                        @Suppress("DEPRECATION")
-                        val addr = resolved.host
-                        if (addr !is Inet4Address || addr.isLoopbackAddress) return
-                        val host = addr.hostAddress ?: return
-                        if (host.startsWith("169.254.")) return
-
-                        val attrs = runCatching { resolved.attributes }.getOrNull().orEmpty()
-                        fun attrStr(k: String): String =
-                            attrs[k]?.let { String(it, Charsets.UTF_8) }?.trim().orEmpty()
-
-                        val fp = attrStr("fp")
-                        val localId = localIdentityProvider?.invoke()
-                        if (localId != null) {
-                            if (fp.isNotEmpty() && fp.equals(localId.keyFingerprint, ignoreCase = true)) return
-                            if (host == P2PNetworkInterfaceHelper.getPrimaryLanIp() && resolved.port == (localPortProvider?.invoke() ?: 0)) return
-                        }
-
-                        val displayName = attrStr("name").ifBlank { resolved.serviceName }
-                        val pid = attrStr("pid").ifBlank { resolved.serviceName }
-                        val dev = attrStr("dev")
-                        val secs = attrStr("sec").split(',').map { it.trim() }.filter { it.isNotEmpty() }
-
-                        val peer = DiscoveredPeer(
-                            peerId = pid,
-                            displayName = displayName,
-                            host = host,
-                            port = resolved.port,
-                            keyFingerprint = fp,
-                            sharedSectionIds = secs,
-                            deviceName = dev,
-                            lastSeenUtcMs = System.currentTimeMillis()
-                        )
-                        recordDiscoveredPeer(peer, onPeerFound)
-                    }
-                })
+                resolveChannel.trySend(service)
             }
 
             override fun onServiceLost(service: NsdServiceInfo) {}
@@ -180,7 +210,7 @@ class AndroidNsdDiscovery(private val context: Context) {
         }
 
         // 2. Wire-compatible Multicast mDNS Browser & Announcer (224.0.0.251:5353 for Windows + Android)
-        startMulticastMdnsLoop(onPeerFound, onError)
+        startMulticastMdnsLoop(resolveScope, onPeerFound, onError)
     }
 
     fun triggerImmediateAnnounce() {
@@ -220,11 +250,10 @@ class AndroidNsdDiscovery(private val context: Context) {
     }
 
     private fun startMulticastMdnsLoop(
+        scope: CoroutineScope,
         onPeerFound: (DiscoveredPeer) -> Unit,
         onError: (String) -> Unit
     ) {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        multicastScope = scope
         scope.launch {
             val group = runCatching { InetAddress.getByName(MdnsPacketCodec.MDNS_GROUP) }.getOrNull() ?: return@launch
             val sock = runCatching {
@@ -240,19 +269,23 @@ class AndroidNsdDiscovery(private val context: Context) {
             }
 
             multicastSocket = sock
+            runCatching { P2PNetworkInterfaceHelper.defaultDatagramBinder?.invoke(sock) }
             runCatching {
                 val lanIf = P2PNetworkInterfaceHelper.findLanNetworkInterface()
                 if (lanIf != null) {
                     sock.networkInterface = lanIf
                     sock.joinGroup(InetSocketAddress(group, MdnsPacketCodec.MDNS_PORT), lanIf)
+                    joinedInterfaceName = lanIf.name
                 } else {
                     @Suppress("DEPRECATION")
                     sock.joinGroup(group)
+                    joinedInterfaceName = null
                 }
             }.onFailure {
                 runCatching {
                     @Suppress("DEPRECATION")
                     sock.joinGroup(group)
+                    joinedInterfaceName = null
                 }
             }
 
@@ -300,12 +333,17 @@ class AndroidNsdDiscovery(private val context: Context) {
         if (sock.isClosed) return
         val group = runCatching { InetAddress.getByName(MdnsPacketCodec.MDNS_GROUP) }.getOrNull() ?: return
 
-        // Re-bind multicast interface if Wi-Fi / Hotspot interface changed dynamically
+        // Re-bind & re-join multicast IGMP group if Wi-Fi / Hotspot interface changed dynamically
         runCatching {
             val primaryIp = P2PNetworkInterfaceHelper.getPrimaryLanIp()
             val lanIf = P2PNetworkInterfaceHelper.findLanNetworkInterface(primaryIp)
             if (lanIf != null) {
                 sock.networkInterface = lanIf
+                if (joinedInterfaceName != lanIf.name) {
+                    runCatching { P2PNetworkInterfaceHelper.defaultDatagramBinder?.invoke(sock) }
+                    runCatching { sock.joinGroup(InetSocketAddress(group, MdnsPacketCodec.MDNS_PORT), lanIf) }
+                    joinedInterfaceName = lanIf.name
+                }
             }
         }
 
@@ -340,8 +378,11 @@ class AndroidNsdDiscovery(private val context: Context) {
             runCatching { nsdManager.stopServiceDiscovery(listener) }
         }
         discoveryListener = null
+        nsdResolveQueue?.close()
+        nsdResolveQueue = null
         multicastScope?.cancel()
         multicastScope = null
+        joinedInterfaceName = null
         runCatching { multicastSocket?.close() }
         multicastSocket = null
         multicastLock?.let { lock ->
@@ -458,7 +499,7 @@ internal object RawWebSocketFraming {
                     length = (length shl 8) or readByteOrEof(input).toLong()
                 }
             }
-            if (length < 0 || assembled.size() + length > MAX_MESSAGE_BYTES) {
+            if (length < 0L || length > MAX_MESSAGE_BYTES.toLong() || assembled.size().toLong() > MAX_MESSAGE_BYTES.toLong() - length) {
                 throw IOException("P2P WebSocket frame exceeds 8 MiB limit.")
             }
             val maskKey = if (masked) readExact(input, 4) else null
@@ -609,7 +650,8 @@ class P2PConnection internal constructor(
     private val disconnectedRaised = AtomicBoolean(false)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var receiveJob: Job? = null
-    private var heartbeatJob: Job? = null
+    private var watchdogJob: Job? = null
+    private var pingJob: Job? = null
     @Volatile private var lastInboundNanoTime: Long = System.nanoTime()
 
     val isOpen: Boolean get() = !closed.get() && !socket.isClosed && socket.isConnected
@@ -638,7 +680,8 @@ class P2PConnection internal constructor(
         closed.set(true)
         runCatching { socket.close() }
         receiveJob?.cancel()
-        heartbeatJob?.cancel()
+        watchdogJob?.cancel()
+        pingJob?.cancel()
         scope.cancel()
         raiseDisconnectedOnce(reason)
     }
@@ -715,51 +758,61 @@ class P2PConnection internal constructor(
                 closeReason = e.message
             } finally {
                 closed.set(true)
-                heartbeatJob?.cancel()
+                watchdogJob?.cancel()
+                pingJob?.cancel()
                 runCatching { socket.close() }
                 raiseDisconnectedOnce(closeReason)
             }
         }
 
-        heartbeatJob = scope.launch {
-            val effPingMs = pingIntervalMs.coerceAtLeast(100L)
-            val effPongMs = pongTimeoutMs.coerceAtLeast(effPingMs + 150L)
-            val checkPeriodMs = (effPingMs / 2L).coerceIn(80L, 1_500L)
-            var lastPingSentNano = System.nanoTime()
+        val effPingMs = pingIntervalMs.coerceAtLeast(100L)
+        val effPongMs = pongTimeoutMs.coerceAtLeast(effPingMs + 150L)
+        val checkPeriodMs = (effPingMs / 2L).coerceIn(80L, 1_500L)
+
+        // Pure watchdog coroutine: NEVER acquires sendMutex or writes to OutputStream,
+        // so a stalled TCP send buffer can never block the 13s abort deadline.
+        watchdogJob = scope.launch {
             try {
                 while (isActive && isOpen) {
                     delay(checkPeriodMs)
                     if (!isActive || !isOpen) break
-
-                    val nowNano = System.nanoTime()
-                    val idleMs = (nowNano - lastInboundNanoTime) / 1_000_000L
+                    val idleMs = (System.nanoTime() - lastInboundNanoTime) / 1_000_000L
                     if (idleMs >= effPongMs) {
                         forceAbort("Heartbeat Pong timeout (${idleMs}ms)")
                         break
-                    }
-
-                    val sinceLastPingMs = (nowNano - lastPingSentNano) / 1_000_000L
-                    if (sinceLastPingMs >= effPingMs) {
-                        lastPingSentNano = nowNano
-                        val pingPayload = "skalda-hb-${nowNano}".toByteArray(Charsets.UTF_8)
-                        val sentOk = withTimeoutOrNull(effPongMs) {
-                            sendMutex.withLock {
-                                if (isOpen) {
-                                    RawWebSocketFraming.writePingFrame(output, pingPayload, maskPayload = !isIncoming)
-                                }
-                            }
-                            true
-                        } ?: false
-                        if (!sentOk && isOpen) {
-                            forceAbort("Heartbeat Ping send timeout")
-                            break
-                        }
                     }
                 }
             } catch (_: CancellationException) {
                 // Normal shutdown
             } catch (e: Exception) {
-                if (isOpen) forceAbort(e.message ?: "Heartbeat failure")
+                if (isOpen) forceAbort(e.message ?: "Heartbeat watchdog failure")
+            }
+        }
+
+        // Independent Ping sender coroutine (5s interval).
+        pingJob = scope.launch {
+            try {
+                while (isActive && isOpen) {
+                    delay(effPingMs)
+                    if (!isActive || !isOpen) break
+                    val pingPayload = "skalda-hb-${System.nanoTime()}".toByteArray(Charsets.UTF_8)
+                    val sentOk = withTimeoutOrNull(effPongMs) {
+                        sendMutex.withLock {
+                            if (isOpen) {
+                                RawWebSocketFraming.writePingFrame(output, pingPayload, maskPayload = !isIncoming)
+                            }
+                        }
+                        true
+                    } ?: false
+                    if (!sentOk && isOpen) {
+                        forceAbort("Heartbeat Ping send timeout")
+                        break
+                    }
+                }
+            } catch (_: CancellationException) {
+                // Normal shutdown
+            } catch (e: Exception) {
+                if (isOpen) forceAbort(e.message ?: "Heartbeat ping failure")
             }
         }
     }
@@ -799,22 +852,29 @@ class P2PConnection internal constructor(
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
-        if (closeFrameSent.compareAndSet(false, true)) {
-            runCatching {
-                runBlocking {
+        watchdogJob?.cancel()
+        pingJob?.cancel()
+        receiveJob?.cancel()
+        val shouldSendClose = closeFrameSent.compareAndSet(false, true)
+        val sockRef = socket
+        val outRef = output
+        val mask = !isIncoming
+        // Never run blocking socket writes on the caller/UI thread (avoids NetworkOnMainThreadException & UI stalls)
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                if (shouldSendClose) {
                     withTimeoutOrNull(400L) {
                         sendMutex.withLock {
-                            if (!socket.isClosed) {
-                                RawWebSocketFraming.writeCloseFrame(output, 1000, "Closed", maskPayload = !isIncoming)
+                            if (!sockRef.isClosed) {
+                                RawWebSocketFraming.writeCloseFrame(outRef, 1000, "Closed", maskPayload = mask)
                             }
                         }
                     }
                 }
+            } finally {
+                runCatching { sockRef.close() }
             }
         }
-        runCatching { socket.close() }
-        heartbeatJob?.cancel()
-        receiveJob?.cancel()
         scope.cancel()
         raiseDisconnectedOnce("Closed")
     }
@@ -1012,15 +1072,33 @@ object P2PPeerClient {
             init(null, arrayOf<TrustManager>(trustManager), SecureRandom())
         }
 
-        val rawSocket = Socket()
-        if (host != "127.0.0.1" && host != "localhost") {
-            runCatching { socketBinder?.invoke(rawSocket) }
+        var rawSocket = Socket()
+        var boundViaLan = false
+        if (host != "127.0.0.1" && host != "localhost" && socketBinder != null) {
+            boundViaLan = runCatching { socketBinder.invoke(rawSocket) }.isSuccess
         }
 
         var sslSocket: SSLSocket? = null
+        val cancelHandle = currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
+            if (cause is CancellationException) {
+                runCatching { sslSocket?.close() }
+                runCatching { rawSocket.close() }
+            }
+        }
         try {
             rawSocket.tcpNoDelay = true
-            rawSocket.connect(InetSocketAddress(host, port), connectTimeoutMs)
+            try {
+                rawSocket.connect(InetSocketAddress(host, port), connectTimeoutMs)
+            } catch (e: IOException) {
+                // If peer is reachable only over an overlay VPN (e.g. Tailscale/WireGuard), retry unbound
+                if (boundViaLan && (e is NoRouteToHostException || e is ConnectException || e is SocketTimeoutException)) {
+                    runCatching { rawSocket.close() }
+                    rawSocket = Socket().apply { tcpNoDelay = true }
+                    rawSocket.connect(InetSocketAddress(host, port), connectTimeoutMs)
+                } else {
+                    throw e
+                }
+            }
             // Always pass DNS-valid CN "Skalda-P2P" for TLS SNI (RFC 6066 §3 forbids raw IPv4 literals in SNI,
             // guaranteeing 100% TLS 1.2/1.3 interoperability between Android Conscrypt/BoringSSL and Windows SChannel).
             val socket = sslCtx.socketFactory.createSocket(rawSocket, TLS_SNI_HOST, port, true) as SSLSocket
@@ -1034,6 +1112,9 @@ object P2PPeerClient {
                 socket.sslParameters = params
             }
             socket.startHandshake()
+
+            val expectedThumb = serverThumbprint?.takeIf { it.isNotBlank() }
+                ?: throw SecurityException("Missing server TLS certificate thumbprint.")
 
             val input = BufferedInputStream(socket.inputStream, 16 * 1024)
             val output = BufferedOutputStream(socket.outputStream, 16 * 1024)
@@ -1061,7 +1142,7 @@ object P2PPeerClient {
                 clientPrivateSeed = privateSeed,
                 clientNonceBase64 = clientNonce,
                 challenge = chal,
-                expectedTlsThumbprint = serverThumbprint
+                expectedTlsThumbprint = expectedThumb
             ) ?: throw SecurityException("Host TLS binding or Ed25519 verification failed.")
 
             RawWebSocketFraming.writeTextFrame(
@@ -1099,6 +1180,8 @@ object P2PPeerClient {
             runCatching { sslSocket?.close() }
             runCatching { rawSocket.close() }
             throw e
+        } finally {
+            cancelHandle?.dispose()
         }
     }
 }

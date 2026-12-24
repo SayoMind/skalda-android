@@ -253,6 +253,7 @@ class CrdtDocumentEngine(private val localPeerId: String) {
     private val seenOpIds = HashSet<CrdtOpId>()
     private val log = mutableListOf<CrdtOperation>()
     private val blocks = HashMap<String, CrdtBlockState>()
+    private val pageMeta = HashMap<Pair<String, String>, Pair<String?, CrdtOpId>>()
     private val dbProperties = HashMap<String, CrdtDbPropertyState>()
     private val dbCells = HashMap<Pair<String, String>, CrdtDbCellState>()
     private val comments = HashMap<String, CrdtCommentState>()
@@ -268,6 +269,12 @@ class CrdtDocumentEngine(private val localPeerId: String) {
     fun getBlockText(blockId: String): String = synchronized(gate) { blocks[blockId]?.text?.getText() ?: "" }
 
     fun getBlock(blockId: String): CrdtBlockState? = synchronized(gate) { blocks[blockId] }
+
+    fun getPageMeta(pageId: String, metaKey: String): Pair<String?, CrdtOpId>? =
+        synchronized(gate) { pageMeta[pageId to metaKey] }
+
+    fun getDbCell(pageId: String, propertyId: String): CrdtDbCellState? =
+        synchronized(gate) { dbCells[pageId to propertyId] }
 
     fun nextOpId(): CrdtOpId = synchronized(gate) {
         lamport++
@@ -692,6 +699,14 @@ class CrdtDocumentEngine(private val localPeerId: String) {
                     revision = makeRevision(op, RevisionAction.UPDATED, prevText, b.text.getText())
                 }
                 CrdtOpKind.PAGE_META_UPDATE -> {
+                    val key = op.metaKey
+                    if (key != null) {
+                        val mapKey = op.pageId to key
+                        val existing = pageMeta[mapKey]
+                        if (existing == null || op.id >= existing.second) {
+                            pageMeta[mapKey] = op.metaValue to op.id
+                        }
+                    }
                     revision = makeRevision(op, RevisionAction.PROPERTY_CHANGED, op.metaKey, op.metaValue)
                 }
                 CrdtOpKind.DATABASE_PROPERTY_UPSERT -> {

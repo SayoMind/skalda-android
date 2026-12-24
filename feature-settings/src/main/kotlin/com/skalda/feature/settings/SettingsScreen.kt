@@ -74,12 +74,13 @@ fun SettingsScreen(
         }
     }
 
+    val navBarsBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(palette.canvasBg)
             .statusBarsPadding()
-            .navigationBarsPadding()
             .imePadding()
     ) {
         OneUiCollapsibleHeader(
@@ -98,7 +99,7 @@ fun SettingsScreen(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 36.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 36.dp + navBarsBottom),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // 1. Language & About Island (placed prominently for instant discoverability)

@@ -229,4 +229,21 @@
     <string name="toast_fork_saved_fmt">Saved copy (%1$d pages)</string>
     <string name="toast_fork_failed_fmt">Could not save copy: %1$s</string>
     <string name="toast_kicked_fmt">Owner ended shared access</string>
+    <string name="action_rename">Rename</string>
+    <string name="action_duplicate">Duplicate</string>
+    <string name="action_delete_page">Move to Trash</string>
+    <string name="editor_page_style_title">Icon &amp; Page Color</string>
+    <string name="editor_pick_icon">Page Icon</string>
+    <string name="editor_page_color">Page Background</string>
+    <string name="editor_color_default">Default</string>
+    <string name="editor_cover_picker_title">Page Cover</string>
+    <string name="editor_cover_upload_photo">Choose Photo</string>
+    <string name="editor_cover_gradients">Gradients</string>
+    <string name="editor_cover_solid_colors">Solid Colors</string>
+    <string name="editor_cover_remove">Remove Cover</string>
+    <string name="p2p_fork_requesting">Requesting snapshot from host…</string>
+    <string name="p2p_fork_verifying_fmt">Verifying asset %1$d/%2$d…</string>
+    <string name="p2p_fork_downloading_fmt">Downloading %1$s (%2$d%%)…</string>
+    <string name="db_edit_value_title_fmt">Edit %1$s</string>
+    <string name="editor_more_actions">More actions</string>
 </resources>

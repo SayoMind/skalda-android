@@ -64,7 +64,13 @@ object P2PHandshake {
         challenge: HandshakeChallengePayload,
         expectedTlsThumbprint: String? = null
     ): HandshakeProofPayload? {
-        if (expectedTlsThumbprint != null && !challenge.tlsThumbprint.equals(expectedTlsThumbprint, ignoreCase = true)) {
+        if (expectedTlsThumbprint != null) {
+            if (expectedTlsThumbprint.isBlank() ||
+                !challenge.tlsThumbprint.equals(expectedTlsThumbprint, ignoreCase = true)
+            ) {
+                return null
+            }
+        } else if (challenge.tlsThumbprint.isBlank()) {
             return null
         }
         if (!fingerprintMatches(challenge.hostIdentity.publicKeyBase64, challenge.hostIdentity.keyFingerprint)) {

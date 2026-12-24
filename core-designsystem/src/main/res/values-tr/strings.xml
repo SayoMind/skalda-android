@@ -229,4 +229,21 @@
     <string name="toast_fork_saved_fmt">Kopya kaydedildi (%1$d sayfa)</string>
     <string name="toast_fork_failed_fmt">Kopya kaydedilemedi: %1$s</string>
     <string name="toast_kicked_fmt">Sayfa sahibi paylaşımı sonlandırdı</string>
+    <string name="action_rename">Yeniden adlandır</string>
+    <string name="action_duplicate">Çoğalt</string>
+    <string name="action_delete_page">Çöp kutusuna taşı</string>
+    <string name="editor_page_style_title">Simge ve Sayfa Rengi</string>
+    <string name="editor_pick_icon">Sayfa Simgesi</string>
+    <string name="editor_page_color">Sayfa Arka Planı</string>
+    <string name="editor_color_default">Varsayılan</string>
+    <string name="editor_cover_picker_title">Sayfa Kapağı</string>
+    <string name="editor_cover_upload_photo">Fotoğraf Seç</string>
+    <string name="editor_cover_gradients">Gradyanlar</string>
+    <string name="editor_cover_solid_colors">Düz Renkler</string>
+    <string name="editor_cover_remove">Kapağı Kaldır</string>
+    <string name="p2p_fork_requesting">Ana bilgisayardan anlık görüntü isteniyor…</string>
+    <string name="p2p_fork_verifying_fmt">Dosya doğrulanıyor %1$d/%2$d…</string>
+    <string name="p2p_fork_downloading_fmt">%1$s indiriliyor (%%%2$d)…</string>
+    <string name="db_edit_value_title_fmt">%1$s düzenle</string>
+    <string name="editor_more_actions">Diğer işlemler</string>
 </resources>

@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.automirrored.outlined.MenuOpen
@@ -66,6 +67,9 @@ fun WorkspaceSidebarContent(
     onToggleExpand: (String) -> Unit,
     onSelectPage: (String) -> Unit,
     onCreatePage: (parentId: String?, isDatabase: Boolean) -> Unit,
+    onDeletePage: (String) -> Unit = {},
+    onRenamePage: (String, String) -> Unit = { _, _ -> },
+    onDuplicatePage: (String) -> Unit = {},
     onDisconnectRemoteSection: (String) -> Unit = {},
     onOpenTabSwitcher: (() -> Unit)? = null,
     onOpenProfile: () -> Unit = {},
@@ -181,6 +185,9 @@ fun WorkspaceSidebarContent(
                 onToggleExpand = onToggleExpand,
                 onSelectPage = onSelectPage,
                 onCreateSubpage = { parentId -> onCreatePage(parentId, false) },
+                onDeletePage = onDeletePage,
+                onRenamePage = onRenamePage,
+                onDuplicatePage = onDuplicatePage,
                 onDisconnectRemoteSection = onDisconnectRemoteSection
             )
         }
@@ -249,6 +256,9 @@ fun ExpandedWorkspaceSidebar(
     onToggleExpand: (String) -> Unit,
     onSelectPage: (String) -> Unit,
     onCreatePage: (parentId: String?, isDatabase: Boolean) -> Unit,
+    onDeletePage: (String) -> Unit = {},
+    onRenamePage: (String, String) -> Unit = { _, _ -> },
+    onDuplicatePage: (String) -> Unit = {},
     onDisconnectRemoteSection: (String) -> Unit = {},
     onOpenSearch: () -> Unit,
     onOpenProfile: () -> Unit,
@@ -286,6 +296,114 @@ fun ExpandedWorkspaceSidebar(
 
     var showCreateMenu by remember { mutableStateOf(false) }
 
+    if (collapsed) {
+        // Scrollable collapsed rail: pins top & bottom capsules to opposite edges on tall screens,
+        // and scrolls smoothly without crushing 48dp buttons on short landscape screens (411dp height).
+        BoxWithConstraints(
+            modifier = modifier
+                .width(animatedWidth)
+                .fillMaxHeight()
+        ) {
+            val railMaxHeight = maxHeight
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = railMaxHeight)
+                    .verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Top)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = palette.tonalSurface,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        IconButton(onClick = onToggleCollapsed, modifier = Modifier.size(48.dp)) {
+                            Icon(
+                                Icons.Outlined.Menu,
+                                contentDescription = stringResource(DsR.string.nav_toggle_sidebar),
+                                tint = palette.inkPrimary
+                            )
+                        }
+                        IconButton(onClick = onOpenSearch, modifier = Modifier.size(48.dp)) {
+                            Icon(
+                                Icons.Outlined.Search,
+                                contentDescription = stringResource(DsR.string.nav_search),
+                                tint = palette.inkPrimary
+                            )
+                        }
+                        Box {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(palette.accentFill)
+                                    .combinedClickable(
+                                        onClick = { onCreatePage(null, false) },
+                                        onLongClick = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            showCreateMenu = true
+                                        }
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Add,
+                                    contentDescription = stringResource(DsR.string.action_new_page),
+                                    tint = palette.onAccentFill
+                                )
+                            }
+                            QuickCreateDropdownMenu(
+                                expanded = showCreateMenu,
+                                onDismiss = { showCreateMenu = false },
+                                onNewPage = { showCreateMenu = false; onCreatePage(null, false) },
+                                onNewDatabase = { showCreateMenu = false; onCreatePage(null, true) }
+                            )
+                        }
+                    }
+                }
+
+                // Expand spacer only when extra height exists beyond the two capsules (~390dp total)
+                val extraGap = (railMaxHeight - 388.dp).coerceAtLeast(0.dp)
+                if (extraGap > 0.dp) {
+                    Spacer(Modifier.height(extraGap))
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = palette.tonalSurface,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        SidebarUtilityButtons(
+                            profileEmoji = profile?.avatarEmoji ?: "🦊",
+                            hasActiveP2P = hasActiveP2P,
+                            cutoutColor = palette.tonalSurface,
+                            onOpenProfile = onOpenProfile,
+                            onOpenP2P = onOpenP2P,
+                            onOpenTrash = onOpenTrash,
+                            onOpenSettings = onOpenSettings
+                        )
+                    }
+                }
+            }
+        }
+        return
+    }
+
     Column(
         modifier = modifier
             .width(animatedWidth)
@@ -298,159 +416,105 @@ fun ExpandedWorkspaceSidebar(
             color = palette.tonalSurface,
             modifier = Modifier.fillMaxWidth()
         ) {
-            if (collapsed) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    IconButton(onClick = onToggleCollapsed, modifier = Modifier.size(48.dp)) {
-                        Icon(
-                            Icons.Outlined.Menu,
-                            contentDescription = stringResource(DsR.string.nav_toggle_sidebar),
-                            tint = palette.inkPrimary
-                        )
-                    }
-                    IconButton(onClick = onOpenSearch, modifier = Modifier.size(48.dp)) {
-                        Icon(
-                            Icons.Outlined.Search,
-                            contentDescription = stringResource(DsR.string.nav_search),
-                            tint = palette.inkPrimary
-                        )
-                    }
-                    Box {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .background(palette.accentFill)
-                                .combinedClickable(
-                                    onClick = { onCreatePage(null, false) },
-                                    onLongClick = {
-                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        showCreateMenu = true
-                                    }
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                Icons.Outlined.Add,
-                                contentDescription = stringResource(DsR.string.action_new_page),
-                                tint = palette.onAccentFill
-                            )
-                        }
-                        QuickCreateDropdownMenu(
-                            expanded = showCreateMenu,
-                            onDismiss = { showCreateMenu = false },
-                            onNewPage = { showCreateMenu = false; onCreatePage(null, false) },
-                            onNewDatabase = { showCreateMenu = false; onCreatePage(null, true) }
-                        )
-                    }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                IconButton(onClick = onToggleCollapsed, modifier = Modifier.size(48.dp)) {
+                    Icon(
+                        Icons.AutoMirrored.Outlined.MenuOpen,
+                        contentDescription = stringResource(DsR.string.nav_toggle_sidebar),
+                        tint = palette.inkPrimary
+                    )
                 }
-            } else {
                 Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                        .weight(1f)
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(palette.cardSurface)
+                        .clickable(onClick = onOpenSearch)
+                        .padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    IconButton(onClick = onToggleCollapsed, modifier = Modifier.size(48.dp)) {
-                        Icon(
-                            Icons.AutoMirrored.Outlined.MenuOpen,
-                            contentDescription = stringResource(DsR.string.nav_toggle_sidebar),
-                            tint = palette.inkPrimary
-                        )
-                    }
-                    Row(
+                    Icon(
+                        Icons.Outlined.Search,
+                        contentDescription = null,
+                        tint = palette.inkSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = stringResource(DsR.string.nav_search),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = palette.inkSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Box {
+                    Box(
                         modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(palette.cardSurface)
-                            .clickable(onClick = onOpenSearch)
-                            .padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(palette.accentFill)
+                            .combinedClickable(
+                                onClick = { onCreatePage(null, false) },
+                                onLongClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    showCreateMenu = true
+                                }
+                            ),
+                        contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            Icons.Outlined.Search,
-                            contentDescription = null,
-                            tint = palette.inkSecondary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = stringResource(DsR.string.nav_search),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = palette.inkSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            Icons.Outlined.Add,
+                            contentDescription = stringResource(DsR.string.action_new_page),
+                            tint = palette.onAccentFill
                         )
                     }
-                    Box {
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(palette.accentFill)
-                                .combinedClickable(
-                                    onClick = { onCreatePage(null, false) },
-                                    onLongClick = {
-                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        showCreateMenu = true
-                                    }
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                Icons.Outlined.Add,
-                                contentDescription = stringResource(DsR.string.action_new_page),
-                                tint = palette.onAccentFill
-                            )
-                        }
-                        QuickCreateDropdownMenu(
-                            expanded = showCreateMenu,
-                            onDismiss = { showCreateMenu = false },
-                            onNewPage = { showCreateMenu = false; onCreatePage(null, false) },
-                            onNewDatabase = { showCreateMenu = false; onCreatePage(null, true) }
-                        )
-                    }
+                    QuickCreateDropdownMenu(
+                        expanded = showCreateMenu,
+                        onDismiss = { showCreateMenu = false },
+                        onNewPage = { showCreateMenu = false; onCreatePage(null, false) },
+                        onNewDatabase = { showCreateMenu = false; onCreatePage(null, true) }
+                    )
                 }
             }
         }
 
-        // Row 1: Center Scrollable Islands (collapses cleanly to vertical spacer in 64.dp rail mode)
-        if (collapsed) {
-            Spacer(Modifier.weight(1f))
-        } else {
-            Spacer(Modifier.height(10.dp))
-            LazyColumn(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                workspaceIslandsItems(
-                    favorites = favorites,
-                    localTree = localTree,
-                    remoteSections = remoteSections,
-                    remoteStatuses = remoteStatuses,
-                    activePageId = activePageId,
-                    expandedIds = expandedIds,
-                    untitledStr = untitledStr,
-                    untitledDbStr = untitledDbStr,
-                    palette = palette,
-                    onToggleExpand = onToggleExpand,
-                    onSelectPage = onSelectPage,
-                    onCreateSubpage = { parentId -> onCreatePage(parentId, false) },
-                    onDisconnectRemoteSection = onDisconnectRemoteSection
-                )
-            }
-            Spacer(Modifier.height(10.dp))
+        // Row 1: Center Scrollable Islands
+        Spacer(Modifier.height(10.dp))
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            workspaceIslandsItems(
+                favorites = favorites,
+                localTree = localTree,
+                remoteSections = remoteSections,
+                remoteStatuses = remoteStatuses,
+                activePageId = activePageId,
+                expandedIds = expandedIds,
+                untitledStr = untitledStr,
+                untitledDbStr = untitledDbStr,
+                palette = palette,
+                onToggleExpand = onToggleExpand,
+                onSelectPage = onSelectPage,
+                onCreateSubpage = { parentId -> onCreatePage(parentId, false) },
+                onDeletePage = onDeletePage,
+                onRenamePage = onRenamePage,
+                onDuplicatePage = onDuplicatePage,
+                onDisconnectRemoteSection = onDisconnectRemoteSection
+            )
         }
+        Spacer(Modifier.height(10.dp))
 
         // Row 2: Unified Bottom Tonal Utility Capsule (Profile, Nearby / P2P, Trash, Settings)
         Surface(
@@ -458,42 +522,22 @@ fun ExpandedWorkspaceSidebar(
             color = palette.tonalSurface,
             modifier = Modifier.fillMaxWidth()
         ) {
-            if (collapsed) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    SidebarUtilityButtons(
-                        profileEmoji = profile?.avatarEmoji ?: "🦊",
-                        hasActiveP2P = hasActiveP2P,
-                        cutoutColor = palette.tonalSurface,
-                        onOpenProfile = onOpenProfile,
-                        onOpenP2P = onOpenP2P,
-                        onOpenTrash = onOpenTrash,
-                        onOpenSettings = onOpenSettings
-                    )
-                }
-            } else {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 6.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    SidebarUtilityButtons(
-                        profileEmoji = profile?.avatarEmoji ?: "🦊",
-                        hasActiveP2P = hasActiveP2P,
-                        cutoutColor = palette.tonalSurface,
-                        onOpenProfile = onOpenProfile,
-                        onOpenP2P = onOpenP2P,
-                        onOpenTrash = onOpenTrash,
-                        onOpenSettings = onOpenSettings
-                    )
-                }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SidebarUtilityButtons(
+                    profileEmoji = profile?.avatarEmoji ?: "🦊",
+                    hasActiveP2P = hasActiveP2P,
+                    cutoutColor = palette.tonalSurface,
+                    onOpenProfile = onOpenProfile,
+                    onOpenP2P = onOpenP2P,
+                    onOpenTrash = onOpenTrash,
+                    onOpenSettings = onOpenSettings
+                )
             }
         }
     }
@@ -619,17 +663,20 @@ fun QuickAppearanceBottomSheet(
 ) {
     val palette = LocalSkaldaPalette.current
     val currentAccentHex = settings.activeTheme.colors.firstOrNull() ?: "#4F8CFF"
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = sheetState,
         containerColor = palette.elevatedMenuSurface,
         contentColor = palette.inkPrimary
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 10.dp),
+                .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             if (profile != null) {
@@ -828,6 +875,9 @@ private fun LazyListScope.workspaceIslandsItems(
     onToggleExpand: (String) -> Unit,
     onSelectPage: (String) -> Unit,
     onCreateSubpage: (String) -> Unit,
+    onDeletePage: (String) -> Unit,
+    onRenamePage: (String, String) -> Unit,
+    onDuplicatePage: (String) -> Unit,
     onDisconnectRemoteSection: (String) -> Unit
 ) {
     if (favorites.isNotEmpty()) {
@@ -842,6 +892,7 @@ private fun LazyListScope.workspaceIslandsItems(
                             isDb,
                             untitledDbStr
                         ),
+                        rawTitle = fav.title,
                         icon = fav.icon,
                         isDatabase = isDb,
                         isSelected = fav.id == activePageId,
@@ -850,7 +901,10 @@ private fun LazyListScope.workspaceIslandsItems(
                         isExpanded = false,
                         onToggleExpand = {},
                         onClick = { onSelectPage(fav.id) },
-                        onAddChild = { onCreateSubpage(fav.id) }
+                        onAddChild = { onCreateSubpage(fav.id) },
+                        onDelete = { onDeletePage(fav.id) },
+                        onRename = { newTitle -> onRenamePage(fav.id, newTitle) },
+                        onDuplicate = { onDuplicatePage(fav.id) }
                     )
                 }
             }
@@ -878,7 +932,10 @@ private fun LazyListScope.workspaceIslandsItems(
                         untitledDbStr = untitledDbStr,
                         onToggleExpand = onToggleExpand,
                         onSelectPage = onSelectPage,
-                        onAddChild = onCreateSubpage
+                        onAddChild = onCreateSubpage,
+                        onDeletePage = onDeletePage,
+                        onRenamePage = onRenamePage,
+                        onDuplicatePage = onDuplicatePage
                     )
                 }
             }
@@ -1009,7 +1066,10 @@ private fun SidebarTreeBranch(
     untitledDbStr: String,
     onToggleExpand: (String) -> Unit,
     onSelectPage: (String) -> Unit,
-    onAddChild: (String) -> Unit
+    onAddChild: (String) -> Unit,
+    onDeletePage: (String) -> Unit,
+    onRenamePage: (String, String) -> Unit,
+    onDuplicatePage: (String) -> Unit
 ) {
     val isExpanded = expandedIds.contains(node.page.id)
     SidebarRowItem(
@@ -1019,6 +1079,7 @@ private fun SidebarTreeBranch(
             node.isDatabase,
             untitledDbStr
         ),
+        rawTitle = node.page.title,
         icon = node.page.icon,
         isDatabase = node.isDatabase,
         isSelected = node.page.id == activePageId,
@@ -1027,7 +1088,10 @@ private fun SidebarTreeBranch(
         isExpanded = isExpanded,
         onToggleExpand = { onToggleExpand(node.page.id) },
         onClick = { onSelectPage(node.page.id) },
-        onAddChild = { onAddChild(node.page.id) }
+        onAddChild = { onAddChild(node.page.id) },
+        onDelete = { onDeletePage(node.page.id) },
+        onRename = { newTitle -> onRenamePage(node.page.id, newTitle) },
+        onDuplicate = { onDuplicatePage(node.page.id) }
     )
     AnimatedVisibility(visible = isExpanded && node.children.isNotEmpty()) {
         Column {
@@ -1041,16 +1105,21 @@ private fun SidebarTreeBranch(
                     untitledDbStr = untitledDbStr,
                     onToggleExpand = onToggleExpand,
                     onSelectPage = onSelectPage,
-                    onAddChild = onAddChild
+                    onAddChild = onAddChild,
+                    onDeletePage = onDeletePage,
+                    onRenamePage = onRenamePage,
+                    onDuplicatePage = onDuplicatePage
                 )
             }
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SidebarRowItem(
     title: String,
+    rawTitle: String = title,
     icon: String?,
     isDatabase: Boolean,
     isSelected: Boolean,
@@ -1059,65 +1128,148 @@ private fun SidebarRowItem(
     isExpanded: Boolean,
     onToggleExpand: () -> Unit,
     onClick: () -> Unit,
-    onAddChild: () -> Unit
+    onAddChild: () -> Unit,
+    onDelete: () -> Unit = {},
+    onRename: (String) -> Unit = {},
+    onDuplicate: () -> Unit = {}
 ) {
     val palette = LocalSkaldaPalette.current
+    val haptics = LocalHapticFeedback.current
     val bg = if (isSelected) palette.accentContainer else Color.Transparent
     val fg = if (isSelected) palette.onAccentContainer else palette.inkPrimary
     val mutedFg = if (isSelected) palette.onAccentContainer else palette.inkSecondary
+    var showContextMenu by remember { mutableStateOf(false) }
+    var showRenameDialog by remember { mutableStateOf(false) }
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 48.dp)
-            .padding(vertical = 1.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(bg)
-            .clickable(onClick = onClick)
-            .padding(start = (6 + depth * 14).dp, end = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (hasChildren) {
-            IconButton(onClick = onToggleExpand, modifier = Modifier.size(44.dp)) {
+    Box {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
+                .padding(vertical = 1.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(bg)
+                .combinedClickable(
+                    onClick = onClick,
+                    onLongClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        showContextMenu = true
+                    }
+                )
+                .padding(start = (6 + depth * 14).dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (hasChildren) {
+                IconButton(onClick = onToggleExpand, modifier = Modifier.size(44.dp)) {
+                    Icon(
+                        imageVector = if (isExpanded) Icons.Outlined.ExpandMore else Icons.Outlined.ChevronRight,
+                        contentDescription = stringResource(DsR.string.action_expand),
+                        tint = mutedFg,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            } else {
+                Spacer(Modifier.width(12.dp))
+            }
+            if (!icon.isNullOrBlank() && !icon.startsWith("asset:")) {
+                Text(text = icon, modifier = Modifier.padding(end = 10.dp))
+            } else {
                 Icon(
-                    imageVector = if (isExpanded) Icons.Outlined.ExpandMore else Icons.Outlined.ChevronRight,
-                    contentDescription = stringResource(DsR.string.action_expand),
+                    imageVector = if (isDatabase) Icons.Outlined.TableChart else Icons.AutoMirrored.Outlined.InsertDriveFile,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .padding(end = 10.dp)
+                        .size(18.dp),
+                    tint = mutedFg
+                )
+            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                color = fg,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            IconButton(onClick = onAddChild, modifier = Modifier.size(44.dp)) {
+                Icon(
+                    Icons.Outlined.Add,
+                    contentDescription = stringResource(DsR.string.action_add_subpage),
                     tint = mutedFg,
                     modifier = Modifier.size(18.dp)
                 )
             }
-        } else {
-            Spacer(Modifier.width(12.dp))
         }
-        if (!icon.isNullOrBlank() && !icon.startsWith("asset:")) {
-            Text(text = icon, modifier = Modifier.padding(end = 10.dp))
-        } else {
-            Icon(
-                imageVector = if (isDatabase) Icons.Outlined.TableChart else Icons.AutoMirrored.Outlined.InsertDriveFile,
-                contentDescription = null,
-                modifier = Modifier
-                    .padding(end = 10.dp)
-                    .size(18.dp),
-                tint = mutedFg
+
+        DropdownMenu(
+            expanded = showContextMenu,
+            onDismissRequest = { showContextMenu = false },
+            containerColor = palette.elevatedMenuSurface
+        ) {
+            DropdownMenuItem(
+                leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null, tint = palette.inkPrimary) },
+                text = { Text(stringResource(DsR.string.action_rename), color = palette.inkPrimary) },
+                onClick = {
+                    showContextMenu = false
+                    showRenameDialog = true
+                }
+            )
+            DropdownMenuItem(
+                leadingIcon = { Icon(Icons.Outlined.ContentCopy, contentDescription = null, tint = palette.inkPrimary) },
+                text = { Text(stringResource(DsR.string.action_duplicate), color = palette.inkPrimary) },
+                onClick = {
+                    showContextMenu = false
+                    onDuplicate()
+                }
+            )
+            DropdownMenuItem(
+                leadingIcon = { Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = palette.dangerText) },
+                text = { Text(stringResource(DsR.string.action_delete_page), color = palette.dangerText) },
+                onClick = {
+                    showContextMenu = false
+                    onDelete()
+                }
             )
         }
-        Text(
-            text = title,
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-            color = fg,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
+    }
+
+    if (showRenameDialog) {
+        var renameInput by remember(rawTitle) { mutableStateOf(rawTitle) }
+        AlertDialog(
+            onDismissRequest = { showRenameDialog = false },
+            containerColor = palette.elevatedMenuSurface,
+            title = {
+                Text(
+                    text = stringResource(DsR.string.action_rename),
+                    color = palette.inkPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                OutlinedTextField(
+                    value = renameInput,
+                    onValueChange = { renameInput = it },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                SkaldaPrimaryButton(
+                    text = stringResource(DsR.string.common_save),
+                    onClick = {
+                        onRename(renameInput.trim())
+                        showRenameDialog = false
+                    }
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { showRenameDialog = false }) {
+                    Text(stringResource(DsR.string.common_cancel), color = palette.inkSecondary)
+                }
+            }
         )
-        IconButton(onClick = onAddChild, modifier = Modifier.size(44.dp)) {
-            Icon(
-                Icons.Outlined.Add,
-                contentDescription = stringResource(DsR.string.action_add_subpage),
-                tint = mutedFg,
-                modifier = Modifier.size(18.dp)
-            )
-        }
     }
 }
 

@@ -182,6 +182,19 @@ private fun TableDbView(
 ) {
     val palette = LocalSkaldaPalette.current
     val untitledStr = stringResource(DsR.string.untitled)
+    val todoLabel = stringResource(DsR.string.db_status_todo)
+    val inProgressLabel = stringResource(DsR.string.db_status_in_progress)
+    val doneLabel = stringResource(DsR.string.db_status_done)
+    val statusCycle = listOf("To Do", "In Progress", "Done")
+    fun displayStatus(wire: String): String = when (wire.lowercase()) {
+        "to do" -> todoLabel
+        "in progress" -> inProgressLabel
+        "done" -> doneLabel
+        else -> wire
+    }
+
+    var editingCell by remember { mutableStateOf<Triple<String, DbProperty, String>?>(null) }
+
     val hScroll = rememberScrollState()
     LazyColumn(
         modifier = Modifier
@@ -234,22 +247,72 @@ private fun TableDbView(
                     )
                     properties.filter { it.type != DbPropertyType.TITLE }.forEach { prop ->
                         val raw = row.cells[prop.id].orEmpty().trim('"')
+                        val isStatusLike = prop.type == DbPropertyType.STATUS || prop.type == DbPropertyType.SELECT
+                        val display = when {
+                            raw.isBlank() -> "—"
+                            isStatusLike -> displayStatus(raw)
+                            else -> raw
+                        }
                         Text(
-                            text = raw.ifBlank { "—" },
-                            color = palette.inkSecondary,
+                            text = display,
+                            color = if (isStatusLike && raw.isNotBlank()) palette.accentText else palette.inkSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
                                 .width(136.dp)
                                 .clickable {
-                                    val next = if (raw == "Done") "To Do" else "Done"
-                                    onUpdateCell(row.page.id, prop.id, "\"$next\"")
+                                    if (isStatusLike) {
+                                        val curIdx = statusCycle.indexOfFirst { it.equals(raw, ignoreCase = true) }
+                                        val next = statusCycle[(curIdx + 1) % statusCycle.size]
+                                        onUpdateCell(row.page.id, prop.id, "\"$next\"")
+                                    } else {
+                                        editingCell = Triple(row.page.id, prop, raw)
+                                    }
                                 }
                         )
                     }
                 }
             }
         }
+    }
+
+    editingCell?.let { (rowId, prop, initialVal) ->
+        var valueInput by remember(rowId, prop.id) { mutableStateOf(initialVal) }
+        AlertDialog(
+            onDismissRequest = { editingCell = null },
+            containerColor = palette.elevatedMenuSurface,
+            title = {
+                Text(
+                    text = stringResource(DsR.string.db_edit_value_title_fmt, prop.name),
+                    color = palette.inkPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                OutlinedTextField(
+                    value = valueInput,
+                    onValueChange = { valueInput = it },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                SkaldaPrimaryButton(
+                    text = stringResource(DsR.string.common_save),
+                    onClick = {
+                        val escaped = valueInput.trim().replace("\\", "\\\\").replace("\"", "\\\"")
+                        onUpdateCell(rowId, prop.id, "\"$escaped\"")
+                        editingCell = null
+                    }
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { editingCell = null }) {
+                    Text(stringResource(DsR.string.common_cancel), color = palette.inkSecondary)
+                }
+            }
+        )
     }
 }
 

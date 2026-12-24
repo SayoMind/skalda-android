@@ -71,4 +71,158 @@ class P2PProtocolAndCrdtTest {
         assertNotNull(P2PChunkVerifier.verifyChunk(b64, sha))
         assertNull(P2PChunkVerifier.verifyChunk(b64, "0000"))
     }
+
+    @Test
+    fun windowsV040JsonParity_shareInvitePresenceUpdateAndDualChunkManifest() {
+        // 1. ShareInvite exact Windows camelCase JSON wire format
+        val winShareInviteJson = """
+            {"type":60,"corr":"inv-corr-1","payload":"{\"inviteId\":\"inv001\",\"sectionPageId\":\"sec42\",\"sectionTitle\":\"Roadmap\",\"hostIp\":\"192.168.1.10\",\"hostPort\":47820,\"hostDisplayName\":\"Alice PC\",\"hostDeviceName\":\"THINKPAD-X1\",\"accessLevel\":1}"}
+        """.trimIndent()
+        val decodedInviteMsg = P2PMessage.json.decodeFromString<P2PMessage>(winShareInviteJson)
+        assertEquals(P2PMessageType.SHARE_INVITE, decodedInviteMsg.type)
+        assertEquals("inv-corr-1", decodedInviteMsg.correlationId)
+        val invite = decodedInviteMsg.deserialize<ShareInvitePayload>()
+        assertEquals("inv001", invite.inviteId)
+        assertEquals("sec42", invite.sectionPageId)
+        assertEquals("Roadmap", invite.sectionTitle)
+        assertEquals("192.168.1.10", invite.hostIp)
+        assertEquals(47820, invite.hostPort)
+        assertEquals("Alice PC", invite.hostDisplayName)
+        assertEquals("THINKPAD-X1", invite.hostDeviceName)
+        assertEquals(ShareAccessLevel.EDIT.wireValue, invite.accessLevel)
+
+        // Round-trip ShareInvite & ShareInviteAck back to JSON preserving camelCase keys
+        val encodedInvite = P2PMessage.json.encodeToString(P2PMessage.create(P2PMessageType.SHARE_INVITE, invite))
+        assertTrue(encodedInvite.contains("\\\"hostDeviceName\\\":\\\"THINKPAD-X1\\\""))
+        assertTrue(encodedInvite.contains("\\\"accessLevel\\\":1"))
+        val encodedAck = P2PMessage.json.encodeToString(
+            P2PMessage.create(P2PMessageType.SHARE_INVITE_ACK, ShareInviteAckPayload("inv001", true), "inv-corr-1")
+        )
+        assertTrue(encodedAck.contains("\"type\":61"))
+        assertTrue(encodedAck.contains("\\\"received\\\":true"))
+
+        // 2. PresenceUpdate exact Windows camelCase JSON wire format (with deviceName & caretOffset)
+        val winPresenceJson = """
+            {"type":30,"payload":"{\"state\":{\"peerId\":\"win_u1\",\"displayName\":\"Dmitry\",\"domainAccount\":\"CORP\\\\dmitry\",\"pageId\":\"p1\",\"blockId\":\"b7\",\"caretOffset\":12,\"accessLevel\":1,\"baseColorHex\":\"#2563EB\",\"updatedAtUtc\":\"2026-12-24T04:00:00Z\",\"deviceName\":\"WORKSTATION-11\"}}"}
+        """.trimIndent()
+        val decodedPresMsg = P2PMessage.json.decodeFromString<P2PMessage>(winPresenceJson)
+        assertEquals(P2PMessageType.PRESENCE_UPDATE, decodedPresMsg.type)
+        val pres = decodedPresMsg.deserialize<PresenceUpdatePayload>().state
+        assertEquals("win_u1", pres.peerId)
+        assertEquals("Dmitry", pres.displayName)
+        assertEquals("p1", pres.pageId)
+        assertEquals("b7", pres.blockId)
+        assertEquals(12, pres.caretOffset)
+        assertEquals("WORKSTATION-11", pres.deviceName)
+
+        // 3. Dual chunkHashes (Android 64 KB) + chunks (Windows 256 KB) manifest compatibility
+        val androidStyleJson = """
+            {"version":1,"assetHash":"${"a".repeat(64)}","chunkSize":65536,"totalSize":70000,"chunkHashes":["${"b".repeat(64)}","${"c".repeat(64)}"]}
+        """.trimIndent()
+        val androidManifest = P2PMessage.json.decodeFromString<com.skalda.core.storage.AssetChunkManifest>(androidStyleJson)
+        val androidEntries = androidManifest.resolvedEntries()
+        assertEquals(2, androidEntries.size)
+        assertEquals(65536, androidEntries[0].length)
+        assertEquals(4464, androidEntries[1].length)
+        assertEquals(listOf("b".repeat(64), "c".repeat(64)), androidManifest.resolvedChunkHashes())
+
+        val windowsStyleJson = """
+            {"version":1,"assetHash":"${"d".repeat(64)}","chunkSize":262144,"totalSize":300000,"chunks":[{"index":0,"offset":0,"length":262144,"sha256":"${"E".repeat(64)}"},{"index":1,"offset":262144,"length":37856,"sha256":"${"F".repeat(64)}"}]}
+        """.trimIndent()
+        val windowsManifest = P2PMessage.json.decodeFromString<com.skalda.core.storage.AssetChunkManifest>(windowsStyleJson)
+        val winEntries = windowsManifest.resolvedEntries()
+        assertEquals(2, winEntries.size)
+        assertEquals("e".repeat(64), winEntries[0].sha256)
+        assertEquals(listOf("e".repeat(64), "f".repeat(64)), windowsManifest.resolvedChunkHashes())
+    }
+
+    @Test
+    fun heartbeatDefaultTimeouts_are5sPingAnd13sPong_andFramingRejectsLongOverflow() {
+        assertEquals(5_000L, P2PConnection.DEFAULT_PING_INTERVAL_MS)
+        assertEquals(13_000L, P2PConnection.DEFAULT_PONG_TIMEOUT_MS)
+
+        // Craft a frame with 64-bit length == Long.MAX_VALUE (0x7FFF_FFFF_FFFF_FFFF) -> must throw IOException, not NegativeArraySizeException
+        val crafted = byteArrayOf(
+            0x81.toByte(), // FIN + TEXT
+            0x7F.toByte(), // unmasked + 127 (64-bit extended length)
+            0x7F, 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(),
+            0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte()
+        )
+        var threwIo = false
+        try {
+            RawWebSocketFraming.readMessage(java.io.ByteArrayInputStream(crafted), isClient = true)
+        } catch (_: java.io.IOException) {
+            threwIo = true
+        }
+        assertTrue("Oversized 64-bit WebSocket frame must throw IOException", threwIo)
+    }
+
+    @Test
+    fun crdtLww_pageMetaConvergesRegardlessOfArrivalOrder_andStaleInsertNeverResurrectsDeletedBlock() {
+        val peerA = CrdtDocumentEngine("peerA")
+        val peerB = CrdtDocumentEngine("peerB")
+
+        val opLow = CrdtOperation(
+            id = CrdtOpId(lamport = 5, peerId = "peerA", seq = 1),
+            kind = CrdtOpKind.PAGE_META_UPDATE,
+            sectionPageId = "sec1",
+            pageId = "p1",
+            blockId = "p1",
+            authorId = "peerA",
+            authorName = "Alice",
+            timestampUtcMs = 1000L,
+            metaKey = "title",
+            metaValue = "Title A"
+        )
+        val opHigh = CrdtOperation(
+            id = CrdtOpId(lamport = 6, peerId = "peerB", seq = 1),
+            kind = CrdtOpKind.PAGE_META_UPDATE,
+            sectionPageId = "sec1",
+            pageId = "p1",
+            blockId = "p1",
+            authorId = "peerB",
+            authorName = "Bob",
+            timestampUtcMs = 1001L,
+            metaKey = "title",
+            metaValue = "Title B"
+        )
+
+        // Apply in opposite orders on A and B -> both must converge to "Title B"
+        peerA.applyOperation(opLow, isRemote = true)
+        peerA.applyOperation(opHigh, isRemote = true)
+
+        peerB.applyOperation(opHigh, isRemote = true)
+        peerB.applyOperation(opLow, isRemote = true)
+
+        assertEquals("Title B", peerA.getPageMeta("p1", "title")?.first)
+        assertEquals("Title B", peerB.getPageMeta("p1", "title")?.first)
+
+        // Stale BLOCK_INSERT arriving after newer BLOCK_DELETE must NOT resurrect block
+        val delOp = CrdtOperation(
+            id = CrdtOpId(lamport = 10, peerId = "peerB", seq = 2),
+            kind = CrdtOpKind.BLOCK_DELETE,
+            sectionPageId = "sec1",
+            pageId = "p1",
+            blockId = "b_del",
+            authorId = "peerB",
+            authorName = "Bob",
+            timestampUtcMs = 2000L
+        )
+        val staleInsert = CrdtOperation(
+            id = CrdtOpId(lamport = 4, peerId = "peerA", seq = 2),
+            kind = CrdtOpKind.BLOCK_INSERT,
+            sectionPageId = "sec1",
+            pageId = "p1",
+            blockId = "b_del",
+            authorId = "peerA",
+            authorName = "Alice",
+            timestampUtcMs = 1500L,
+            parentId = "p1",
+            sortKey = "a0",
+            blockType = "paragraph"
+        )
+        peerA.applyOperation(delOp, isRemote = true)
+        peerA.applyOperation(staleInsert, isRemote = true)
+        assertTrue("Deleted block must stay deleted when older BLOCK_INSERT arrives", peerA.getBlock("b_del")!!.isDeleted)
+    }
 }
