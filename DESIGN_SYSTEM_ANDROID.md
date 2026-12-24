@@ -1,6 +1,6 @@
 # Skalda Android — Design System (`DESIGN_SYSTEM_ANDROID.md`)
 
-> **Style Target:** Samsung **One UI 9** + **Android 16 (API 36)**
+> **Style Target:** Samsung **One UI 9.5** + **Android 16 (API 36)**
 > **Mandatory Rule:** Every Compose screen, bottom sheet, dialog, widget, and overlay in `Skalda Android` MUST follow this specification.
 
 ---

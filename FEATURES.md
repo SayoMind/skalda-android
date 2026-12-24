@@ -1,7 +1,7 @@
 # Skalda Android — Feature Parity Matrix (`FEATURES.md`)
 
-> **Windows Baseline:** `skalda` (`v0.2.2-alpha.1`)
-> **Android Target:** `v0.2.4-pre-alpha.1` (One UI 9 + Android 16 / API 36)
+> **Windows Baseline:** `skalda` (`v0.4.0-beta.2`, UI fixes `5776b3e`)
+> **Android Target:** `v0.2.4-pre-alpha.1` (One UI 9.5 + Android 16 / API 36)
 >
 > **Status Legend:**
 > - `[ ]` Not started
@@ -124,11 +124,11 @@
 |---|---|---|---|---|
 | P2P-01 | mDNS / DNS-SD discovery (`_skalda-p2p._tcp.local`, UDP 5353) + live network monitor | `MdnsPeerDiscovery.cs` | `[A]` | Dual `AndroidNsdDiscovery` + Windows-compatible multicast mDNS + reactive `LiveNetworkMonitor` (Wi-Fi/Hotspot/VPN `bindSocket`) |
 | P2P-02 | Zero-config 2-tap Share & Nearby + QR pairing (`skalda-p2p://`) + VLAN IP accordion | `P2PCoordinator`, `P2PQrPayload` | `[A]` | Auto-Ready P2P host, 1-tap `SHARE_INVITE`, unified QR sheet & collapsed IP connect (no `Section Page ID` required) |
-| P2P-03 | Raw RFC 6455 WebSocket over TLS + mutual Ed25519 challenge-response handshake (no anonymous P2P) | `P2PTransport.cs` | `[x]` | Platform `AndroidOpenSSL` / JCA ECDSA P-256 `ContentSigner` (zero `"BC"` provider dependency), verified by `NoBcProviderAndTlsServerTest` & `P2PRealNetworkE2ETests` |
-| P2P-04 | Access control: manual approval, `ReadOnly` / `Edit` roles, `Kick / Revoke`, session barrier (`pendingOutgoingSessions`) | `SharePolicy`, `P2PCoordinator.cs` | `[x]` | Protocol-level `ReadOnly` rejection & `Kick / Revoke` verified by `P2PRealNetworkE2ETests` |
-| P2P-05 | Operational CRDT (`CrdtDocumentEngine`, `RgaTextBuffer`, `SetPageMeta`, `CrdtWorkspaceBridge`) | `Skalda.Core/P2P/Crdt/` | `[x]` | Bidirectional live sync + `RevisionEntry` attribution verified by `P2PRealNetworkE2ETests` |
-| P2P-06 | Live Presence (avatar stack, participants sheet, smooth scroll-to-block, active block highlight & author badge) | `PeerPresenceState` | `[x]` | `PageEditorScreen` via `AdaptiveContrastEngine` (`>= 4.5:1`) |
-| P2P-07 | Chunked asset/cover sync by SHA-256 (`P2PChunkSyncService`) + "Save copy to my vault" (`P2PForkService`) | `P2PChunkSyncService.cs`, `P2PForkService.cs` | `[x]` | Full branch fork with DBs, SHA-256 assets & remapped `skalda://page/<id>` verified by E2E |
+| P2P-03 | Raw RFC 6455 WebSocket over TLS (SNI `"Skalda-P2P"`, 5s/13s Ping/Pong heartbeat watchdog, auto-reconnect `2s→4s→8s` + mDNS fingerprint wakeup) + mutual Ed25519 challenge-response handshake | `P2PTransport.cs`, `P2PCoordinator.cs` | `[x]` | Platform `AndroidOpenSSL` / JCA ECDSA P-256 `ContentSigner` (zero `"BC"` provider dependency), verified by `NoBcProviderAndTlsServerTest` & `P2PRealNetworkE2ETests` |
+| P2P-04 | Access control: bilateral `ShareInvite`/`ShareInviteAck`, case-insensitive 16/64-char fingerprints, `ReadOnly` / `Edit` roles, `Kick / Revoke`, session barrier | `SharePolicy`, `P2PCoordinator.cs` | `[x]` | Protocol-level `ReadOnly` rejection, case-insensitive approval & `Kick / Revoke` verified by `P2PRealNetworkE2ETests` |
+| P2P-05 | Operational CRDT (`CrdtDocumentEngine`, `RgaTextBuffer`, `SetPageMeta`, `CrdtSnapshotRequest`/`CrdtSnapshotResponse`, `CrdtWorkspaceBridge`) | `Skalda.Core/P2P/Crdt/` | `[x]` | Bidirectional live sync + offline delta resync + `RevisionEntry` attribution verified by `P2PRealNetworkE2ETests` |
+| P2P-06 | Live Presence (`deviceName` wire parity, avatar stack, active block outline + side stripe + `Name · Device` badge, 15s inactivity cleanup) | `PeerPresenceState` | `[x]` | `PageEditorScreen` via `AdaptiveContrastEngine` (`>= 4.5:1`) |
+| P2P-07 | Bidirectional chunked asset/cover sync by SHA-256 (64 KB `chunkHashes` ↔ 256 KB `chunks`, reactive cover/media auto-fetch) + "Save copy to my vault" (`P2PForkService`) | `P2PChunkSyncService.cs`, `P2PForkService.cs` | `[x]` | Guest↔Host cover auto-download & full branch fork verified by `P2PRealNetworkE2ETests` |
 | P2P-08 | Background P2P Foreground Service (`dataSync` API 36) + Android Quick Share (`FileProvider` + Sharesheet) | — | `[A]` | `P2PForegroundService` + `SharePageBottomSheet` Quick Share (`.skalda.zip` / `.md`) |
 | P2P-09 | Dedicated "Shared over network" sidebar section + Remote page banner + strict Read-Only editor mode | `P2PViewModel.cs` | `[x]` | `WorkspaceSidebarContent` & `PageEditorScreen` |
 

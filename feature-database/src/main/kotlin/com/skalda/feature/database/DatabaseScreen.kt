@@ -215,9 +215,8 @@ private fun TableDbView(
         }
         items(rows, key = { it.page.id }) { row ->
             Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = palette.cardSurface,
-                border = BorderStroke(1.dp, palette.borderSubtle)
+                shape = RoundedCornerShape(18.dp),
+                color = palette.tonalSurface.copy(alpha = 0.65f)
             ) {
                 Row(
                     modifier = Modifier
@@ -280,9 +279,8 @@ private fun BoardDbView(
                 valStr.equals(wireGroup, ignoreCase = true) || (wireGroup == "To Do" && valStr.isBlank())
             }
             Surface(
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(26.dp),
                 color = palette.tonalSurface,
-                border = BorderStroke(1.dp, palette.borderSubtle),
                 modifier = Modifier
                     .width(268.dp)
                     .fillMaxHeight()
@@ -340,9 +338,8 @@ private fun CalendarDbView(rows: List<DbRow>, onOpenRowPage: (String) -> Unit) {
         items((1..30).toList()) { day ->
             val dayRows = rows.filterIndexed { idx, _ -> (idx % 30) + 1 == day }
             Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = palette.cardSurface,
-                border = BorderStroke(1.dp, palette.borderSubtle),
+                shape = RoundedCornerShape(16.dp),
+                color = palette.tonalSurface.copy(alpha = 0.65f),
                 modifier = Modifier.height(74.dp)
             ) {
                 Column(modifier = Modifier.padding(6.dp)) {
@@ -475,9 +472,8 @@ private fun TimelineDbView(rows: List<DbRow>, onOpenRowPage: (String) -> Unit) {
             val offsetDp = ((idx % 4) * 28).dp
             Row(modifier = Modifier.fillMaxWidth().padding(start = offsetDp)) {
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(20.dp),
                     color = palette.accentContainer,
-                    border = BorderStroke(1.dp, palette.borderSubtle),
                     modifier = Modifier
                         .fillMaxWidth(0.78f)
                         .clickable { onOpenRowPage(row.page.id) }

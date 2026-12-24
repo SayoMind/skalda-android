@@ -46,7 +46,7 @@
     <string name="sidebar_empty_pages">Пока нет страниц</string>
     <string name="p2p_shared_over_network">Общие по сети</string>
     <string name="p2p_status_online">В сети</string>
-    <string name="p2p_status_reconnecting">Переподключение</string>
+    <string name="p2p_status_reconnecting">Переподключение…</string>
     <string name="p2p_status_offline">Не в сети</string>
     <string name="search_results_count_fmt">Найдено: %1$d</string>
     <string name="search_placeholder">Поиск по страницам и блокам…</string>
@@ -118,7 +118,7 @@
     <string name="p2p_choose_page_title">Выберите страницу</string>
     <string name="p2p_scope_page">Текущая страница</string>
     <string name="p2p_scope_branch">Вся ветка</string>
-    <string name="p2p_mode_edit_together">Редактировать вместе</string>
+    <string name="p2p_mode_edit_together">Редактирование</string>
     <string name="p2p_mode_read_only">Только чтение</string>
     <string name="p2p_edit">Редактирование</string>
     <string name="p2p_read_only">Только чтение</string>
@@ -173,10 +173,11 @@
     <string name="p2p_connected_to_fmt">Подключено: %1$s</string>
     <string name="p2p_connect_failed_vpn">Не удалось подключиться: VPN может блокировать локальную сеть Wi-Fi.</string>
     <string name="p2p_connect_failed_lan">Устройство недоступно по Wi-Fi. Проверьте, что оба устройства в одной сети.</string>
+    <string name="p2p_connect_failed_firewall">Соединение отклонено устройством. Проверьте брандмауэр Windows (порт 47820) и открыта ли Skalda.</string>
     <string name="p2p_fgs_title">Совместная работа Skalda</string>
     <string name="p2p_fgs_active">Активна сессия в локальной сети Wi-Fi</string>
     <string name="action_stop_p2p">Завершить</string>
-    <string name="settings_subtitle_fmt">One UI 9 • Skalda v%1$s</string>
+    <string name="settings_subtitle_fmt">One UI 9.5 • Skalda v%1$s</string>
     <string name="settings_profile_security">Профиль и безопасность</string>
     <string name="settings_profile_key_fmt">Ключ профиля: %1$s…</string>
     <string name="settings_pin_title">Пароль или PIN профиля</string>

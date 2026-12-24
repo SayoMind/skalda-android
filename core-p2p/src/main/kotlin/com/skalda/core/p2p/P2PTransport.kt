@@ -143,7 +143,7 @@ class AndroidNsdDiscovery(private val context: Context) {
                         val fp = attrStr("fp")
                         val localId = localIdentityProvider?.invoke()
                         if (localId != null) {
-                            if (fp.isNotEmpty() && fp == localId.keyFingerprint) return
+                            if (fp.isNotEmpty() && fp.equals(localId.keyFingerprint, ignoreCase = true)) return
                             if (host == P2PNetworkInterfaceHelper.getPrimaryLanIp() && resolved.port == (localPortProvider?.invoke() ?: 0)) return
                         }
 
@@ -191,17 +191,18 @@ class AndroidNsdDiscovery(private val context: Context) {
     }
 
     private fun recordDiscoveredPeer(peer: DiscoveredPeer, onPeerFound: (DiscoveredPeer) -> Unit) {
-        val key = peer.keyFingerprint.ifBlank { "${peer.host}:${peer.port}" }
+        val canonicalFp = peer.keyFingerprint.trim().lowercase()
+        val key = canonicalFp.ifBlank { "${peer.host}:${peer.port}" }
         val existing = discoveredMap[key]
         val merged = if (existing != null) {
             peer.copy(
-                keyFingerprint = peer.keyFingerprint.ifBlank { existing.keyFingerprint },
+                keyFingerprint = canonicalFp.ifBlank { existing.keyFingerprint },
                 deviceName = peer.deviceName.ifBlank { existing.deviceName },
                 sharedSectionIds = peer.sharedSectionIds.ifEmpty { existing.sharedSectionIds },
                 sharedSectionTitles = peer.sharedSectionTitles.ifEmpty { existing.sharedSectionTitles }
             )
         } else {
-            peer
+            peer.copy(keyFingerprint = canonicalFp)
         }
         // Remove duplicate ip:port entry if we upgraded from NSD (no fingerprint) to full mDNS (with fingerprint)
         if (merged.keyFingerprint.isNotBlank()) {
@@ -285,7 +286,7 @@ class AndroidNsdDiscovery(private val context: Context) {
                     }
                     val parsed = MdnsPacketCodec.tryParseAnnouncement(pkt.data, pkt.length, remoteIp) ?: continue
                     val localId = localIdentityProvider?.invoke()
-                    if (localId != null && parsed.keyFingerprint == localId.keyFingerprint) continue
+                    if (localId != null && parsed.keyFingerprint.equals(localId.keyFingerprint, ignoreCase = true)) continue
                     recordDiscoveredPeer(parsed, onPeerFound)
                 } catch (_: Exception) {
                     if (!isActive || sock.isClosed) break
@@ -352,7 +353,7 @@ class AndroidNsdDiscovery(private val context: Context) {
 
 /**
  * RFC 6455 raw WebSocket framing over TLS streams, 100% wire-compatible with .NET's
- * `WebSocket.CreateFromStream(sslStream, ...)` used in Skalda Windows `v0.2.2-alpha.1`.
+ * `WebSocket.CreateFromStream(sslStream, ...)` used in Skalda Windows `v0.4.0-beta.2`.
  */
 internal object RawWebSocketFraming {
     const val MAX_MESSAGE_BYTES = 8 * 1024 * 1024
@@ -369,8 +370,20 @@ internal object RawWebSocketFraming {
         writeFrame(out, OPCODE_TEXT, text.toByteArray(Charsets.UTF_8), maskPayload)
     }
 
+    fun writePingFrame(out: OutputStream, payload: ByteArray, maskPayload: Boolean) {
+        val trimmed = if (payload.size <= 125) payload else payload.copyOf(125)
+        writeFrame(out, OPCODE_PING, trimmed, maskPayload)
+    }
+
+    fun writePongFrame(out: OutputStream, payload: ByteArray, maskPayload: Boolean) {
+        val trimmed = if (payload.size <= 125) payload else payload.copyOf(125)
+        writeFrame(out, OPCODE_PONG, trimmed, maskPayload)
+    }
+
     fun writeCloseFrame(out: OutputStream, code: Int, reason: String, maskPayload: Boolean) {
-        val reasonBytes = reason.toByteArray(Charsets.UTF_8)
+        val reasonBytes = reason.toByteArray(Charsets.UTF_8).let {
+            if (it.size <= 123) it else it.copyOf(123)
+        }
         val payload = ByteArray(2 + reasonBytes.size)
         payload[0] = ((code ushr 8) and 0xFF).toByte()
         payload[1] = (code and 0xFF).toByte()
@@ -417,7 +430,13 @@ internal object RawWebSocketFraming {
         out.flush()
     }
 
-    fun readMessage(input: InputStream, outForPong: OutputStream, isClient: Boolean): P2PMessage? {
+    fun readMessage(
+        input: InputStream,
+        isClient: Boolean,
+        onInboundFrame: () -> Unit = {},
+        onPingReceived: (ByteArray) -> Unit = {},
+        onCloseReceived: () -> Unit = {}
+    ): P2PMessage? {
         val assembled = ByteArrayOutputStream()
         while (true) {
             val b0 = input.read()
@@ -449,14 +468,20 @@ internal object RawWebSocketFraming {
                     payload[i] = (payload[i].toInt() xor maskKey[i and 3].toInt()).toByte()
                 }
             }
+            onInboundFrame()
 
             when (opcode) {
-                OPCODE_CLOSE -> return null
+                OPCODE_CLOSE -> {
+                    onCloseReceived()
+                    return null
+                }
                 OPCODE_PING -> {
-                    runCatching { writeFrame(outForPong, OPCODE_PONG, payload, maskPayload = isClient) }
+                    onPingReceived(payload)
                     continue
                 }
-                OPCODE_PONG -> continue
+                OPCODE_PONG -> {
+                    continue
+                }
                 OPCODE_TEXT, OPCODE_BINARY, OPCODE_CONT -> {
                     assembled.write(payload)
                     if (fin) {
@@ -559,33 +584,115 @@ internal object EphemeralTlsCertGenerator {
 }
 
 /**
- * Authenticated, full-duplex P2P WebSocket-over-TLS connection supporting async send & correlated RPC.
+ * Authenticated, full-duplex P2P WebSocket-over-TLS connection supporting async send, correlated RPC,
+ * RFC 6455 Ping every 5s, hard 13s Pong watchdog teardown, and clean Close frame echoing.
  */
 class P2PConnection internal constructor(
     private val socket: SSLSocket,
     private val input: BufferedInputStream,
     private val output: BufferedOutputStream,
     val remotePeer: PeerIdentity,
-    val isIncoming: Boolean
+    val isIncoming: Boolean,
+    val pingIntervalMs: Long = DEFAULT_PING_INTERVAL_MS,
+    val pongTimeoutMs: Long = DEFAULT_PONG_TIMEOUT_MS
 ) : Closeable {
+    companion object {
+        const val DEFAULT_PING_INTERVAL_MS = 5_000L
+        const val DEFAULT_PONG_TIMEOUT_MS = 13_000L
+    }
+
     val connectionId: String = UUID.randomUUID().toString().replace("-", "")
     private val sendMutex = Mutex()
     private val pendingRpc = ConcurrentHashMap<String, CompletableDeferred<P2PMessage>>()
     private val closed = AtomicBoolean(false)
+    private val closeFrameSent = AtomicBoolean(false)
+    private val disconnectedRaised = AtomicBoolean(false)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var receiveJob: Job? = null
+    private var heartbeatJob: Job? = null
+    @Volatile private var lastInboundNanoTime: Long = System.nanoTime()
 
     val isOpen: Boolean get() = !closed.get() && !socket.isClosed && socket.isConnected
 
     @Volatile var onMessageReceived: ((P2PConnection, P2PMessage) -> Unit)? = null
     @Volatile var onDisconnected: ((P2PConnection, String?) -> Unit)? = null
 
+    private fun touchInboundActivity() {
+        lastInboundNanoTime = System.nanoTime()
+    }
+
+    private fun raiseDisconnectedOnce(reason: String?) {
+        if (!disconnectedRaised.compareAndSet(false, true)) return
+        for ((_, deferred) in pendingRpc) {
+            deferred.cancel()
+        }
+        pendingRpc.clear()
+        onDisconnected?.invoke(this, reason)
+    }
+
+    /**
+     * Force-aborts the underlying SSLSocket immediately without sending a WebSocket Close frame
+     * (used when the 13s Pong watchdog expires or in tests simulating a silent VPN/NAT blackhole).
+     */
+    fun forceAbort(reason: String = "Heartbeat Pong timeout") {
+        closed.set(true)
+        runCatching { socket.close() }
+        receiveJob?.cancel()
+        heartbeatJob?.cancel()
+        scope.cancel()
+        raiseDisconnectedOnce(reason)
+    }
+
     internal fun startReceiveLoop() {
+        if (receiveJob != null) return
+        touchInboundActivity()
         receiveJob = scope.launch {
             var closeReason: String? = null
             try {
                 while (isActive && isOpen) {
-                    val msg = RawWebSocketFraming.readMessage(input, output, isClient = !isIncoming) ?: break
+                    val msg = RawWebSocketFraming.readMessage(
+                        input = input,
+                        isClient = !isIncoming,
+                        onInboundFrame = { touchInboundActivity() },
+                        onPingReceived = { pingPayload ->
+                            touchInboundActivity()
+                            scope.launch {
+                                runCatching {
+                                    sendMutex.withLock {
+                                        if (isOpen) {
+                                            RawWebSocketFraming.writePongFrame(
+                                                output,
+                                                pingPayload,
+                                                maskPayload = !isIncoming
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        onCloseReceived = {
+                            touchInboundActivity()
+                            // Echo Close frame synchronously under sendMutex if we did not initiate Close,
+                            // ensuring clean compatibility with Windows CloseOutputAsync / CloseAsync.
+                            if (closeFrameSent.compareAndSet(false, true)) {
+                                runBlocking {
+                                    withTimeoutOrNull(350L) {
+                                        sendMutex.withLock {
+                                            if (!socket.isClosed) {
+                                                RawWebSocketFraming.writeCloseFrame(
+                                                    output,
+                                                    1000,
+                                                    "Peer closed",
+                                                    maskPayload = !isIncoming
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    ) ?: break
+                    touchInboundActivity()
                     val corr = msg.correlationId
                     if (!corr.isNullOrEmpty()) {
                         val deferred = pendingRpc.remove(corr)
@@ -608,12 +715,51 @@ class P2PConnection internal constructor(
                 closeReason = e.message
             } finally {
                 closed.set(true)
-                for ((_, deferred) in pendingRpc) {
-                    deferred.cancel()
-                }
-                pendingRpc.clear()
+                heartbeatJob?.cancel()
                 runCatching { socket.close() }
-                onDisconnected?.invoke(this@P2PConnection, closeReason)
+                raiseDisconnectedOnce(closeReason)
+            }
+        }
+
+        heartbeatJob = scope.launch {
+            val effPingMs = pingIntervalMs.coerceAtLeast(100L)
+            val effPongMs = pongTimeoutMs.coerceAtLeast(effPingMs + 150L)
+            val checkPeriodMs = (effPingMs / 2L).coerceIn(80L, 1_500L)
+            var lastPingSentNano = System.nanoTime()
+            try {
+                while (isActive && isOpen) {
+                    delay(checkPeriodMs)
+                    if (!isActive || !isOpen) break
+
+                    val nowNano = System.nanoTime()
+                    val idleMs = (nowNano - lastInboundNanoTime) / 1_000_000L
+                    if (idleMs >= effPongMs) {
+                        forceAbort("Heartbeat Pong timeout (${idleMs}ms)")
+                        break
+                    }
+
+                    val sinceLastPingMs = (nowNano - lastPingSentNano) / 1_000_000L
+                    if (sinceLastPingMs >= effPingMs) {
+                        lastPingSentNano = nowNano
+                        val pingPayload = "skalda-hb-${nowNano}".toByteArray(Charsets.UTF_8)
+                        val sentOk = withTimeoutOrNull(effPongMs) {
+                            sendMutex.withLock {
+                                if (isOpen) {
+                                    RawWebSocketFraming.writePingFrame(output, pingPayload, maskPayload = !isIncoming)
+                                }
+                            }
+                            true
+                        } ?: false
+                        if (!sentOk && isOpen) {
+                            forceAbort("Heartbeat Ping send timeout")
+                            break
+                        }
+                    }
+                }
+            } catch (_: CancellationException) {
+                // Normal shutdown
+            } catch (e: Exception) {
+                if (isOpen) forceAbort(e.message ?: "Heartbeat failure")
             }
         }
     }
@@ -621,11 +767,20 @@ class P2PConnection internal constructor(
     suspend fun send(message: P2PMessage) {
         if (!isOpen) return
         val jsonText = P2PMessage.json.encodeToString(message)
-        sendMutex.withLock {
-            if (!isOpen) return
-            withContext(Dispatchers.IO) {
-                RawWebSocketFraming.writeTextFrame(output, jsonText, maskPayload = !isIncoming)
+        try {
+            withTimeout(pongTimeoutMs.coerceAtLeast(2_000L)) {
+                sendMutex.withLock {
+                    if (!isOpen) return@withLock
+                    withContext(Dispatchers.IO) {
+                        RawWebSocketFraming.writeTextFrame(output, jsonText, maskPayload = !isIncoming)
+                    }
+                }
             }
+        } catch (e: Exception) {
+            if (!closed.get()) {
+                forceAbort("Send failed on broken connection")
+            }
+            throw e
         }
     }
 
@@ -644,10 +799,24 @@ class P2PConnection internal constructor(
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
-        runCatching { RawWebSocketFraming.writeCloseFrame(output, 1000, "Closed", maskPayload = !isIncoming) }
+        if (closeFrameSent.compareAndSet(false, true)) {
+            runCatching {
+                runBlocking {
+                    withTimeoutOrNull(400L) {
+                        sendMutex.withLock {
+                            if (!socket.isClosed) {
+                                RawWebSocketFraming.writeCloseFrame(output, 1000, "Closed", maskPayload = !isIncoming)
+                            }
+                        }
+                    }
+                }
+            }
+        }
         runCatching { socket.close() }
+        heartbeatJob?.cancel()
         receiveJob?.cancel()
         scope.cancel()
+        raiseDisconnectedOnce("Closed")
     }
 }
 
@@ -664,6 +833,8 @@ class P2PTransportHost(
     private var serverSocket: SSLServerSocket? = null
     private var acceptJob: Job? = null
 
+    @Volatile var pingIntervalMs: Long = P2PConnection.DEFAULT_PING_INTERVAL_MS
+    @Volatile var pongTimeoutMs: Long = P2PConnection.DEFAULT_PONG_TIMEOUT_MS
     @Volatile var boundPort: Int = 0
         private set
 
@@ -698,7 +869,11 @@ class P2PTransportHost(
             val output = BufferedOutputStream(socket.outputStream, 16 * 1024)
 
             // 1. Expect HandshakeHello
-            val helloMsg = RawWebSocketFraming.readMessage(input, output, isClient = false)
+            val helloMsg = RawWebSocketFraming.readMessage(
+                input,
+                isClient = false,
+                onPingReceived = { p -> runCatching { RawWebSocketFraming.writePongFrame(output, p, maskPayload = false) } }
+            )
             if (helloMsg?.type != P2PMessageType.HANDSHAKE_HELLO) {
                 reject(socket, output, "Expected HandshakeHello")
                 return
@@ -728,7 +903,11 @@ class P2PTransportHost(
             )
 
             // 3. Verify client's Ed25519 signature over challenge
-            val proofMsg = RawWebSocketFraming.readMessage(input, output, isClient = false)
+            val proofMsg = RawWebSocketFraming.readMessage(
+                input,
+                isClient = false,
+                onPingReceived = { p -> runCatching { RawWebSocketFraming.writePongFrame(output, p, maskPayload = false) } }
+            )
             if (proofMsg?.type != P2PMessageType.HANDSHAKE_PROOF) {
                 reject(socket, output, "Expected HandshakeProof")
                 return
@@ -761,7 +940,15 @@ class P2PTransportHost(
                 host = remoteAddr,
                 port = socket.port
             )
-            val conn = P2PConnection(socket, input, output, verifiedPeer, isIncoming = true)
+            val conn = P2PConnection(
+                socket = socket,
+                input = input,
+                output = output,
+                remotePeer = verifiedPeer,
+                isIncoming = true,
+                pingIntervalMs = pingIntervalMs,
+                pongTimeoutMs = pongTimeoutMs
+            )
             onClientConnected?.invoke(conn)
             conn.startReceiveLoop()
         } catch (_: Exception) {
@@ -792,12 +979,16 @@ class P2PTransportHost(
  * Binds outgoing TCP sockets to the active Wi-Fi/Ethernet `Network` when a VPN is active on Android.
  */
 object P2PPeerClient {
+    const val TLS_SNI_HOST = "Skalda-P2P"
+
     suspend fun connect(
         host: String,
         port: Int,
         localIdentity: PeerIdentity,
         privateSeed: ByteArray,
-        connectTimeoutMs: Int = 10_000,
+        connectTimeoutMs: Int = 8_000,
+        pingIntervalMs: Long = P2PConnection.DEFAULT_PING_INTERVAL_MS,
+        pongTimeoutMs: Long = P2PConnection.DEFAULT_PONG_TIMEOUT_MS,
         socketBinder: ((Socket) -> Unit)? = P2PNetworkInterfaceHelper.defaultSocketBinder
     ): P2PConnection = withContext(Dispatchers.IO) {
         require(localIdentity.publicKeyBase64.isNotBlank()) {
@@ -830,11 +1021,18 @@ object P2PPeerClient {
         try {
             rawSocket.tcpNoDelay = true
             rawSocket.connect(InetSocketAddress(host, port), connectTimeoutMs)
-            val socket = sslCtx.socketFactory.createSocket(rawSocket, host, port, true) as SSLSocket
+            // Always pass DNS-valid CN "Skalda-P2P" for TLS SNI (RFC 6066 §3 forbids raw IPv4 literals in SNI,
+            // guaranteeing 100% TLS 1.2/1.3 interoperability between Android Conscrypt/BoringSSL and Windows SChannel).
+            val socket = sslCtx.socketFactory.createSocket(rawSocket, TLS_SNI_HOST, port, true) as SSLSocket
             sslSocket = socket
             socket.tcpNoDelay = true
             socket.soTimeout = 15_000
             socket.enabledProtocols = socket.supportedProtocols.filter { it == "TLSv1.3" || it == "TLSv1.2" }.toTypedArray()
+            runCatching {
+                val params = socket.sslParameters
+                params.serverNames = listOf(SNIHostName(TLS_SNI_HOST))
+                socket.sslParameters = params
+            }
             socket.startHandshake()
 
             val input = BufferedInputStream(socket.inputStream, 16 * 1024)
@@ -849,7 +1047,11 @@ object P2PPeerClient {
                 maskPayload = true
             )
 
-            val chalMsg = RawWebSocketFraming.readMessage(input, output, isClient = true)
+            val chalMsg = RawWebSocketFraming.readMessage(
+                input,
+                isClient = true,
+                onPingReceived = { p -> runCatching { RawWebSocketFraming.writePongFrame(output, p, maskPayload = true) } }
+            )
             if (chalMsg?.type != P2PMessageType.HANDSHAKE_CHALLENGE) {
                 throw SecurityException("Host did not send HandshakeChallenge.")
             }
@@ -868,7 +1070,11 @@ object P2PPeerClient {
                 maskPayload = true
             )
 
-            val doneMsg = RawWebSocketFraming.readMessage(input, output, isClient = true)
+            val doneMsg = RawWebSocketFraming.readMessage(
+                input,
+                isClient = true,
+                onPingReceived = { p -> runCatching { RawWebSocketFraming.writePongFrame(output, p, maskPayload = true) } }
+            )
             val done = doneMsg?.deserialize<HandshakeCompletePayload>()
             if (done == null || !done.accepted) {
                 throw SecurityException(done?.reason ?: "Handshake rejected by host.")
@@ -880,7 +1086,15 @@ object P2PPeerClient {
                 host = host,
                 port = port
             )
-            P2PConnection(socket, input, output, verifiedHost, isIncoming = false)
+            P2PConnection(
+                socket = socket,
+                input = input,
+                output = output,
+                remotePeer = verifiedHost,
+                isIncoming = false,
+                pingIntervalMs = pingIntervalMs,
+                pongTimeoutMs = pongTimeoutMs
+            )
         } catch (e: Exception) {
             runCatching { sslSocket?.close() }
             runCatching { rawSocket.close() }

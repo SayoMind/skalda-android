@@ -2,6 +2,7 @@ package com.skalda.core.p2p
 
 import com.skalda.core.database.WorkspaceDatabase
 import com.skalda.core.model.*
+import com.skalda.core.storage.AssetStore
 import kotlinx.serialization.json.Json
 import java.io.Closeable
 import java.util.concurrent.ConcurrentHashMap
@@ -19,7 +20,11 @@ data class RemotePageMetadata(
 
 /**
  * Bidirectional, echo-loop-free, thread-safe bridge between local `WorkspaceDatabase` (SQLite)
- * and `P2PCoordinator` (CRDT over TLS/WebSocket), 100% parity with Windows `CrdtWorkspaceBridge.cs`.
+ * and `P2PCoordinator` (CRDT over TLS/WebSocket), 100% parity with Windows `CrdtWorkspaceBridge.cs` (`v0.4.0-beta.2`):
+ * - Automatically queues SHA-256 chunk downloads (`asset:<sha256>` / `"hash":"<sha256>"`) in BOTH directions
+ *   (Guest <- Host and Host <- Guest) upon receiving `SectionTreeSync`, `SetPageMeta`, or `BlockInsert`
+ * - Reactively fires `onWorkspaceExternallyChanged` as soon as missing cover photos or block assets finish downloading
+ *   so open tabs display the photo cover / media without manual reload.
  */
 class CrdtWorkspaceBridge(
     private val db: WorkspaceDatabase,
@@ -27,20 +32,43 @@ class CrdtWorkspaceBridge(
     private val profileProvider: () -> UserProfile?,
     private val onWorkspaceExternallyChanged: () -> Unit = {}
 ) : Closeable {
+    companion object {
+        private val assetPrefixRegex = Regex("""asset:([0-9a-fA-F]{64})""")
+        private val assetHashPropRegex = Regex(""""hash"\s*:\s*"([0-9a-fA-F]{64})"""")
+
+        fun extractAssetHashes(vararg values: String?): Set<String> {
+            val found = LinkedHashSet<String>()
+            for (v in values) {
+                if (v.isNullOrEmpty()) continue
+                assetPrefixRegex.findAll(v).forEach { found.add(it.groupValues[1].lowercase()) }
+                assetHashPropRegex.findAll(v).forEach { found.add(it.groupValues[1].lowercase()) }
+            }
+            return found
+        }
+    }
+
     private val knownText = ConcurrentHashMap<String, String>()
     private val knownType = ConcurrentHashMap<String, String>()
+    private val knownProps = ConcurrentHashMap<String, String>()
     private val knownMeta = ConcurrentHashMap<String, Triple<String, String?, String?>>()
-    private val applyingRemote = AtomicInteger(0)
+    private val pagesWaitingForAsset = ConcurrentHashMap<String, MutableSet<String>>()
+    private val blocksWaitingForAsset = ConcurrentHashMap<String, MutableSet<String>>()
+    private val applyingRemote = object : ThreadLocal<AtomicInteger>() {
+        override fun initialValue(): AtomicInteger = AtomicInteger(0)
+        override fun get(): AtomicInteger = super.get() ?: AtomicInteger(0).also { set(it) }
+    }
     private val gate = Any()
     private val disposed = AtomicBoolean(false)
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
 
     init {
+        coordinator.sectionSeedProvider = { sectionId -> seedSectionSnapshot(sectionId, emitInitialOps = true) }
         coordinator.localSectionTreeProvider = { sectionId -> P2PForkService.buildSectionTree(db, sectionId) }
         coordinator.localSectionForkProvider = { pageId, includeSubpages -> P2PForkService.buildForkResponse(db, pageId, includeSubpages) }
         coordinator.onRemoteOperationsBatchApplied = { ops -> onRemoteOperationsBatchApplied(ops) }
         coordinator.onSectionTreeReceived = { tree -> onSectionTreeReceived(tree) }
         coordinator.onSectionDisconnected = { sectionId -> onSectionDisconnected(sectionId) }
+        coordinator.onAssetDownloaded = { sectionId, assetHash -> onAssetDownloaded(sectionId, assetHash) }
     }
 
     fun isRemotePage(pageId: String): Boolean = getRemoteMetadataForPage(pageId) != null
@@ -60,47 +88,119 @@ class CrdtWorkspaceBridge(
     fun getRemotePageIds(): Set<String> =
         coordinator.getRemoteSections().flatMap { it.pages.map { p -> p.pageId } }.toSet()
 
+    private fun hasLocalAsset(hash: String): Boolean {
+        val cs = coordinator.chunkSync
+        return cs != null && cs.hasLocalAsset(hash)
+    }
+
+    private fun queueAssetDownload(sectionPageId: String, assetHash: String, pageId: String?, blockId: String?) {
+        if (disposed.get() || sectionPageId.isBlank() || !P2PChunkSyncService.isValidSha256Hex(assetHash)) return
+        val normalized = assetHash.lowercase()
+        if (!pageId.isNullOrBlank()) {
+            pagesWaitingForAsset.computeIfAbsent(normalized) { ConcurrentHashMap.newKeySet() }.add(pageId)
+        }
+        if (!blockId.isNullOrBlank()) {
+            blocksWaitingForAsset.computeIfAbsent(normalized) { ConcurrentHashMap.newKeySet() }.add(blockId)
+        }
+        coordinator.triggerBackgroundAssetDownload(sectionPageId, normalized)
+    }
+
+    private fun onAssetDownloaded(sectionPageId: String, assetHash: String) {
+        if (disposed.get()) return
+        val normalized = assetHash.lowercase()
+        var shouldRefresh = false
+        if (pagesWaitingForAsset.remove(normalized)?.isNotEmpty() == true) {
+            shouldRefresh = true
+        }
+        if (blocksWaitingForAsset.remove(normalized)?.isNotEmpty() == true) {
+            shouldRefresh = true
+        }
+        if (!shouldRefresh) {
+            val refToken = AssetStore.REFERENCE_PREFIX + normalized
+            if (knownMeta.values.any { (_, icon, cover) ->
+                    cover.equals(refToken, ignoreCase = true) || icon.equals(refToken, ignoreCase = true)
+                } || knownProps.values.any { it.contains(normalized, ignoreCase = true) }
+            ) {
+                shouldRefresh = true
+            }
+        }
+        if (shouldRefresh || sectionPageId.isNotBlank()) {
+            onWorkspaceExternallyChanged()
+        }
+    }
+
     fun seedSectionSnapshot(sectionPageId: String, emitInitialOps: Boolean = false) {
+        if (disposed.get()) return
         val profile = profileProvider()
         val canEmit = emitInitialOps && profile != null && coordinator.isAuthenticatedProfile
+        val existingOps = if (canEmit) {
+            coordinator.crdt.allOperations().filter { it.sectionPageId == sectionPageId }
+        } else emptyList()
         val existingInserts = if (canEmit) {
-            coordinator.crdt.allOperations()
-                .filter { it.sectionPageId == sectionPageId && it.kind == CrdtOpKind.BLOCK_INSERT }
+            existingOps
+                .filter { it.kind == CrdtOpKind.BLOCK_INSERT }
                 .map { it.blockId }
                 .toMutableSet()
         } else null
+        val latestMetaByPageAndKey = HashMap<Pair<String, String>, String?>()
+        if (canEmit) {
+            for (op in existingOps) {
+                if (op.kind == CrdtOpKind.PAGE_META_UPDATE && op.metaKey != null) {
+                    latestMetaByPageAndKey[op.pageId to op.metaKey] = op.metaValue
+                }
+            }
+        }
+
+        fun sanitizeAssetRef(value: String?): String? {
+            if (value == null) return null
+            // Never emit raw local file paths (`content://` or `/data/...`) over the wire!
+            if (value.startsWith("content://", ignoreCase = true) || value.startsWith("/")) {
+                return null
+            }
+            return value
+        }
+
+        fun emitMetaIfChanged(pageId: String, key: String, rawValue: String?) {
+            val value = sanitizeAssetRef(rawValue)
+            val mapKey = pageId to key
+            if (latestMetaByPageAndKey.containsKey(mapKey)) {
+                val prevVal = latestMetaByPageAndKey[mapKey]
+                if (prevVal != value) {
+                    coordinator.crdt.createPageMetaUpdate(
+                        sectionPageId, pageId, key, value,
+                        profile!!.id, profile.displayName, profile.domainAccount, profile.publicKeyBase64
+                    )
+                }
+            } else if (!value.isNullOrEmpty()) {
+                coordinator.crdt.createPageMetaUpdate(
+                    sectionPageId, pageId, key, value,
+                    profile!!.id, profile.displayName, profile.domainAccount, profile.publicKeyBase64
+                )
+            }
+        }
 
         fun walk(blockId: String) {
             val b = db.getBlock(blockId) ?: return
             if (b.deletedAt != null) return
             knownType[b.id] = b.type.wireName
+            knownProps[b.id] = b.propsJson
             if (b.type.isPageLike) {
                 val meta = db.getPageMeta(b.id)
-                knownMeta[b.id] = Triple(meta?.title ?: "", meta?.icon, meta?.cover)
+                val safeIcon = sanitizeAssetRef(meta?.icon)
+                val safeCover = sanitizeAssetRef(meta?.cover)
+                knownMeta[b.id] = Triple(meta?.title ?: "", safeIcon, safeCover)
                 knownText[b.id] = ""
-                if (canEmit && b.id != sectionPageId && existingInserts!!.add(b.id)) {
-                    coordinator.crdt.createBlockInsert(
-                        sectionPageId, b.pageId ?: sectionPageId, b.id, b.parentId, b.sortKey, b.type.wireName,
-                        profile!!.id, profile.displayName, profile.domainAccount, profile.publicKeyBase64, b.propsJson
-                    )
-                    if (!meta?.title.isNullOrEmpty()) {
-                        coordinator.crdt.createPageMetaUpdate(
-                            sectionPageId, b.id, "title", meta!!.title,
-                            profile.id, profile.displayName, profile.domainAccount, profile.publicKeyBase64
+                if (canEmit) {
+                    if (b.id != sectionPageId && existingInserts!!.add(b.id)) {
+                        coordinator.crdt.createBlockInsert(
+                            sectionPageId, b.pageId ?: sectionPageId, b.id, b.parentId, b.sortKey, b.type.wireName,
+                            profile!!.id, profile.displayName, profile.domainAccount, profile.publicKeyBase64, b.propsJson
                         )
                     }
-                    if (!meta?.icon.isNullOrEmpty()) {
-                        coordinator.crdt.createPageMetaUpdate(
-                            sectionPageId, b.id, "icon", meta!!.icon,
-                            profile.id, profile.displayName, profile.domainAccount, profile.publicKeyBase64
-                        )
-                    }
-                    if (!meta?.cover.isNullOrEmpty()) {
-                        coordinator.crdt.createPageMetaUpdate(
-                            sectionPageId, b.id, "cover", meta!!.cover,
-                            profile.id, profile.displayName, profile.domainAccount, profile.publicKeyBase64
-                        )
-                    }
+                    // Always emit root AND subpage metadata updates (including `asset:<sha256>` covers!)
+                    emitMetaIfChanged(b.id, "title", meta?.title)
+                    emitMetaIfChanged(b.id, "icon", safeIcon)
+                    emitMetaIfChanged(b.id, "cover", safeCover)
                 }
             } else {
                 val plain = b.plainText
@@ -127,7 +227,7 @@ class CrdtWorkspaceBridge(
     }
 
     fun onLocalBlockChanged(blockId: String) {
-        if (disposed.get() || !coordinator.isAuthenticatedProfile) return
+        if (disposed.get() || applyingRemote.get().get() > 0 || !coordinator.isAuthenticatedProfile) return
         val profile = profileProvider() ?: return
         synchronized(gate) {
             val b = db.getBlock(blockId) ?: return
@@ -137,6 +237,7 @@ class CrdtWorkspaceBridge(
             if (b.deletedAt != null) {
                 if (knownType.remove(b.id) != null) {
                     knownText.remove(b.id)
+                    knownProps.remove(b.id)
                     coordinator.crdt.createBlockDelete(
                         sectionId, pageId, b.id,
                         profile.id, profile.displayName, profile.domainAccount, profile.publicKeyBase64
@@ -148,6 +249,7 @@ class CrdtWorkspaceBridge(
             val prevType = knownType[b.id]
             if (prevType == null) {
                 knownType[b.id] = b.type.wireName
+                knownProps[b.id] = b.propsJson
                 coordinator.crdt.createBlockInsert(
                     sectionId, pageId, b.id, b.parentId, b.sortKey, b.type.wireName,
                     profile.id, profile.displayName, profile.domainAccount, profile.publicKeyBase64, b.propsJson
@@ -168,6 +270,15 @@ class CrdtWorkspaceBridge(
                         profile.id, profile.displayName, profile.domainAccount, profile.publicKeyBase64
                     )
                 }
+                val prevProps = knownProps[b.id] ?: "{}"
+                if (prevProps != b.propsJson && !b.type.isPageLike) {
+                    knownProps[b.id] = b.propsJson
+                    // Re-emit BlockInsert with higher Lamport clock carrying updated propsJson (e.g. todo checked, image/file asset hash)
+                    coordinator.crdt.createBlockInsert(
+                        sectionId, pageId, b.id, b.parentId, b.sortKey, b.type.wireName,
+                        profile.id, profile.displayName, profile.domainAccount, profile.publicKeyBase64, b.propsJson
+                    )
+                }
                 val newText = b.plainText
                 val oldText = knownText[b.id] ?: ""
                 if (oldText != newText) {
@@ -179,11 +290,13 @@ class CrdtWorkspaceBridge(
     }
 
     fun onLocalPageMetaChanged(pageId: String) {
-        if (disposed.get() || !coordinator.isAuthenticatedProfile) return
+        if (disposed.get() || applyingRemote.get().get() > 0 || !coordinator.isAuthenticatedProfile) return
         val profile = profileProvider() ?: return
         synchronized(gate) {
             val sectionId = coordinator.isSectionSharedOrRemote(pageId) ?: return
             val meta = db.getPageMeta(pageId) ?: return
+            val safeIcon = meta.icon?.takeUnless { it.startsWith("content://", true) || it.startsWith("/") }
+            val safeCover = meta.cover?.takeUnless { it.startsWith("content://", true) || it.startsWith("/") }
             val prev = knownMeta[pageId]
             if (prev?.first != meta.title) {
                 coordinator.crdt.createPageMetaUpdate(
@@ -191,50 +304,55 @@ class CrdtWorkspaceBridge(
                     profile.id, profile.displayName, profile.domainAccount, profile.publicKeyBase64
                 )
             }
-            if (prev?.second != meta.icon) {
+            if (prev?.second != safeIcon) {
                 coordinator.crdt.createPageMetaUpdate(
-                    sectionId, pageId, "icon", meta.icon,
+                    sectionId, pageId, "icon", safeIcon,
                     profile.id, profile.displayName, profile.domainAccount, profile.publicKeyBase64
                 )
             }
-            if (prev?.third != meta.cover) {
+            if (prev?.third != safeCover) {
                 coordinator.crdt.createPageMetaUpdate(
-                    sectionId, pageId, "cover", meta.cover,
+                    sectionId, pageId, "cover", safeCover,
                     profile.id, profile.displayName, profile.domainAccount, profile.publicKeyBase64
                 )
             }
-            knownMeta[pageId] = Triple(meta.title, meta.icon, meta.cover)
+            knownMeta[pageId] = Triple(meta.title, safeIcon, safeCover)
         }
     }
 
     private fun onSectionTreeReceived(tree: SectionTreeSyncPayload) {
         if (disposed.get() || tree.pages.isEmpty()) return
+        val missingAssets = mutableListOf<Pair<String, String>>()
         synchronized(gate) {
-            applyingRemote.incrementAndGet()
+            applyingRemote.get().incrementAndGet()
             try {
                 val now = System.currentTimeMillis()
+                val remoteProps = """{"p2p_remote":"${tree.sectionPageId}"}"""
                 db.driver.inTransaction {
                     for (p in tree.pages) {
-                        val existing = db.getBlock(p.pageId)
                         val blockType = if (p.isDatabase) BlockType.DATABASE.wireName else BlockType.PAGE.wireName
-                        if (existing == null) {
-                            db.driver.exec(
-                                """
-                                INSERT OR IGNORE INTO blocks(id, type, parent_id, page_id, sort_key, content, props, created_at, updated_at, deleted_at, deleted_root)
-                                VALUES(?, ?, ?, ?, ?, '[]', ?, ?, ?, NULL, 0)
-                                """.trimIndent(),
-                                arrayOf(
-                                    p.pageId,
-                                    blockType,
-                                    p.parentPageId,
-                                    p.parentPageId,
-                                    p.sortKey.ifEmpty { "a0" },
-                                    """{"p2p_remote":"${tree.sectionPageId}"}""",
-                                    now,
-                                    now
-                                )
+                        db.driver.exec(
+                            """
+                            INSERT INTO blocks(id, type, parent_id, page_id, sort_key, content, props, created_at, updated_at, deleted_at, deleted_root)
+                            VALUES(?, ?, ?, ?, ?, '[]', ?, ?, ?, NULL, 0)
+                            ON CONFLICT(id) DO UPDATE SET
+                                type=excluded.type,
+                                parent_id=excluded.parent_id,
+                                page_id=excluded.page_id,
+                                sort_key=excluded.sort_key,
+                                props=CASE WHEN blocks.props='{}' THEN excluded.props ELSE blocks.props END
+                            """.trimIndent(),
+                            arrayOf(
+                                p.pageId,
+                                blockType,
+                                p.parentPageId,
+                                p.parentPageId,
+                                p.sortKey.ifEmpty { "a0" },
+                                remoteProps,
+                                now,
+                                now
                             )
-                        }
+                        )
                         db.driver.exec(
                             """
                             INSERT INTO pages(id, title, icon, cover)
@@ -245,19 +363,28 @@ class CrdtWorkspaceBridge(
                         )
                         knownType[p.pageId] = blockType
                         knownMeta[p.pageId] = Triple(p.title, p.icon, p.cover)
+
+                        for (hash in extractAssetHashes(p.cover, p.icon)) {
+                            if (!hasLocalAsset(hash)) {
+                                missingAssets.add(hash to p.pageId)
+                            }
+                        }
                     }
                 }
             } finally {
-                applyingRemote.decrementAndGet()
+                applyingRemote.get().decrementAndGet()
             }
         }
         onWorkspaceExternallyChanged()
+        for ((hash, pageId) in missingAssets) {
+            queueAssetDownload(tree.sectionPageId, hash, pageId, blockId = null)
+        }
     }
 
     private fun onSectionDisconnected(sectionPageId: String) {
         if (disposed.get() || sectionPageId.isBlank()) return
         synchronized(gate) {
-            applyingRemote.incrementAndGet()
+            applyingRemote.get().incrementAndGet()
             try {
                 val marker = """"p2p_remote":"$sectionPageId""""
                 val remoteRoots = db.driver.query(
@@ -283,51 +410,120 @@ class CrdtWorkspaceBridge(
                         db.driver.exec("DELETE FROM blocks WHERE id = ?", arrayOf(id))
                         knownType.remove(id)
                         knownText.remove(id)
+                        knownProps.remove(id)
                         knownMeta.remove(id)
                     }
                 }
             } finally {
-                applyingRemote.decrementAndGet()
+                applyingRemote.get().decrementAndGet()
             }
         }
         onWorkspaceExternallyChanged()
     }
+
+    private data class MissingAssetRef(
+        val sectionId: String,
+        val hash: String,
+        val pageId: String?,
+        val blockId: String?
+    )
 
     private fun onRemoteOperationsBatchApplied(ops: List<CrdtOperation>) {
         if (disposed.get() || ops.isEmpty()) return
+        val missingAssets = mutableListOf<MissingAssetRef>()
         synchronized(gate) {
-            applyingRemote.incrementAndGet()
+            applyingRemote.get().incrementAndGet()
             try {
                 db.driver.inTransaction {
                     for (op in ops) {
-                        applyRemoteOpInTransaction(op)
+                        applyRemoteOpInTransaction(op, missingAssets)
                     }
                 }
             } finally {
-                applyingRemote.decrementAndGet()
+                applyingRemote.get().decrementAndGet()
             }
         }
         onWorkspaceExternallyChanged()
+        for (item in missingAssets) {
+            queueAssetDownload(item.sectionId, item.hash, item.pageId, item.blockId)
+        }
     }
 
-    private fun applyRemoteOpInTransaction(op: CrdtOperation) {
+    private fun ensureRemotePagePlaceholder(sectionPageId: String, pageId: String, now: Long) {
+        if (pageId.isBlank()) return
+        val isLocalShared = coordinator.isSectionShared(sectionPageId) ||
+            (coordinator.localSectionTreeProvider?.invoke(sectionPageId)?.any { it.pageId == pageId } == true)
+        val remoteProps = if (sectionPageId.isBlank() || isLocalShared) "{}" else """{"p2p_remote":"$sectionPageId"}"""
+        db.driver.exec(
+            """
+            INSERT OR IGNORE INTO blocks(id, type, parent_id, page_id, sort_key, content, props, created_at, updated_at, deleted_at, deleted_root)
+            VALUES(?, 'page', NULL, NULL, 'a0', '[]', ?, ?, ?, NULL, 0)
+            """.trimIndent(),
+            arrayOf(pageId, remoteProps, now, now)
+        )
+        db.driver.exec("INSERT OR IGNORE INTO pages(id, title) VALUES(?, '')", arrayOf(pageId))
+    }
+
+    private fun ensureRemoteBlockPlaceholder(blockId: String, pageId: String, now: Long) {
+        if (blockId.isBlank()) return
+        db.driver.exec(
+            """
+            INSERT OR IGNORE INTO blocks(id, type, parent_id, page_id, sort_key, content, props, created_at, updated_at, deleted_at, deleted_root)
+            VALUES(?, 'paragraph', ?, ?, 'a0', '[]', '{}', ?, ?, NULL, 0)
+            """.trimIndent(),
+            arrayOf(blockId, pageId.ifBlank { null }, pageId.ifBlank { null }, now, now)
+        )
+    }
+
+    private fun applyRemoteOpInTransaction(op: CrdtOperation, missingAssets: MutableList<MissingAssetRef>) {
         val now = if (op.timestampUtcMs > 0) op.timestampUtcMs else System.currentTimeMillis()
         when (op.kind) {
             CrdtOpKind.BLOCK_INSERT -> {
+                ensureRemotePagePlaceholder(op.sectionPageId, op.pageId, now)
+                val effectiveParent = op.parentId ?: op.pageId
+                if (effectiveParent.isNotBlank() && effectiveParent != op.pageId) {
+                    ensureRemoteBlockPlaceholder(effectiveParent, op.pageId, now)
+                }
+
                 val bType = op.blockType ?: BlockType.PARAGRAPH.wireName
+                val propsJson = op.propsJson ?: "{}"
                 db.driver.exec(
                     """
-                    INSERT OR IGNORE INTO blocks(id, type, parent_id, page_id, sort_key, content, props, created_at, updated_at, deleted_at, deleted_root)
+                    INSERT INTO blocks(id, type, parent_id, page_id, sort_key, content, props, created_at, updated_at, deleted_at, deleted_root)
                     VALUES(?, ?, ?, ?, ?, '[]', ?, ?, ?, NULL, 0)
+                    ON CONFLICT(id) DO UPDATE SET
+                        type=excluded.type,
+                        parent_id=excluded.parent_id,
+                        sort_key=excluded.sort_key,
+                        props=excluded.props,
+                        deleted_at=NULL,
+                        deleted_root=0,
+                        updated_at=excluded.updated_at
                     """.trimIndent(),
-                    arrayOf(op.blockId, bType, op.parentId ?: op.pageId, op.pageId, op.sortKey ?: "a0", op.propsJson ?: "{}", now, now)
+                    arrayOf(
+                        op.blockId,
+                        bType,
+                        effectiveParent.ifBlank { null },
+                        op.pageId.ifBlank { null },
+                        op.sortKey ?: "a0",
+                        propsJson,
+                        now,
+                        now
+                    )
                 )
                 if (bType == BlockType.PAGE.wireName || bType == BlockType.DATABASE.wireName) {
                     db.driver.exec("INSERT OR IGNORE INTO pages(id, title) VALUES(?, '')", arrayOf(op.blockId))
                 }
                 knownType[op.blockId] = bType
+                knownProps[op.blockId] = propsJson
                 knownText.putIfAbsent(op.blockId, "")
                 insertRemoteRevision(op, RevisionAction.CREATED, null, bType)
+
+                for (hash in extractAssetHashes(propsJson)) {
+                    if (!hasLocalAsset(hash)) {
+                        missingAssets.add(MissingAssetRef(op.sectionPageId, hash, op.pageId, op.blockId))
+                    }
+                }
             }
             CrdtOpKind.BLOCK_DELETE -> {
                 db.driver.exec(
@@ -336,6 +532,7 @@ class CrdtWorkspaceBridge(
                 )
                 knownType.remove(op.blockId)
                 knownText.remove(op.blockId)
+                knownProps.remove(op.blockId)
                 insertRemoteRevision(op, RevisionAction.DELETED, null, null)
             }
             CrdtOpKind.BLOCK_MOVE -> {
@@ -364,6 +561,11 @@ class CrdtWorkspaceBridge(
                 val prev = knownText[op.blockId]
                 knownText[op.blockId] = crdtText
                 insertRemoteRevision(op, RevisionAction.UPDATED, prev, crdtText)
+                for (hash in extractAssetHashes(crdtText)) {
+                    if (!hasLocalAsset(hash)) {
+                        missingAssets.add(MissingAssetRef(op.sectionPageId, hash, op.pageId, op.blockId))
+                    }
+                }
             }
             CrdtOpKind.PAGE_META_UPDATE -> {
                 val col = when (op.metaKey) {
@@ -373,6 +575,7 @@ class CrdtWorkspaceBridge(
                     else -> null
                 }
                 if (col != null) {
+                    ensureRemotePagePlaceholder(op.sectionPageId, op.pageId, now)
                     db.driver.exec(
                         "UPDATE pages SET $col = ? WHERE id = ?",
                         arrayOf(op.metaValue, op.pageId)
@@ -385,6 +588,12 @@ class CrdtWorkspaceBridge(
                         else -> prev
                     }
                     insertRemoteRevision(op, RevisionAction.PROPERTY_CHANGED, op.metaKey, op.metaValue)
+
+                    for (hash in extractAssetHashes(op.metaValue)) {
+                        if (!hasLocalAsset(hash)) {
+                            missingAssets.add(MissingAssetRef(op.sectionPageId, hash, op.pageId, null))
+                        }
+                    }
                 }
             }
             CrdtOpKind.DATABASE_CELL_SET -> {
@@ -440,8 +649,10 @@ class CrdtWorkspaceBridge(
 
     override fun close() {
         if (!disposed.compareAndSet(false, true)) return
+        coordinator.sectionSeedProvider = null
         coordinator.onRemoteOperationsBatchApplied = null
         coordinator.onSectionTreeReceived = null
         coordinator.onSectionDisconnected = null
+        coordinator.onAssetDownloaded = null
     }
 }

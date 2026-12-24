@@ -243,7 +243,11 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 }
+                LaunchedEffect(coordinator, nsdDiscovery) {
+                    coordinator.discoveryRefreshCallback = { nsdDiscovery.triggerImmediateAnnounce() }
+                }
                 val discoveredPeers = remember { mutableStateListOf<DiscoveredPeer>() }
+                val pendingAutoOpenSectionId = remember { mutableStateOf<String?>(null) }
                 var isDiscoveryActive by remember { mutableStateOf(false) }
                 var p2pStatusSubtitle by remember { mutableStateOf<String?>(null) }
 
@@ -258,19 +262,19 @@ class MainActivity : ComponentActivity() {
 
                 val formatConnectError: (Throwable) -> String = { err ->
                     val msg = (err.message ?: "").lowercase()
-                    val isRouteErr = err is NoRouteToHostException ||
-                        err is ConnectException ||
+                    val isRefused = err is ConnectException || msg.contains("econnrefused") || msg.contains("refused")
+                    val isRouteErr = isRefused ||
+                        err is NoRouteToHostException ||
                         err is SocketTimeoutException ||
                         msg.contains("ehostunreach") ||
                         msg.contains("enetunreach") ||
-                        msg.contains("econnrefused") ||
+                        msg.contains("timed out") ||
                         msg.contains("no route")
-                    if (networkSnapshot.isVpnActive && isRouteErr) {
-                        ctx.getString(DsR.string.p2p_connect_failed_vpn)
-                    } else if (isRouteErr) {
-                        ctx.getString(DsR.string.p2p_connect_failed_lan)
-                    } else {
-                        err.message ?: ctx.getString(DsR.string.p2p_connect_failed_lan)
+                    when {
+                        networkSnapshot.isVpnActive && isRouteErr -> ctx.getString(DsR.string.p2p_connect_failed_vpn)
+                        isRefused -> ctx.getString(DsR.string.p2p_connect_failed_firewall)
+                        isRouteErr -> ctx.getString(DsR.string.p2p_connect_failed_lan)
+                        else -> err.message ?: ctx.getString(DsR.string.p2p_connect_failed_lan)
                     }
                 }
 
@@ -292,9 +296,10 @@ class MainActivity : ComponentActivity() {
                                 isDiscoveryActive = true
                                 nsdDiscovery.startDiscovery(
                                     onPeerFound = { peer ->
+                                        coordinator.notifyPeerAnnounced(peer)
                                         scope.launch(Dispatchers.Main) {
                                             val idx = discoveredPeers.indexOfFirst {
-                                                (it.keyFingerprint.isNotBlank() && it.keyFingerprint == peer.keyFingerprint) ||
+                                                (it.keyFingerprint.isNotBlank() && it.keyFingerprint.equals(peer.keyFingerprint, ignoreCase = true)) ||
                                                     (it.host == peer.host && it.port == peer.port)
                                             }
                                             if (idx >= 0) discoveredPeers[idx] = peer else discoveredPeers.add(peer)
@@ -322,8 +327,14 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // Re-announce immediately on live Wi-Fi / Hotspot IP change (no stale IPs!)
-                LaunchedEffect(networkSnapshot.primaryIp) {
+                // Re-announce immediately and wake P2P reconnect loops on live Wi-Fi / Hotspot / VPN change
+                var lastObservedNetKey by remember {
+                    mutableStateOf("${networkSnapshot.primaryIp}|${networkSnapshot.isVpnActive}")
+                }
+                LaunchedEffect(networkSnapshot.primaryIp, networkSnapshot.isVpnActive) {
+                    val curNetKey = "${networkSnapshot.primaryIp}|${networkSnapshot.isVpnActive}"
+                    val transitioned = curNetKey != lastObservedNetKey
+                    lastObservedNetKey = curNetKey
                     p2pVersion++
                     if (coordinator.isRunning && coordinator.boundPort > 0) {
                         withContext(Dispatchers.IO) {
@@ -332,6 +343,9 @@ class MainActivity : ComponentActivity() {
                                 coordinator.boundPort
                             )
                             nsdDiscovery.triggerImmediateAnnounce()
+                            if (transitioned) {
+                                coordinator.onNetworkTransition()
+                            }
                         }
                     }
                 }
@@ -402,6 +416,7 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val connectToRemoteHost: (String, Int, String) -> Unit = { host, port, sectionId ->
+                    pendingAutoOpenSectionId.value = sectionId.ifBlank { "__any__" }
                     scope.launch(Dispatchers.IO) {
                         ensureP2PAutoReady()
                         runCatching {
@@ -412,11 +427,16 @@ class MainActivity : ComponentActivity() {
                                 p2pVersion++
                                 dbVersion++
                                 if (session.sectionPageId.isNotBlank()) {
-                                    selectPage(session.sectionPageId)
+                                    pendingAutoOpenSectionId.value = session.sectionPageId
+                                    if (db.getPageMeta(session.sectionPageId) != null) {
+                                        pendingAutoOpenSectionId.value = null
+                                        selectPage(session.sectionPageId)
+                                    }
                                 }
                             }
                         }.onFailure { err ->
                             withContext(Dispatchers.Main) {
+                                pendingAutoOpenSectionId.value = null
                                 val friendly = formatConnectError(err)
                                 p2pStatusSubtitle = friendly
                                 Toast.makeText(ctx, friendly, Toast.LENGTH_LONG).show()
@@ -652,7 +672,22 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
+                // Auto-open shared page immediately once `SectionTreeSync` writes it into SQLite (`dbVersion`)
+                LaunchedEffect(dbVersion, p2pVersion) {
+                    val targetSec = pendingAutoOpenSectionId.value ?: return@LaunchedEffect
+                    val resolvedId = if (targetSec == "__any__") {
+                        coordinator.getRemoteSections().firstOrNull()?.sectionPageId
+                    } else {
+                        targetSec
+                    }
+                    if (!resolvedId.isNullOrBlank() && db.getPageMeta(resolvedId) != null) {
+                        pendingAutoOpenSectionId.value = null
+                        selectPage(resolvedId)
+                    }
+                }
+
                 val handleAcceptInvite: (IncomingShareInvite) -> Unit = { invite ->
+                    pendingAutoOpenSectionId.value = invite.sectionPageId
                     scope.launch(Dispatchers.IO) {
                         runCatching {
                             coordinator.acceptShareInvite(invite.inviteId)
@@ -661,11 +696,16 @@ class MainActivity : ComponentActivity() {
                                 p2pVersion++
                                 dbVersion++
                                 if (session.sectionPageId.isNotBlank()) {
-                                    selectPage(session.sectionPageId)
+                                    pendingAutoOpenSectionId.value = session.sectionPageId
+                                    if (db.getPageMeta(session.sectionPageId) != null) {
+                                        pendingAutoOpenSectionId.value = null
+                                        selectPage(session.sectionPageId)
+                                    }
                                 }
                             }
                         }.onFailure { err ->
                             withContext(Dispatchers.Main) {
+                                pendingAutoOpenSectionId.value = null
                                 Toast.makeText(ctx, formatConnectError(err), Toast.LENGTH_LONG).show()
                             }
                         }
@@ -759,6 +799,8 @@ class MainActivity : ComponentActivity() {
                                     incomingInvites = incomingInvites,
                                     pendingRequests = pendingReqs,
                                     activeSessions = activeSess,
+                                    remoteSections = remoteSections,
+                                    remoteStatuses = remoteStatuses,
                                     statusSubtitle = p2pStatusSubtitle,
                                     onSelectPageToShare = { selectedSharePageId = it.id },
                                     onCreateAndSignInProfile = { name, avatar ->
@@ -821,6 +863,7 @@ class MainActivity : ComponentActivity() {
                                             withContext(Dispatchers.Main) { p2pVersion++ }
                                         }
                                     },
+                                    onDisconnectRemoteSection = disconnectRemoteSection,
                                     onConnectByIp = { host, port -> connectToRemoteHost(host, port, "") },
                                     onConnectByQr = { parsed ->
                                         connectToRemoteHost(parsed.host, parsed.port, parsed.sectionPageId.orEmpty())
@@ -1054,16 +1097,17 @@ class MainActivity : ComponentActivity() {
                                                 dbVersion++
                                             }
                                         },
-                                        onBlockFocusChanged = { blockId ->
+                                        onBlockPresenceChanged = { blockId, caretOffset ->
                                             scope.launch(Dispatchers.IO) {
-                                                coordinator.broadcastPresence(pid, blockId, 0)
+                                                coordinator.broadcastPresence(pid, blockId, caretOffset)
                                             }
                                         },
                                         onPickCoverPhoto = {
                                             photoPickerLauncher.launch(
                                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                             )
-                                        }
+                                        },
+                                        resolveAssetFile = { hash -> assetStore.findAssetFile(hash) }
                                     )
                                 }
                             }
@@ -1075,12 +1119,14 @@ class MainActivity : ComponentActivity() {
                         if (topInvite != null && destination != MainDestination.P2P && !showShareSheet) {
                             OneUiSquircleIsland(
                                 containerColor = palette.elevatedMenuSurface,
-                                contentPadding = PaddingValues(16.dp),
+                                contentPadding = PaddingValues(18.dp),
                                 modifier = Modifier
+                                    .zIndex(50f)
                                     .align(Alignment.TopCenter)
                                     .statusBarsPadding()
                                     .padding(horizontal = 16.dp, vertical = 10.dp)
                                     .widthIn(max = 520.dp)
+                                    .skaldaAmbientShadow(isDark = palette.isDark, cornerRadius = 26.dp)
                             ) {
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Text(
@@ -1093,9 +1139,23 @@ class MainActivity : ComponentActivity() {
                                         fontWeight = FontWeight.Bold,
                                         color = palette.inkPrimary
                                     )
+                                    val modeLabel = if (topInvite.accessLevel == ShareAccessLevel.EDIT) {
+                                        stringResource(DsR.string.p2p_mode_edit_together)
+                                    } else {
+                                        stringResource(DsR.string.p2p_mode_read_only)
+                                    }
+                                    Text(
+                                        text = listOfNotNull(
+                                            topInvite.hostDeviceName.takeIf { it.isNotBlank() },
+                                            modeLabel
+                                        ).joinToString(" • "),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = palette.inkSecondary
+                                    )
                                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                         SkaldaPrimaryButton(
                                             text = stringResource(DsR.string.p2p_accept),
+                                            icon = Icons.Outlined.Check,
                                             onClick = { handleAcceptInvite(topInvite) },
                                             modifier = Modifier.weight(1f)
                                         )
@@ -1170,8 +1230,9 @@ class MainActivity : ComponentActivity() {
                                 TabletIndexTabModel(
                                     pageId = tabId,
                                     title = resolvedTitle,
-                                    emojiIcon = if (isRemoteTab) null else emoji,
+                                    emojiIcon = emoji,
                                     leadingVectorIcon = if (isRemoteTab) Icons.Outlined.WifiTethering else null,
+                                    isRemote = isRemoteTab,
                                     isSelected = isSelected,
                                     spineColor = spineColor,
                                     inkColor = inkColor,
@@ -1519,6 +1580,8 @@ class MainActivity : ComponentActivity() {
                             incomingInvites = incomingInvites,
                             pendingRequests = pendingReqs,
                             activeSessions = activeSess,
+                            remoteSections = remoteSections,
+                            remoteStatuses = remoteStatuses,
                             onSelectPageToShare = { selectedSharePageId = it.id },
                             onCreateAndSignInProfile = { name, avatar ->
                                 val (prof, seed) = profileStore.createLocalProfile(name, avatar)
@@ -1580,6 +1643,7 @@ class MainActivity : ComponentActivity() {
                                     withContext(Dispatchers.Main) { p2pVersion++ }
                                 }
                             },
+                            onDisconnectRemoteSection = disconnectRemoteSection,
                             onConnectByIp = { host, port -> connectToRemoteHost(host, port, "") },
                             onConnectByQr = { parsed ->
                                 showShareSheet = false

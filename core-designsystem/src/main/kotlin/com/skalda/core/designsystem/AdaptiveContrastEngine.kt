@@ -327,10 +327,13 @@ object AdaptiveContrastEngine {
         val customBg = customBackgroundHex?.let { Rgb.fromHex(it) }
         val baseSheet = customBg ?: tokens.sheetSurface
         if (isDatabase) return tokens.sheetSurface
+        val spec = coverSpec?.trim().orEmpty()
         return when {
-            coverSpec == "none" -> baseSheet
-            coverSpec?.startsWith("color:") == true -> Rgb.fromHex(coverSpec.removePrefix("color:")) ?: baseSheet
-            hasUploadedPhotoCover -> baseSheet
+            spec.isEmpty() || spec.equals("none", ignoreCase = true) -> baseSheet
+            spec.startsWith("asset:", ignoreCase = true) -> {
+                if (hasUploadedPhotoCover) resolveCoverGradientStops(tokens.themeHue, tokens.isDark).first else baseSheet
+            }
+            spec.startsWith("color:", ignoreCase = true) -> Rgb.fromHex(spec.removePrefix("color:")) ?: baseSheet
             else -> resolveCoverGradientStops(tokens.themeHue, tokens.isDark).first
         }
     }
@@ -391,27 +394,27 @@ object AdaptiveContrastEngine {
         val glassyAlpha: Float
 
         if (isDark) {
-            // Deep #07090D-class dark ShellBackdrop vs clearly elevated matte #141821-class floating ContentSheet
-            shellBackdrop = ColorSpace.fromOklch(Oklch(0.138, surfaceChroma * 0.85, hue))
+            // Deep #07090D-class dark ShellBackdrop vs clearly elevated matte One UI 9.5 floating ContentSheet & tonal islands
+            shellBackdrop = ColorSpace.fromOklch(Oklch(0.136, surfaceChroma * 0.85, hue))
             inactiveTabSpine = ColorSpace.fromOklch(Oklch(0.178, surfaceChroma * 0.95, hue))
-            sheetSurface = ColorSpace.fromOklch(Oklch(0.220, surfaceChroma * 1.05, hue))
-            cardSurface = ColorSpace.fromOklch(Oklch(0.236, surfaceChroma * 1.10, hue))
-            elevatedMenuSurface = ColorSpace.fromOklch(Oklch(0.262, surfaceChroma * 1.15, hue))
-            inputSurface = ColorSpace.fromOklch(Oklch(0.268, surfaceChroma * 1.15, hue))
+            sheetSurface = ColorSpace.fromOklch(Oklch(0.218, surfaceChroma * 1.05, hue))
+            cardSurface = ColorSpace.fromOklch(Oklch(0.246, surfaceChroma * 1.12, hue))
+            elevatedMenuSurface = ColorSpace.fromOklch(Oklch(0.270, surfaceChroma * 1.15, hue))
+            inputSurface = ColorSpace.fromOklch(Oklch(0.274, surfaceChroma * 1.15, hue))
             tonalSurface = ColorSpace.fromOklch(Oklch(0.304, (surfaceChroma * 1.45).coerceAtMost(0.024), hue))
-            glassyPlateSurface = ColorSpace.fromOklch(Oklch(0.274, (surfaceChroma * 1.3).coerceAtMost(0.022), hue))
-            glassyAlpha = if (disableTransparency) 1.0f else 0.88f
+            glassyPlateSurface = ColorSpace.fromOklch(Oklch(0.276, (surfaceChroma * 1.3).coerceAtMost(0.022), hue))
+            glassyAlpha = if (disableTransparency) 1.0f else 0.90f
         } else {
-            // Soft hue-tinted Light ShellBackdrop (L ~ 93.2%) vs crisp pure white floating ContentSheet (L = 100%)
-            shellBackdrop = ColorSpace.fromOklch(Oklch(0.932, surfaceChroma * 0.95, hue))
-            inactiveTabSpine = ColorSpace.fromOklch(Oklch(0.964, surfaceChroma * 0.65, hue))
+            // Soft hue-tinted Light ShellBackdrop (L ~ 93.2%) vs crisp pure white floating ContentSheet & soft tonal islands
+            shellBackdrop = ColorSpace.fromOklch(Oklch(0.930, surfaceChroma * 0.95, hue))
+            inactiveTabSpine = ColorSpace.fromOklch(Oklch(0.962, surfaceChroma * 0.65, hue))
             sheetSurface = Rgb(255, 255, 255)
             cardSurface = Rgb(255, 255, 255)
             elevatedMenuSurface = ColorSpace.fromOklch(Oklch(0.988, surfaceChroma * 0.4, hue))
-            inputSurface = ColorSpace.fromOklch(Oklch(0.936, surfaceChroma * 1.05, hue))
-            tonalSurface = ColorSpace.fromOklch(Oklch(0.900, (surfaceChroma * 1.45).coerceAtMost(0.024), hue))
-            glassyPlateSurface = ColorSpace.fromOklch(Oklch(0.978, surfaceChroma * 0.55, hue))
-            glassyAlpha = if (disableTransparency) 1.0f else 0.88f
+            inputSurface = ColorSpace.fromOklch(Oklch(0.942, surfaceChroma * 1.0, hue))
+            tonalSurface = ColorSpace.fromOklch(Oklch(0.916, (surfaceChroma * 1.35).coerceAtMost(0.022), hue))
+            glassyPlateSurface = ColorSpace.fromOklch(Oklch(0.982, surfaceChroma * 0.55, hue))
+            glassyAlpha = if (disableTransparency) 1.0f else 0.90f
         }
 
         val allBaseSurfaces = listOf(

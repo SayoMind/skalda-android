@@ -123,4 +123,43 @@ class NavigationAndCardStackGeometryTest {
         )
         assertEquals("Мои заметки", SkaldaLocaleManager.resolveDisplayTitle("Мои заметки", "Без названия"))
     }
+
+    @Test
+    fun coverFallbackAndRemoteBannerIconOffset_matchWindows5776b3eInvariants() {
+        // 1. Missing/pending `asset:<sha256>` cover must evaluate to hasRenderableCover == false (no black void)
+        assertFalse(TabletIndexCardGeometry.hasRenderableCover(null, coverFileExists = false))
+        assertFalse(TabletIndexCardGeometry.hasRenderableCover("", coverFileExists = false))
+        assertFalse(TabletIndexCardGeometry.hasRenderableCover("none", coverFileExists = true))
+        assertFalse(
+            TabletIndexCardGeometry.hasRenderableCover(
+                "asset:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                coverFileExists = false
+            )
+        )
+        assertTrue(
+            TabletIndexCardGeometry.hasRenderableCover(
+                "asset:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                coverFileExists = true
+            )
+        )
+        assertTrue(TabletIndexCardGeometry.hasRenderableCover("gradient:3", coverFileExists = false))
+        assertTrue(TabletIndexCardGeometry.hasRenderableCover("color:#3B82F6", coverFileExists = false))
+
+        // 2. Active spine color must fall back to clean sheetSurface when `asset:` file is not yet downloaded
+        val darkTokens = AdaptiveContrastEngine.buildThemeTokens("#4F8CFF", isDark = true)
+        val pendingAssetSpine = AdaptiveContrastEngine.resolvePageTopSurfaceRgb(
+            tokens = darkTokens,
+            customBackgroundHex = null,
+            coverSpec = "asset:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            isDatabase = false,
+            hasUploadedPhotoCover = false
+        )
+        assertEquals(darkTokens.sheetSurface, pendingAssetSpine)
+
+        // 3. Upward icon overlap is allowed ONLY when cover is renderable AND page is NOT remote
+        assertTrue(TabletIndexCardGeometry.shouldOverlapIconOnCover(hasRenderableCover = true, isRemotePage = false))
+        assertFalse(TabletIndexCardGeometry.shouldOverlapIconOnCover(hasRenderableCover = true, isRemotePage = true))
+        assertFalse(TabletIndexCardGeometry.shouldOverlapIconOnCover(hasRenderableCover = false, isRemotePage = false))
+        assertFalse(TabletIndexCardGeometry.shouldOverlapIconOnCover(hasRenderableCover = false, isRemotePage = true))
+    }
 }

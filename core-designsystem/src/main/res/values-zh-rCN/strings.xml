@@ -46,7 +46,7 @@
     <string name="sidebar_empty_pages">暂无页面</string>
     <string name="p2p_shared_over_network">网络共享页面</string>
     <string name="p2p_status_online">在线</string>
-    <string name="p2p_status_reconnecting">重新连接中</string>
+    <string name="p2p_status_reconnecting">重新连接中…</string>
     <string name="p2p_status_offline">离线</string>
     <string name="search_results_count_fmt">找到 %1$d 条结果</string>
     <string name="search_placeholder">搜索页面与内容块…</string>
@@ -173,10 +173,11 @@
     <string name="p2p_connected_to_fmt">已连接到 %1$s</string>
     <string name="p2p_connect_failed_vpn">无法连接设备，VPN 可能拦截了局域网 Wi-Fi 通信。</string>
     <string name="p2p_connect_failed_lan">局域网内无法连接该设备，请确认两台设备处于同一 Wi-Fi。</string>
+    <string name="p2p_connect_failed_firewall">目标设备拒绝连接，请检查 Windows 防火墙（端口 47820）并确认 Skalda 已打开。</string>
     <string name="p2p_fgs_title">Skalda 实时协作</string>
     <string name="p2p_fgs_active">局域网 Wi-Fi 实时会话进行中</string>
     <string name="action_stop_p2p">结束会话</string>
-    <string name="settings_subtitle_fmt">One UI 9 • Skalda v%1$s</string>
+    <string name="settings_subtitle_fmt">One UI 9.5 • Skalda v%1$s</string>
     <string name="settings_profile_security">个人资料与安全</string>
     <string name="settings_profile_key_fmt">密钥指纹：%1$s…</string>
     <string name="settings_pin_title">个人资料密码 / PIN</string>

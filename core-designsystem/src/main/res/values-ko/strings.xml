@@ -46,7 +46,7 @@
     <string name="sidebar_empty_pages">아직 페이지가 없습니다</string>
     <string name="p2p_shared_over_network">네트워크로 공유됨</string>
     <string name="p2p_status_online">온라인</string>
-    <string name="p2p_status_reconnecting">재연결 중</string>
+    <string name="p2p_status_reconnecting">재연결 중…</string>
     <string name="p2p_status_offline">오프라인</string>
     <string name="search_results_count_fmt">검색 결과 %1$d개</string>
     <string name="search_placeholder">페이지 및 블록 검색…</string>
@@ -173,10 +173,11 @@
     <string name="p2p_connected_to_fmt">%1$s에 연결됨</string>
     <string name="p2p_connect_failed_vpn">기기에 연결할 수 없습니다. VPN이 로컬 Wi-Fi 연결을 차단하고 있을 수 있습니다.</string>
     <string name="p2p_connect_failed_lan">로컬 Wi-Fi에서 기기에 연결할 수 없습니다. 두 기기가 같은 네트워크인지 확인하세요.</string>
+    <string name="p2p_connect_failed_firewall">대상 기기가 연결을 거부했습니다. Windows 방화벽(포트 47820)과 Skalda 실행 여부를 확인하세요.</string>
     <string name="p2p_fgs_title">Skalda 실시간 공동 작업</string>
     <string name="p2p_fgs_active">로컬 Wi-Fi에서 공동 작업 진행 중</string>
     <string name="action_stop_p2p">세션 종료</string>
-    <string name="settings_subtitle_fmt">One UI 9 • Skalda v%1$s</string>
+    <string name="settings_subtitle_fmt">One UI 9.5 • Skalda v%1$s</string>
     <string name="settings_profile_security">프로필 및 보안</string>
     <string name="settings_profile_key_fmt">키 ID: %1$s…</string>
     <string name="settings_pin_title">프로필 비밀번호 / PIN</string>

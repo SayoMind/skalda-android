@@ -189,9 +189,8 @@ fun WorkspaceSidebarContent(
 
         // Footer: Compact tonal capsule of STRICTLY 3 system buttons (Trash, Appearance, Settings)
         Surface(
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(26.dp),
             color = palette.tonalSurface,
-            border = BorderStroke(1.dp, palette.borderSubtle),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
@@ -295,9 +294,8 @@ fun ExpandedWorkspaceSidebar(
     ) {
         // Row 0: Unified Top Tonal Capsule (Toggle Sidebar + Search + Quick `+`)
         Surface(
-            shape = RoundedCornerShape(22.dp),
+            shape = RoundedCornerShape(24.dp),
             color = palette.tonalSurface,
-            border = BorderStroke(1.dp, palette.borderSubtle),
             modifier = Modifier.fillMaxWidth()
         ) {
             if (collapsed) {
@@ -359,7 +357,7 @@ fun ExpandedWorkspaceSidebar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    IconButton(onClick = onToggleCollapsed, modifier = Modifier.size(44.dp)) {
+                    IconButton(onClick = onToggleCollapsed, modifier = Modifier.size(48.dp)) {
                         Icon(
                             Icons.AutoMirrored.Outlined.MenuOpen,
                             contentDescription = stringResource(DsR.string.nav_toggle_sidebar),
@@ -369,8 +367,8 @@ fun ExpandedWorkspaceSidebar(
                     Row(
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp)
-                            .clip(RoundedCornerShape(16.dp))
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(18.dp))
                             .background(palette.cardSurface)
                             .clickable(onClick = onOpenSearch)
                             .padding(horizontal = 12.dp),
@@ -395,7 +393,7 @@ fun ExpandedWorkspaceSidebar(
                     Box {
                         Box(
                             modifier = Modifier
-                                .size(44.dp)
+                                .size(48.dp)
                                 .clip(CircleShape)
                                 .background(palette.accentFill)
                                 .combinedClickable(
@@ -456,9 +454,8 @@ fun ExpandedWorkspaceSidebar(
 
         // Row 2: Unified Bottom Tonal Utility Capsule (Profile, Nearby / P2P, Trash, Settings)
         Surface(
-            shape = RoundedCornerShape(22.dp),
+            shape = RoundedCornerShape(24.dp),
             color = palette.tonalSurface,
-            border = BorderStroke(1.dp, palette.borderSubtle),
             modifier = Modifier.fillMaxWidth()
         ) {
             if (collapsed) {
@@ -1081,7 +1078,7 @@ private fun SidebarRowItem(
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (hasChildren) {
-            IconButton(onClick = onToggleExpand, modifier = Modifier.size(38.dp)) {
+            IconButton(onClick = onToggleExpand, modifier = Modifier.size(44.dp)) {
                 Icon(
                     imageVector = if (isExpanded) Icons.Outlined.ExpandMore else Icons.Outlined.ChevronRight,
                     contentDescription = stringResource(DsR.string.action_expand),
@@ -1113,7 +1110,7 @@ private fun SidebarRowItem(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
-        IconButton(onClick = onAddChild, modifier = Modifier.size(40.dp)) {
+        IconButton(onClick = onAddChild, modifier = Modifier.size(44.dp)) {
             Icon(
                 Icons.Outlined.Add,
                 contentDescription = stringResource(DsR.string.action_add_subpage),

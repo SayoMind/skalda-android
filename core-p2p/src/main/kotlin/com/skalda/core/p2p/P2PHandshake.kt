@@ -27,9 +27,11 @@ object P2PHandshake {
         computeWireFingerprint(Base64.getDecoder().decode(publicKeyBase64))
 
     fun fingerprintMatches(publicKeyBase64: String, claimedFingerprint: String): Boolean {
+        val trimmed = claimedFingerprint.trim()
+        if (trimmed.isEmpty()) return false
         val full = runCatching { Ed25519Engine.computeFingerprintFromBase64(publicKeyBase64) }.getOrNull() ?: return false
         val short = full.take(16)
-        return claimedFingerprint.equals(short, ignoreCase = true) || claimedFingerprint.equals(full, ignoreCase = true)
+        return trimmed.equals(short, ignoreCase = true) || trimmed.equals(full, ignoreCase = true)
     }
 
     fun hostTranscript(clientNonceBase64: String, serverNonceBase64: String, tlsThumbprint: String, hostPeerId: String): ByteArray =

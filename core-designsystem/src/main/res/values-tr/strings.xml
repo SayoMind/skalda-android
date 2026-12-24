@@ -46,7 +46,7 @@
     <string name="sidebar_empty_pages">Henüz sayfa yok</string>
     <string name="p2p_shared_over_network">Ağ üzerinden paylaşılan</string>
     <string name="p2p_status_online">Çevrimiçi</string>
-    <string name="p2p_status_reconnecting">Yeniden bağlanıyor</string>
+    <string name="p2p_status_reconnecting">Yeniden bağlanıyor…</string>
     <string name="p2p_status_offline">Çevrimdışı</string>
     <string name="search_results_count_fmt">Sonuç: %1$d</string>
     <string name="search_placeholder">Sayfa ve bloklarda ara…</string>
@@ -173,10 +173,11 @@
     <string name="p2p_connected_to_fmt">%1$s ile bağlandı</string>
     <string name="p2p_connect_failed_vpn">Cihaza ulaşılamadı. VPN yerel Wi-Fi bağlantısını engelliyor olabilir.</string>
     <string name="p2p_connect_failed_lan">Cihaza Wi-Fi üzerinden ulaşılamıyor. İki cihazın da aynı ağda olduğunu kontrol edin.</string>
+    <string name="p2p_connect_failed_firewall">Bağlantı reddedildi. Windows Güvenlik Duvarını (port 47820) ve Skalda\'nın açık olduğunu kontrol edin.</string>
     <string name="p2p_fgs_title">Skalda Canlı Ortak Çalışma</string>
     <string name="p2p_fgs_active">Yerel Wi-Fi üzerinde aktif oturum</string>
     <string name="action_stop_p2p">Bitir</string>
-    <string name="settings_subtitle_fmt">One UI 9 • Skalda v%1$s</string>
+    <string name="settings_subtitle_fmt">One UI 9.5 • Skalda v%1$s</string>
     <string name="settings_profile_security">Profil ve Güvenlik</string>
     <string name="settings_profile_key_fmt">Anahtar Kimliği: %1$s…</string>
     <string name="settings_pin_title">Profil Parolası / PIN</string>

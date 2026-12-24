@@ -46,7 +46,7 @@
     <string name="sidebar_empty_pages">لا توجد صفحات بعد</string>
     <string name="p2p_shared_over_network">مشترك عبر الشبكة</string>
     <string name="p2p_status_online">متصل</string>
-    <string name="p2p_status_reconnecting">إعادة الاتصال</string>
+    <string name="p2p_status_reconnecting">جارٍ إعادة الاتصال…</string>
     <string name="p2p_status_offline">غير متصل</string>
     <string name="search_results_count_fmt">النتائج: %1$d</string>
     <string name="search_placeholder">ابحث في الصفحات والكتل…</string>
@@ -173,10 +173,11 @@
     <string name="p2p_connected_to_fmt">تم الاتصال بـ %1$s</string>
     <string name="p2p_connect_failed_vpn">تعذر الوصول للجهاز. قد يمنع VPN الاتصال عبر الشبكة المحلية.</string>
     <string name="p2p_connect_failed_lan">الجهاز غير متاح على الشبكة المحلية. تأكد من الاتصال بنفس شبكة Wi-Fi.</string>
+    <string name="p2p_connect_failed_firewall">تم رفض الاتصال. تحقق من جدار حماية Windows (المنفذ 47820) ومن أن Skalda مفتوح.</string>
     <string name="p2p_fgs_title">التعاون المباشر في Skalda</string>
     <string name="p2p_fgs_active">جلسة نشطة عبر شبكة Wi-Fi المحلية</string>
     <string name="action_stop_p2p">إنهاء الجلسة</string>
-    <string name="settings_subtitle_fmt">One UI 9 • Skalda v%1$s</string>
+    <string name="settings_subtitle_fmt">One UI 9.5 • Skalda v%1$s</string>
     <string name="settings_profile_security">الملف الشخصي والأمان</string>
     <string name="settings_profile_key_fmt">معرّف المفتاح: %1$s…</string>
     <string name="settings_pin_title">كلمة مرور / رمز PIN</string>

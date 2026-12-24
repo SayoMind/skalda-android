@@ -15,6 +15,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -27,6 +30,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -35,6 +39,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -252,7 +257,8 @@ fun SkaldaTheme(
 }
 
 /**
- * One UI 9 squircle grouped island card (24dp rounded corners, clear canvas separation & hairline stroke).
+ * One UI 9.5 squircle grouped island card (26dp soft squircle corners, pure tonal layer separation
+ * with zero harsh 1dp perimeter border).
  */
 @Composable
 fun OneUiSquircleIsland(
@@ -261,12 +267,10 @@ fun OneUiSquircleIsland(
     contentPadding: PaddingValues = PaddingValues(vertical = 8.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val palette = LocalSkaldaPalette.current
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(26.dp),
         color = containerColor,
-        border = BorderStroke(1.dp, palette.borderSubtle),
         tonalElevation = 0.dp
     ) {
         Column(
@@ -380,7 +384,6 @@ fun OneUiTonalIconButton(
             .size(48.dp)
             .clip(CircleShape)
             .background(bg)
-            .border(1.dp, palette.borderSubtle, CircleShape)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -452,10 +455,9 @@ fun SkaldaTonalButton(
     Surface(
         onClick = onClick,
         enabled = enabled,
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(20.dp),
         color = palette.tonalSurface,
         contentColor = if (enabled) fg else palette.inkSecondary.copy(alpha = 0.55f),
-        border = BorderStroke(1.dp, palette.borderSubtle),
         modifier = modifier.defaultMinSize(minHeight = 48.dp)
     ) {
         Row(
@@ -499,14 +501,14 @@ fun SkaldaSelectablePill(
     Surface(
         onClick = onClick,
         enabled = enabled,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
         color = bg,
         contentColor = if (enabled) fg else palette.inkSecondary.copy(alpha = 0.5f),
-        border = BorderStroke(1.dp, stroke),
+        border = if (selected) BorderStroke(1.2.dp, stroke) else null,
         modifier = modifier.defaultMinSize(minHeight = 48.dp)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -559,8 +561,8 @@ fun OneUiGlassyBottomBar(
         modifier = modifier
             .navigationBarsPadding()
             .padding(horizontal = 18.dp, vertical = 12.dp)
+            .skaldaAmbientShadow(isDark = palette.isDark, cornerRadius = 30.dp, offsetY = 5.dp, blurRadius = 18.dp)
             .clip(shape)
-            .border(1.dp, palette.borderSubtle, shape)
     ) {
         Box(
             modifier = Modifier
@@ -654,6 +656,7 @@ data class TabletIndexTabModel(
     val title: String,
     val emojiIcon: String?,
     val leadingVectorIcon: ImageVector? = null,
+    val isRemote: Boolean = false,
     val isSelected: Boolean,
     val spineColor: Color,
     val inkColor: Color,
@@ -661,12 +664,14 @@ data class TabletIndexTabModel(
 )
 
 /**
- * One UI 9 + Skalda Desktop Index Card Stack («Картотека») for Tablet / Fold / Samsung DeX:
+ * One UI 9.5 + Skalda Desktop Index Card Stack («Картотека») for Tablet / Fold / Samsung DeX,
+ * incorporating Windows commit `5776b3e` refinements:
  * - Shared X-bounds (`ΔX = 0.dp`) with `ContentSheet` inside `WorkArea`
- * - Lower Z-layer (`zIndex = 0f`) behind `ContentSheet` (`zIndex = 1f`)
- * - Each spine's opaque body extends `+24.dp` downward (`totalSpineHeight = 66.dp`) behind `ContentSheet`,
- *   while interactive content (icon, title, `×`) stays in the upper `42.dp` band
- * - Zero bottom indicator bars, zero borders/dividers, zero scrollbar.
+ * - Overlapping card stack (`-6.dp` horizontal overlap) with soft lateral overlap shadows between adjacent
+ *   uncolored inactive spines and a downward contact occlusion shadow above `ContentSheet`
+ * - Cleanly scaled `14.dp` remote network badge alongside the emoji without clipping or squeezing
+ * - Close button (`×`) uses its own dedicated `MutableInteractionSource` so hovering/pressing the tab spine
+ *   never highlights the `×` button unless the user interacts directly with `×`.
  */
 @Composable
 fun TabletIndexCardStrip(
@@ -682,6 +687,7 @@ fun TabletIndexCardStrip(
 ) {
     val palette = LocalSkaldaPalette.current
     val spineShape = remember { TabletIndexCardGeometry.spineShape() }
+    val selectedIdx = remember(tabs) { tabs.indexOfFirst { it.isSelected } }
 
     Box(
         modifier = modifier
@@ -706,81 +712,170 @@ fun TabletIndexCardStrip(
                 .fillMaxWidth()
                 .height(TabletIndexCardGeometry.totalSpineHeight)
                 .horizontalScroll(scrollState),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy((-6).dp),
             verticalAlignment = Alignment.Top
         ) {
-            tabs.forEach { tab ->
+            tabs.forEachIndexed { idx, tab ->
+                val tabInteraction = remember(tab.pageId) { MutableInteractionSource() }
+                val isTabHovered by tabInteraction.collectIsHoveredAsState()
+                val isTabPressed by tabInteraction.collectIsPressedAsState()
+
+                val isRightNeighborOfActive = selectedIdx >= 0 && idx == selectedIdx + 1
+                val isInactiveOverlap = !tab.isSelected && !isRightNeighborOfActive && idx > 0 && !isTabHovered && !isTabPressed
+
+                val zOrder = when {
+                    tab.isSelected -> 200f
+                    isTabHovered || isTabPressed -> 150f
+                    else -> (tabs.size - idx).toFloat()
+                }
+                val effectiveSpineBg = when {
+                    tab.isSelected -> tab.spineColor
+                    isTabHovered || isTabPressed -> palette.cardSurface
+                    else -> tab.spineColor
+                }
+
                 Box(
                     modifier = Modifier
-                        .zIndex(if (tab.isSelected) 1f else 0f)
-                        .widthIn(min = 124.dp, max = 224.dp)
+                        .zIndex(zOrder)
                         .height(TabletIndexCardGeometry.totalSpineHeight)
                         .clip(spineShape)
-                        .background(tab.spineColor)
+                        .background(effectiveSpineBg)
                 ) {
                     // Visible interactive header strictly inside the top 42.dp zone
                     Row(
                         modifier = Modifier
+                            .widthIn(min = 136.dp, max = 228.dp)
                             .height(TabletIndexCardGeometry.visibleTabHeight)
-                            .clickable { onSelectTab(tab.pageId) }
-                            .padding(start = 14.dp, end = if (canCloseTabs) 8.dp else 14.dp),
+                            .clickable(
+                                interactionSource = tabInteraction,
+                                indication = null
+                            ) { onSelectTab(tab.pageId) }
+                            .padding(start = 14.dp, end = if (canCloseTabs) 6.dp else 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        if (tab.leadingVectorIcon != null) {
-                            Icon(
-                                imageVector = tab.leadingVectorIcon,
-                                contentDescription = null,
-                                tint = tab.inkColor,
-                                modifier = Modifier.size(15.dp)
-                            )
-                        } else if (!tab.emojiIcon.isNullOrBlank()) {
+                        Row(
+                            modifier = Modifier.weight(1f, fill = false),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (!tab.emojiIcon.isNullOrBlank()) {
+                                Text(
+                                    text = tab.emojiIcon,
+                                    fontSize = 14.sp,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                            if (tab.leadingVectorIcon != null) {
+                                Box(
+                                    modifier = Modifier.size(16.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = tab.leadingVectorIcon,
+                                        contentDescription = null,
+                                        tint = if (tab.isRemote && !tab.isSelected) palette.accentText else tab.inkColor,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            }
                             Text(
-                                text = tab.emojiIcon,
-                                fontSize = 14.sp,
-                                maxLines = 1
+                                text = tab.title,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (tab.isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = tab.inkColor,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(start = 1.dp, end = 4.dp)
                             )
                         }
-                        Text(
-                            text = tab.title,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = if (tab.isSelected) FontWeight.Bold else FontWeight.Medium,
-                            color = tab.inkColor,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
                         if (canCloseTabs) {
+                            val closeInteraction = remember(tab.pageId) { MutableInteractionSource() }
+                            val isCloseHovered by closeInteraction.collectIsHoveredAsState()
+                            val isClosePressed by closeInteraction.collectIsPressedAsState()
+                            val closeBg = when {
+                                isClosePressed -> tab.inkColor.copy(alpha = 0.20f)
+                                isCloseHovered -> tab.inkColor.copy(alpha = 0.12f)
+                                else -> Color.Transparent
+                            }
                             Box(
                                 modifier = Modifier
-                                    .size(28.dp)
+                                    .size(32.dp)
                                     .clip(CircleShape)
-                                    .clickable { onCloseTab(tab.pageId) },
+                                    .background(closeBg)
+                                    .clickable(
+                                        interactionSource = closeInteraction,
+                                        indication = null
+                                    ) { onCloseTab(tab.pageId) },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.Close,
                                     contentDescription = closeContentDescription,
-                                    tint = tab.secondaryInkColor,
+                                    tint = if (isCloseHovered || isClosePressed) tab.inkColor else tab.secondaryInkColor,
                                     modifier = Modifier.size(15.dp)
                                 )
                             }
                         }
                     }
+
+                    // Soft lateral overlap shadow (`5776b3e`) on inactive neighbor spines (zero flat 1dp borders)
+                    if (isRightNeighborOfActive || isInactiveOverlap) {
+                        val edgeAlpha = when {
+                            isRightNeighborOfActive -> if (palette.isDark) 0.26f else 0.13f
+                            else -> if (palette.isDark) 0.15f else 0.08f
+                        }
+                        val shadowColor = Color(0xFF000000)
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .width(11.dp)
+                                .height(TabletIndexCardGeometry.totalSpineHeight)
+                                .background(
+                                    Brush.horizontalGradient(
+                                        0.0f to shadowColor.copy(alpha = edgeAlpha),
+                                        0.42f to shadowColor.copy(alpha = edgeAlpha * 0.33f),
+                                        0.88f to Color.Transparent
+                                    )
+                                )
+                        )
+                    }
+
+                    // Soft bottom contact shadow along the lower edge of inactive spines where `ContentSheet` sits on top
+                    if (!tab.isSelected) {
+                        val contactAlpha = if (palette.isDark) 0.24f else 0.10f
+                        val shadowColor = Color(0xFF000000)
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(top = TabletIndexCardGeometry.visibleTabHeight - 7.dp)
+                                .fillMaxWidth()
+                                .height(7.dp)
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            Color.Transparent,
+                                            shadowColor.copy(alpha = contactAlpha)
+                                        )
+                                    )
+                                )
+                        )
+                    }
                 }
             }
 
-            // Compact One UI 9 tonal `+` button inside the upper 42.dp strip
+            // Compact One UI 9.5 tonal `+` button inside the upper 42.dp strip (40dp target inside 42dp strip)
             Box(
                 modifier = Modifier
                     .height(TabletIndexCardGeometry.visibleTabHeight)
-                    .padding(start = 2.dp, end = 4.dp),
+                    .padding(start = 10.dp, end = 6.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
+                        .size(36.dp)
                         .clip(CircleShape)
                         .background(palette.tonalSurface)
                         .clickable(onClick = onNewTab),

@@ -152,4 +152,25 @@ object TabletIndexCardGeometry {
         val r = phoneSheetCornerRadius
         return SheetCornerRadii(topStart = r, topEnd = r, bottomEnd = r, bottomStart = r)
     }
+
+    /**
+     * Pure helper mirroring Windows `PageTabViewModel.HasCover` (`5776b3e`):
+     * - Empty or `"none"` -> `false` (no cover; clean page sheet without empty dark cover gap)
+     * - `"asset:<sha256>"` -> `true` ONLY when the photo asset file is already downloaded and non-empty on disk
+     * - `"color:..."` / `"gradient:..."` / `"pattern:..."` -> `true`
+     */
+    fun hasRenderableCover(coverSpec: String?, coverFileExists: Boolean): Boolean {
+        val trimmed = coverSpec?.trim().orEmpty()
+        if (trimmed.isEmpty() || trimmed.equals("none", ignoreCase = true)) return false
+        if (trimmed.startsWith("asset:", ignoreCase = true)) return coverFileExists
+        return true
+    }
+
+    /**
+     * Pure helper mirroring Windows `Bind.IconMarginForPage(hasCover, isRemote)` (`5776b3e`):
+     * Negative upward icon overlap onto the cover cap is permitted ONLY when a cover is genuinely rendered
+     * AND the page does NOT show a remote collaboration banner between the cover and the title.
+     */
+    fun shouldOverlapIconOnCover(hasRenderableCover: Boolean, isRemotePage: Boolean): Boolean =
+        hasRenderableCover && !isRemotePage
 }

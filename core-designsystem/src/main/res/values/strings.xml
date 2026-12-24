@@ -46,7 +46,7 @@
     <string name="sidebar_empty_pages">No pages yet</string>
     <string name="p2p_shared_over_network">Shared over network</string>
     <string name="p2p_status_online">Online</string>
-    <string name="p2p_status_reconnecting">Reconnecting</string>
+    <string name="p2p_status_reconnecting">Reconnecting…</string>
     <string name="p2p_status_offline">Offline</string>
     <string name="search_results_count_fmt">Found: %1$d</string>
     <string name="search_placeholder">Search pages and blocks…</string>
@@ -173,10 +173,11 @@
     <string name="p2p_connected_to_fmt">Connected to %1$s</string>
     <string name="p2p_connect_failed_vpn">Could not reach device. VPN may block local Wi-Fi connections.</string>
     <string name="p2p_connect_failed_lan">Device unreachable on local Wi-Fi. Check that both devices share the same network.</string>
+    <string name="p2p_connect_failed_firewall">Connection refused by target device. Check Windows Firewall (port 47820) and that Skalda is open.</string>
     <string name="p2p_fgs_title">Skalda Live Collaboration</string>
     <string name="p2p_fgs_active">Active session on local Wi-Fi</string>
     <string name="action_stop_p2p">End session</string>
-    <string name="settings_subtitle_fmt">One UI 9 • Skalda v%1$s</string>
+    <string name="settings_subtitle_fmt">One UI 9.5 • Skalda v%1$s</string>
     <string name="settings_profile_security">Profile &amp; Security</string>
     <string name="settings_profile_key_fmt">Key ID: %1$s…</string>
     <string name="settings_pin_title">Profile Password / PIN</string>

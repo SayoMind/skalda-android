@@ -46,7 +46,7 @@
     <string name="sidebar_empty_pages">まだページがありません</string>
     <string name="p2p_shared_over_network">ネットワーク共有中</string>
     <string name="p2p_status_online">オンライン</string>
-    <string name="p2p_status_reconnecting">再接続中</string>
+    <string name="p2p_status_reconnecting">再接続中…</string>
     <string name="p2p_status_offline">オフライン</string>
     <string name="search_results_count_fmt">%1$d 件の結果</string>
     <string name="search_placeholder">ページとブロックを検索…</string>
@@ -173,10 +173,11 @@
     <string name="p2p_connected_to_fmt">%1$s に接続しました</string>
     <string name="p2p_connect_failed_vpn">接続できませんでした。VPN がローカル Wi-Fi 通信を遮断している可能性があります。</string>
     <string name="p2p_connect_failed_lan">ローカル Wi-Fi で端末が見つかりません。同じネットワークに接続されているか確認してください。</string>
+    <string name="p2p_connect_failed_firewall">接続が拒否されました。Windows ファイアウォール（ポート 47820）と Skalda の起動を確認してください。</string>
     <string name="p2p_fgs_title">Skalda リアルタイム共同編集</string>
     <string name="p2p_fgs_active">ローカル Wi-Fi でセッション実行中</string>
     <string name="action_stop_p2p">終了</string>
-    <string name="settings_subtitle_fmt">One UI 9 • Skalda v%1$s</string>
+    <string name="settings_subtitle_fmt">One UI 9.5 • Skalda v%1$s</string>
     <string name="settings_profile_security">プロフィールとセキュリティ</string>
     <string name="settings_profile_key_fmt">鍵 ID: %1$s…</string>
     <string name="settings_pin_title">パスワード / PIN ロック</string>

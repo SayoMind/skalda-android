@@ -95,7 +95,33 @@ data class SharePolicy(
     val allowedDomain: String? = null,
     val allowedGroup: String? = null,
     val approvedPeers: MutableMap<String, Int> = mutableMapOf()
-)
+) {
+    fun findApprovedAccess(fingerprint: String?): ShareAccessLevel? {
+        if (fingerprint.isNullOrBlank()) return null
+        val normalized = fingerprint.trim().lowercase()
+        val shortFp = normalized.take(16)
+        val entry = approvedPeers.entries.firstOrNull { (k, _) ->
+            val keyNorm = k.trim().lowercase()
+            keyNorm == normalized || keyNorm == shortFp || keyNorm.take(16) == shortFp
+        } ?: return null
+        return ShareAccessLevel.fromWire(entry.value)
+    }
+
+    fun approvePeer(fingerprint: String, access: ShareAccessLevel) {
+        val canonical = fingerprint.trim().lowercase().take(16)
+        if (canonical.isEmpty()) return
+        val staleKeys = approvedPeers.keys.filter { it.trim().lowercase().take(16) == canonical && it != canonical }
+        staleKeys.forEach { approvedPeers.remove(it) }
+        approvedPeers[canonical] = access.wireValue
+    }
+
+    fun revokePeer(fingerprint: String?) {
+        if (fingerprint.isNullOrBlank()) return
+        val shortFp = fingerprint.trim().lowercase().take(16)
+        val matching = approvedPeers.keys.filter { it.trim().lowercase().take(16) == shortFp }
+        matching.forEach { approvedPeers.remove(it) }
+    }
+}
 
 @Serializable
 data class DiscoveredPeer(
@@ -140,7 +166,8 @@ data class PeerPresenceState(
     val caretOffset: Int = 0,
     val accessLevel: Int = ShareAccessLevel.READ_ONLY.wireValue,
     val baseColorHex: String = "#2563EB",
-    val updatedAtUtc: String = Instant.now().toString()
+    val updatedAtUtc: String = Instant.now().toString(),
+    val deviceName: String = ""
 )
 
 @Serializable

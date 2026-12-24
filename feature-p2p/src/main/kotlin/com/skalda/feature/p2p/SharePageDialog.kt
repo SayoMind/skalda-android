@@ -59,6 +59,8 @@ fun HumanShareFlowContent(
     incomingInvites: List<IncomingShareInvite>,
     pendingRequests: List<PendingAccessRequest>,
     activeSessions: List<ActivePeerSession>,
+    remoteSections: List<SectionTreeSyncPayload> = emptyList(),
+    remoteStatuses: Map<String, RemoteSectionStatus> = emptyMap(),
     onSelectPageToShare: (PageMeta) -> Unit,
     onCreateAndSignInProfile: (name: String, avatar: String) -> Unit,
     onSelectProfile: (UserProfile) -> Unit,
@@ -71,6 +73,7 @@ fun HumanShareFlowContent(
     onDeclineRequest: (requestId: String) -> Unit,
     onUpdateSessionAccess: (sessionId: String, level: ShareAccessLevel) -> Unit,
     onKickSession: (sessionId: String) -> Unit,
+    onDisconnectRemoteSection: (sectionPageId: String) -> Unit = {},
     onConnectByIp: (host: String, port: Int) -> Unit,
     onConnectByQr: (P2PConnectUri) -> Unit,
     onQuickShareZip: () -> Unit,
@@ -255,11 +258,10 @@ fun HumanShareFlowContent(
                 OneUiSectionHeader(stringResource(DsR.string.p2p_step1_what))
                 OneUiSquircleIsland(contentPadding = PaddingValues(16.dp)) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        // Selected page summary card
+                        // Selected page summary card (One UI 9.5 borderless tonal surface)
                         Surface(
-                            shape = RoundedCornerShape(18.dp),
+                            shape = RoundedCornerShape(20.dp),
                             color = palette.tonalSurface,
-                            border = BorderStroke(1.dp, palette.borderSubtle),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable(enabled = allLocalPages.size > 1) { showPageChooser = true }
@@ -506,13 +508,84 @@ fun HumanShareFlowContent(
             }
         }
 
-        // ACTIVE COLLABORATORS ("Сейчас подключены")
-        if (activeSessions.isNotEmpty()) {
+        // ACTIVE COLLABORATORS & RECONNECTING REMOTE SECTIONS ("Сейчас подключены")
+        val orphanRemoteSections = remember(remoteSections, activeSessions) {
+            val activeOutgoingSecIds = activeSessions.filter { !it.isIncoming }.map { it.sectionPageId }.toSet()
+            remoteSections.filter { !activeOutgoingSecIds.contains(it.sectionPageId) }
+        }
+        if (activeSessions.isNotEmpty() || orphanRemoteSections.isNotEmpty()) {
             Column {
                 OneUiSectionHeader(stringResource(DsR.string.p2p_connected_now))
                 OneUiSquircleIsland(contentPadding = PaddingValues(vertical = 6.dp)) {
-                    activeSessions.forEachIndexed { idx, session ->
-                        if (idx > 0) OneUiIslandDivider(startIndent = 62.dp)
+                    var renderedRows = 0
+                    orphanRemoteSections.forEach { sec ->
+                        if (renderedRows > 0) OneUiIslandDivider(startIndent = 62.dp)
+                        renderedRows++
+                        val st = remoteStatuses[sec.sectionPageId] ?: RemoteSectionStatus.RECONNECTING
+                        val badgeBg = when (st) {
+                            RemoteSectionStatus.ONLINE -> palette.tokens.successFill
+                            RemoteSectionStatus.RECONNECTING -> palette.tokens.warningFill
+                            RemoteSectionStatus.OFFLINE -> palette.tokens.tonalSurface
+                        }
+                        val badgeInk = AdaptiveContrastEngine.selectBestInk(badgeBg)
+                        val stLabel = when (st) {
+                            RemoteSectionStatus.ONLINE -> stringResource(DsR.string.p2p_status_online)
+                            RemoteSectionStatus.RECONNECTING -> stringResource(DsR.string.p2p_status_reconnecting)
+                            RemoteSectionStatus.OFFLINE -> stringResource(DsR.string.p2p_status_offline)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 60.dp)
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(badgeBg.toComposeInt())),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Sync,
+                                    contentDescription = null,
+                                    tint = Color(badgeInk.toComposeInt()),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = listOfNotNull(
+                                        sec.hostDisplayName.takeIf { it.isNotBlank() },
+                                        sec.hostMachineName.takeIf { it.isNotBlank() }
+                                    ).joinToString(" • "),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = palette.inkPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "$stLabel • ${SkaldaLocaleManager.resolveDisplayTitle(sec.sectionTitle, untitledStr)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (st == RemoteSectionStatus.RECONNECTING) palette.warningFill else palette.inkSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            OneUiTonalIconButton(
+                                icon = Icons.Outlined.LinkOff,
+                                contentDescription = stringResource(DsR.string.p2p_disconnect),
+                                onClick = { onDisconnectRemoteSection(sec.sectionPageId) }
+                            )
+                        }
+                    }
+
+                    activeSessions.forEach { session ->
+                        if (renderedRows > 0) OneUiIslandDivider(startIndent = 62.dp)
+                        renderedRows++
                         val peerBg = Rgb.fromHex(P2PCoordinator.colorForPeer(session.peer.peerId)) ?: Rgb(37, 99, 235)
                         val peerFg = AdaptiveContrastEngine.selectBestInk(peerBg)
                         val roleStr = if (session.isIncoming) {
@@ -524,6 +597,15 @@ fun HumanShareFlowContent(
                             stringResource(DsR.string.p2p_edit)
                         } else {
                             stringResource(DsR.string.p2p_read_only)
+                        }
+                        val liveStatusStr = if (!session.isIncoming) {
+                            when (remoteStatuses[session.sectionPageId] ?: RemoteSectionStatus.ONLINE) {
+                                RemoteSectionStatus.ONLINE -> stringResource(DsR.string.p2p_status_online)
+                                RemoteSectionStatus.RECONNECTING -> stringResource(DsR.string.p2p_status_reconnecting)
+                                RemoteSectionStatus.OFFLINE -> stringResource(DsR.string.p2p_status_offline)
+                            }
+                        } else {
+                            stringResource(DsR.string.p2p_status_online)
                         }
 
                         Row(
@@ -558,10 +640,11 @@ fun HumanShareFlowContent(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "$roleStr • $accessStr",
+                                    text = "$roleStr • $accessStr • $liveStatusStr",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = palette.inkSecondary,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                             if (session.isIncoming) {
@@ -620,7 +703,7 @@ fun HumanShareFlowContent(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .defaultMinSize(minHeight = 44.dp)
+                    .defaultMinSize(minHeight = 48.dp)
                     .clickable { expandIpAccordion = !expandIpAccordion },
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -717,9 +800,8 @@ fun HumanShareFlowContent(
                     items(allLocalPages, key = { it.id }) { p ->
                         val isCurrent = p.id == selectedPage?.id
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = if (isCurrent) palette.accentContainer else palette.cardSurface,
-                            border = BorderStroke(1.dp, palette.borderSubtle),
+                            shape = RoundedCornerShape(18.dp),
+                            color = if (isCurrent) palette.accentContainer else palette.tonalSurface,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
@@ -841,6 +923,8 @@ fun SharePageBottomSheet(
     incomingInvites: List<IncomingShareInvite>,
     pendingRequests: List<PendingAccessRequest>,
     activeSessions: List<ActivePeerSession>,
+    remoteSections: List<SectionTreeSyncPayload> = emptyList(),
+    remoteStatuses: Map<String, RemoteSectionStatus> = emptyMap(),
     onSelectPageToShare: (PageMeta) -> Unit,
     onCreateAndSignInProfile: (name: String, avatar: String) -> Unit,
     onSelectProfile: (UserProfile) -> Unit,
@@ -853,6 +937,7 @@ fun SharePageBottomSheet(
     onDeclineRequest: (requestId: String) -> Unit,
     onUpdateSessionAccess: (sessionId: String, level: ShareAccessLevel) -> Unit,
     onKickSession: (sessionId: String) -> Unit,
+    onDisconnectRemoteSection: (sectionPageId: String) -> Unit = {},
     onConnectByIp: (host: String, port: Int) -> Unit,
     onConnectByQr: (P2PConnectUri) -> Unit,
     onQuickShareZip: () -> Unit,
@@ -908,6 +993,8 @@ fun SharePageBottomSheet(
                 incomingInvites = incomingInvites,
                 pendingRequests = pendingRequests,
                 activeSessions = activeSessions,
+                remoteSections = remoteSections,
+                remoteStatuses = remoteStatuses,
                 onSelectPageToShare = onSelectPageToShare,
                 onCreateAndSignInProfile = onCreateAndSignInProfile,
                 onSelectProfile = onSelectProfile,
@@ -920,6 +1007,7 @@ fun SharePageBottomSheet(
                 onDeclineRequest = onDeclineRequest,
                 onUpdateSessionAccess = onUpdateSessionAccess,
                 onKickSession = onKickSession,
+                onDisconnectRemoteSection = onDisconnectRemoteSection,
                 onConnectByIp = onConnectByIp,
                 onConnectByQr = onConnectByQr,
                 onQuickShareZip = onQuickShareZip,

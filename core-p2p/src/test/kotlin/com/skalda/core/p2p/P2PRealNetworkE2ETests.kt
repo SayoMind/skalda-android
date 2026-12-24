@@ -525,4 +525,159 @@ class P2PRealNetworkE2ETests {
             host.close()
         }
     }
+
+    @Test
+    fun bilateralAssetChunkManifest_64kbAnd256kbWindowsJson_andReactiveBidirectionalCoverDownload() = runBlocking {
+        // 1. Verify exact Windows 256 KB `chunks`-only JSON deserializes cleanly on Android
+        val winManifestJson = """
+            {
+              "version": 1,
+              "assetHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "totalSize": 300000,
+              "chunkSize": 262144,
+              "chunks": [
+                { "index": 0, "offset": 0, "length": 262144, "sha256": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB" },
+                { "index": 1, "offset": 262144, "length": 37856, "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc" }
+              ],
+              "indexedAtMs": 1700000000000
+            }
+        """.trimIndent()
+        val decodedWin = P2PMessage.json.decodeFromString<com.skalda.core.storage.AssetChunkManifest>(winManifestJson)
+        val entries = decodedWin.resolvedEntries()
+        assertEquals(2, entries.size)
+        assertEquals(262144, entries[0].length)
+        assertEquals(37856, entries[1].length)
+        assertEquals("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", entries[0].sha256)
+
+        // 2. Verify live reactive photo cover auto-download in BOTH directions: Guest <- Host AND Host <- Guest
+        val host = createNode("WinPC", "Desktop-Win11")
+        val guest = createNode("GalaxyUser", "Galaxy-S26")
+        try {
+            val hostCoverBytes = ByteArray(150_000) { ((it * 17 + 3) % 251).toByte() }
+            val hostCoverMeta = host.assets.storeStream(hostCoverBytes.inputStream(), "host-cover.jpg", "image/jpeg")
+            host.db.upsertAssetMeta(hostCoverMeta)
+
+            val page = host.db.createPage("Design System 9.5", icon = "🎨")
+            host.db.updatePageMeta(page.copy(cover = "asset:${hostCoverMeta.hash}"))
+
+            host.coordinator.startHost(0)
+            val policy = SharePolicy(page.id, page.title)
+            // Approve using UPPERCASE 64-char full fingerprint to prove case-insensitive 16/64-char matching
+            val guestFullUpperFp = Ed25519Engine.computeFingerprintFromBase64(guest.profile.publicKeyBase64).uppercase()
+            policy.approvedPeers[guestFullUpperFp] = ShareAccessLevel.EDIT.wireValue
+            host.coordinator.shareSection(policy)
+            host.bridge.seedSectionSnapshot(page.id, emitInitialOps = true)
+
+            guest.coordinator.connectToPeer("127.0.0.1", host.coordinator.boundPort, page.id)
+
+            // Guest must automatically download host's photo cover without manual fork/reload!
+            awaitCondition(timeoutMs = 8_000L) {
+                guest.db.getPageMeta(page.id)?.cover == "asset:${hostCoverMeta.hash}" &&
+                    guest.assets.findAssetFile(hostCoverMeta.hash)?.exists() == true
+            }
+            assertArrayEquals(hostCoverBytes, guest.assets.findAssetFile(hostCoverMeta.hash)!!.readBytes())
+
+            // Now Guest sets a NEW photo cover on Android -> Host must automatically pull chunks from Guest!
+            val guestCoverBytes = ByteArray(135_000) { ((it * 29 + 7) % 251).toByte() }
+            val guestCoverMeta = guest.assets.storeStream(guestCoverBytes.inputStream(), "android-cover.jpg", "image/jpeg")
+            guest.db.upsertAssetMeta(guestCoverMeta)
+            val guestCurMeta = guest.db.getPageMeta(page.id)!!
+            guest.db.updatePageMeta(guestCurMeta.copy(cover = "asset:${guestCoverMeta.hash}"))
+            guest.bridge.onLocalPageMetaChanged(page.id)
+
+            awaitCondition(timeoutMs = 8_000L) {
+                host.db.getPageMeta(page.id)?.cover == "asset:${guestCoverMeta.hash}" &&
+                    host.assets.findAssetFile(guestCoverMeta.hash)?.exists() == true
+            }
+            assertArrayEquals(guestCoverBytes, host.assets.findAssetFile(guestCoverMeta.hash)!!.readBytes())
+        } finally {
+            guest.close()
+            host.close()
+        }
+    }
+
+    @Test
+    fun heartbeatWatchdog_autoReconnect_mdnsFingerprintWakeup_andPresence15sExpiry() = runBlocking {
+        val host = createNode("PC-Host", "ThinkPad-X1")
+        val guest = createNode("Phone-Guest", "Galaxy-S26")
+        try {
+            // Configure fast timers so real-socket heartbeat + backoff + mDNS wakeup + presence expiry test runs in <3s
+            host.coordinator.heartbeatPingIntervalMs = 180L
+            host.coordinator.heartbeatPongTimeoutMs = 550L
+            guest.coordinator.heartbeatPingIntervalMs = 180L
+            guest.coordinator.heartbeatPongTimeoutMs = 550L
+            guest.coordinator.reconnectBackoffDelaysMs = listOf(1_500L, 3_000L)
+            host.coordinator.presenceInactivityTimeoutMs = 450L
+
+            val page = host.db.createPage("Resilient Doc", icon = "⚡")
+            val block = host.db.insertBlock(page.id, content = listOf(RichTextSpan("Before drop")))
+
+            host.coordinator.startHost(0)
+            val firstPort = host.coordinator.boundPort
+            val policy = SharePolicy(page.id, page.title)
+            policy.approvePeer(guest.profile.keyFingerprint.uppercase(), ShareAccessLevel.EDIT)
+            host.coordinator.shareSection(policy)
+            host.bridge.seedSectionSnapshot(page.id, emitInitialOps = true)
+
+            guest.coordinator.connectToPeer("127.0.0.1", firstPort, page.id)
+            awaitCondition { guest.db.getBlock(block.id)?.plainText == "Before drop" }
+
+            // 1. Live Presence includes deviceName in Windows wire format and auto-clears active block after inactivity
+            guest.coordinator.broadcastPresence(page.id, block.id, caretOffset = 4)
+            awaitCondition {
+                val p = host.coordinator.getActiveBlockPresenceForPage(page.id).firstOrNull()
+                p != null && p.displayName == "Phone-Guest" && p.deviceName == "Galaxy-S26" && p.caretOffset == 4
+            }
+            // Wait for 450ms inactivity sweep -> blockId cleared while connected peer avatar remains in page presence
+            awaitCondition(timeoutMs = 3_000L) {
+                host.coordinator.getActiveBlockPresenceForPage(page.id).isEmpty() &&
+                    host.coordinator.getPresenceForPage(page.id).any { it.displayName == "Phone-Guest" }
+            }
+
+            // 2. Simulate host disappearing & moving to a new port (like VPN/Wi-Fi transition)
+            host.coordinator.stopHost()
+            guest.coordinator.simulateSilentConnectionDrop(page.id)
+
+            awaitCondition {
+                guest.coordinator.getRemoteSectionStatus(page.id) == RemoteSectionStatus.RECONNECTING
+            }
+
+            // Edit locally on guest while reconnecting
+            guest.db.updateBlock(block.id, content = listOf(RichTextSpan("Before drop + offline mobile edit")))
+            guest.bridge.onLocalBlockChanged(block.id)
+
+            // Bring host back on a NEW port and re-share with same verified Ed25519 identity
+            host.coordinator.startHost(0)
+            val newPort = host.coordinator.boundPort
+            val revivedPolicy = SharePolicy(page.id, page.title)
+            revivedPolicy.approvePeer(guest.profile.keyFingerprint, ShareAccessLevel.EDIT)
+            host.coordinator.shareSection(revivedPolicy)
+            host.db.insertBlock(page.id, content = listOf(RichTextSpan("Host block added during outage")))
+            host.bridge.seedSectionSnapshot(page.id, emitInitialOps = true)
+
+            // Simulate mDNS announcement with the same Ed25519 fingerprint on the new port -> immediate wakeup!
+            guest.coordinator.notifyPeerAnnounced(
+                DiscoveredPeer(
+                    peerId = host.profile.id,
+                    displayName = host.profile.displayName,
+                    host = "127.0.0.1",
+                    port = newPort,
+                    keyFingerprint = host.profile.keyFingerprint.uppercase(),
+                    sharedSectionIds = listOf(page.id),
+                    deviceName = "ThinkPad-X1"
+                )
+            )
+
+            // Guest must immediately reconnect to newPort, return to ONLINE, pull host's new block via CrdtSnapshotRequest,
+            // and push its offline mobile delta to host!
+            awaitCondition(timeoutMs = 6_000L) {
+                guest.coordinator.getRemoteSectionStatus(page.id) == RemoteSectionStatus.ONLINE &&
+                    host.db.getBlock(block.id)?.plainText == "Before drop + offline mobile edit" &&
+                    guest.db.getPageBlocks(page.id).any { it.plainText == "Host block added during outage" }
+            }
+        } finally {
+            guest.close()
+            host.close()
+        }
+    }
 }
