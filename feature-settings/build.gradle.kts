@@ -31,6 +31,7 @@ dependencies {
     implementation(project(":core-crypto"))
     implementation(project(":core-storage"))
     implementation(project(":core-designsystem"))
+    implementation(project(":feature-editor"))
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.foundation)

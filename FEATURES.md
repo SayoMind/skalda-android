@@ -61,7 +61,7 @@
 | EDIT-06 | Block Drag-and-Drop reordering (`⋮⋮` handle / long press) | `BlockView` | `[x]` | Haptic feedback + block menu reorder |
 | EDIT-07 | Slash commands (`/`) & `+` block inserter + One UI keyboard accessory formatting bar | `PageEditorViewModel` | `[x]` | `/` bottom sheet + keyboard accessory bar |
 | EDIT-08 | Undo/Redo stack + debounced `AutoSaveCoordinator` | `Skalda.Core/Editing/`, `Saving/` | `[x]` | Undo/Redo actions in `PageEditorScreen` |
-| EDIT-09 | Stylus / S Pen handwriting & freehand sketch block | — | `[A]` | S Pen / touch `BlockType.SKETCH` freehand canvas |
+| EDIT-09 | Stylus / S Pen ink engine, strict Stylus-Only mode & on-device offline handwriting recognition | — | `[A]` | Low-latency `LowLatencyInkView` (`MotionEventPredictor` + full `historySize` + pressure/tilt/hover/side-button), ironclad Stylus-Only palm/finger rejection (DataStore persisted), Mode A Fullscreen Ink Canvas Page & Mode B Embedded `BlockType.INK` Field (resizable, auto-grow, saved ink library copy/ref, fullscreen expand), `InkPreviewRenderer` (`asset:<sha256>` transparent PNG for P2P/Windows), `InkSegmentationPipeline` + on-device ML Kit Digital Ink Recognition across all 12 app languages (deskew ±12°, delayed `ё`/`й` diacritics, `preContext`, Top-3 chips, Live Pen→Text, FTS5 `recognizedText` search) |
 
 ---
 

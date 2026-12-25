@@ -1,0 +1,204 @@
+package com.skalda.feature.editor.ink
+
+import com.skalda.core.model.InkPoint
+import com.skalda.core.model.InkStroke
+import com.skalda.core.model.InkTool
+import com.skalda.core.model.StylusButtonAction
+import org.junit.Assert.*
+import org.junit.Test
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+
+class StylusInputFilterAndGeometryTest {
+
+    @Test
+    fun stylusOnlyMode_strictlyRejectsFingerAndUnknown_andAllowsStylusAndHardwareEraser() {
+        // 1. Finger MUST be rejected from ink (passed through to scroll/zoom)
+        val fingerDecision = StylusInputFilter.evaluate(
+            PointerFilterInput(
+                toolKind = PointerToolKind.FINGER,
+                pointerCount = 1,
+                primaryStylusButtonPressed = false,
+                stylusOnlyMode = true,
+                activeMode = ActiveInkCanvasMode.DRAW,
+                primaryButtonAction = StylusButtonAction.ERASER
+            )
+        )
+        assertEquals(StylusInputDecision.PASS_THROUGH_SCROLL_OR_UI, fingerDecision)
+
+        // 2. Unknown (palm/edge) MUST be rejected from ink
+        val palmDecision = StylusInputFilter.evaluate(
+            PointerFilterInput(
+                toolKind = PointerToolKind.UNKNOWN,
+                pointerCount = 1,
+                primaryStylusButtonPressed = false,
+                stylusOnlyMode = true,
+                activeMode = ActiveInkCanvasMode.DRAW,
+                primaryButtonAction = StylusButtonAction.ERASER
+            )
+        )
+        assertEquals(StylusInputDecision.PASS_THROUGH_SCROLL_OR_UI, palmDecision)
+
+        // 3. Stylus draws cleanly
+        val stylusDraw = StylusInputFilter.evaluate(
+            PointerFilterInput(
+                toolKind = PointerToolKind.STYLUS,
+                pointerCount = 1,
+                primaryStylusButtonPressed = false,
+                stylusOnlyMode = true,
+                activeMode = ActiveInkCanvasMode.DRAW,
+                primaryButtonAction = StylusButtonAction.ERASER
+            )
+        )
+        assertEquals(StylusInputDecision.DRAW, stylusDraw)
+
+        // 4. Hardware stylus tail (TOOL_TYPE_ERASER) always erases
+        val hardwareEraser = StylusInputFilter.evaluate(
+            PointerFilterInput(
+                toolKind = PointerToolKind.ERASER,
+                pointerCount = 1,
+                primaryStylusButtonPressed = false,
+                stylusOnlyMode = true,
+                activeMode = ActiveInkCanvasMode.DRAW,
+                primaryButtonAction = StylusButtonAction.LASSO
+            )
+        )
+        assertEquals(StylusInputDecision.ERASE, hardwareEraser)
+
+        // 5. BUTTON_STYLUS_PRIMARY temporarily activates configured Eraser or Lasso
+        val sideBtnErase = StylusInputFilter.evaluate(
+            PointerFilterInput(
+                toolKind = PointerToolKind.STYLUS,
+                pointerCount = 1,
+                primaryStylusButtonPressed = true,
+                stylusOnlyMode = true,
+                activeMode = ActiveInkCanvasMode.DRAW,
+                primaryButtonAction = StylusButtonAction.ERASER
+            )
+        )
+        assertEquals(StylusInputDecision.ERASE, sideBtnErase)
+
+        val sideBtnLasso = StylusInputFilter.evaluate(
+            PointerFilterInput(
+                toolKind = PointerToolKind.STYLUS,
+                pointerCount = 1,
+                primaryStylusButtonPressed = true,
+                stylusOnlyMode = true,
+                activeMode = ActiveInkCanvasMode.DRAW,
+                primaryButtonAction = StylusButtonAction.LASSO
+            )
+        )
+        assertEquals(StylusInputDecision.LASSO, sideBtnLasso)
+    }
+
+    @Test
+    fun stylusOnlyOff_allowsSingleFingerDraw_andTwoFingerPassThrough() {
+        val singleFinger = StylusInputFilter.evaluate(
+            PointerFilterInput(
+                toolKind = PointerToolKind.FINGER,
+                pointerCount = 1,
+                primaryStylusButtonPressed = false,
+                stylusOnlyMode = false,
+                activeMode = ActiveInkCanvasMode.DRAW,
+                primaryButtonAction = StylusButtonAction.ERASER
+            )
+        )
+        assertEquals(StylusInputDecision.DRAW, singleFinger)
+
+        val twoFingers = StylusInputFilter.evaluate(
+            PointerFilterInput(
+                toolKind = PointerToolKind.FINGER,
+                pointerCount = 2,
+                primaryStylusButtonPressed = false,
+                stylusOnlyMode = false,
+                activeMode = ActiveInkCanvasMode.DRAW,
+                primaryButtonAction = StylusButtonAction.ERASER
+            )
+        )
+        assertEquals(StylusInputDecision.PASS_THROUGH_SCROLL_OR_UI, twoFingers)
+    }
+
+    @Test
+    fun strokeAndPointErasers_andLassoSelection_workAccurately() {
+        val s1 = InkStroke(
+            id = "s1",
+            points = (0..10).map { i -> InkPoint(x = i * 20f, y = 100f, timestampMs = i * 10L) }
+        )
+        val s2 = InkStroke(
+            id = "s2",
+            points = (0..5).map { i -> InkPoint(x = 300f + i * 10f, y = 300f, timestampMs = i * 10L) }
+        )
+
+        // Stroke eraser deletes s1 completely
+        val afterStrokeErase = InkGeometryEngine.eraseByStroke(listOf(s1, s2), cx = 100f, cy = 100f, radius = 15f)
+        assertEquals(listOf("s2"), afterStrokeErase.map { it.id })
+
+        // Point eraser splits s1 in the middle into 2 segments
+        var nextId = 0
+        val afterPointErase = InkGeometryEngine.eraseByPoint(listOf(s1), cx = 100f, cy = 100f, radius = 22f) {
+            "split_${nextId++}"
+        }
+        assertEquals(2, afterPointErase.size)
+
+        // Lasso polygon enclosing s1 selects only s1
+        val poly = listOf(
+            InkPoint(-10f, 50f),
+            InkPoint(220f, 50f),
+            InkPoint(220f, 150f),
+            InkPoint(-10f, 150f)
+        )
+        val selected = InkGeometryEngine.selectStrokesInLasso(listOf(s1, s2), poly)
+        assertEquals(setOf("s1"), selected)
+    }
+
+    @Test
+    fun holdToSnap_recognizesStraightLineAndCircle() {
+        val straightLine = (0..12).map { i ->
+            InkPoint(x = 40f + i * 20f, y = 120f + (if (i % 2 == 0) 1.5f else -1.5f), timestampMs = i * 15L)
+        }
+        val snappedLine = InkGeometryEngine.trySnapShape(straightLine)
+        assertNotNull(snappedLine)
+        assertEquals(SnappedShapeKind.LINE, snappedLine!!.kind)
+
+        val circlePts = (0..36).map { i ->
+            val a = 2.0 * PI * i / 36.0
+            InkPoint(
+                x = 200f + 80f * cos(a).toFloat(),
+                y = 200f + 80f * sin(a).toFloat(),
+                timestampMs = i * 12L
+            )
+        }
+        val snappedCircle = InkGeometryEngine.trySnapShape(circlePts)
+        assertNotNull(snappedCircle)
+        assertEquals(SnappedShapeKind.ELLIPSE, snappedCircle!!.kind)
+    }
+
+    @Test
+    fun scratchOutGesture_detectsHorizontalZigzagOverWord() {
+        val wordStroke = InkStroke(
+            id = "word_1",
+            tool = InkTool.FOUNTAIN_PEN,
+            points = listOf(InkPoint(100f, 100f), InkPoint(140f, 85f), InkPoint(180f, 105f), InkPoint(210f, 95f))
+        )
+        // Rapid back-and-forth horizontal zigzag across x=90..220
+        val zigzagPoints = mutableListOf<InkPoint>()
+        val xs = listOf(90f, 220f, 95f, 225f, 92f, 218f, 98f, 220f)
+        xs.forEachIndexed { idx, x ->
+            val prevX = if (idx == 0) x else xs[idx - 1]
+            for (s in 0..3) {
+                val t = s / 3f
+                zigzagPoints.add(
+                    InkPoint(
+                        x = prevX + (x - prevX) * t,
+                        y = 92f + (idx % 2) * 14f,
+                        timestampMs = (idx * 4 + s) * 10L
+                    )
+                )
+            }
+        }
+        val scratchStroke = InkStroke(id = "scratch", tool = InkTool.FOUNTAIN_PEN, points = zigzagPoints)
+        val targets = InkGeometryEngine.detectScratchOutTargets(scratchStroke, listOf(wordStroke))
+        assertEquals(setOf("word_1"), targets)
+    }
+}

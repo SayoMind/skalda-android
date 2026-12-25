@@ -32,9 +32,15 @@ import androidx.compose.ui.unit.dp
 import com.skalda.core.designsystem.*
 import com.skalda.core.designsystem.R as DsR
 import com.skalda.core.model.AppSettings
+import com.skalda.core.model.InkEraserMode
+import com.skalda.core.model.InkPaperTemplate
+import com.skalda.core.model.StylusButtonAction
 import com.skalda.core.model.ThemeMode
 import com.skalda.core.model.UserProfile
 import com.skalda.core.storage.SmbConnectionConfig
+import com.skalda.feature.editor.ink.InkLanguageModelInfo
+import com.skalda.feature.editor.ink.InkLanguageRegistry
+import com.skalda.feature.editor.ink.LanguageModelState
 
 @Composable
 fun SettingsScreen(
@@ -49,6 +55,9 @@ fun SettingsScreen(
     onExportMarkdown: () -> Unit,
     onImportMarkdown: () -> Unit,
     onProbeSmb: (SmbConnectionConfig, (Boolean, String?) -> Unit) -> Unit,
+    inkLanguageModels: List<InkLanguageModelInfo> = emptyList(),
+    onDownloadInkModel: (String) -> Unit = {},
+    onDeleteInkModel: (String) -> Unit = {},
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -309,7 +318,319 @@ fun SettingsScreen(
                 )
             }
 
-            // 3. Profile & Security Island
+            // 3. Stylus & Handwriting Island (Stylus-Only mode, gestures & offline language models)
+            item {
+                val stylus = settings.stylus
+                OneUiSectionHeader(stringResource(DsR.string.settings_stylus_section))
+                OneUiSquircleIsland {
+                    SettingsToggleRow(
+                        icon = Icons.Outlined.DoNotTouch,
+                        title = stringResource(DsR.string.settings_stylus_only_title),
+                        subtitle = stringResource(DsR.string.settings_stylus_only_desc),
+                        checked = stylus.stylusOnlyMode,
+                        onCheckedChange = { enabled ->
+                            onUpdateSettings(settings.copy(stylus = stylus.copy(stylusOnlyMode = enabled)))
+                        }
+                    )
+
+                    OneUiIslandDivider(startIndent = 56.dp)
+
+                    // Side Button Action (Eraser / Lasso)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = stringResource(DsR.string.settings_stylus_button_title),
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium,
+                            color = palette.inkPrimary
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            SkaldaSelectablePill(
+                                text = stringResource(DsR.string.ink_tool_eraser),
+                                selected = stylus.primaryButtonAction == StylusButtonAction.ERASER,
+                                onClick = {
+                                    onUpdateSettings(settings.copy(stylus = stylus.copy(primaryButtonAction = StylusButtonAction.ERASER)))
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                            SkaldaSelectablePill(
+                                text = stringResource(DsR.string.ink_tool_lasso),
+                                selected = stylus.primaryButtonAction == StylusButtonAction.LASSO,
+                                onClick = {
+                                    onUpdateSettings(settings.copy(stylus = stylus.copy(primaryButtonAction = StylusButtonAction.LASSO)))
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    OneUiIslandDivider()
+
+                    // Eraser Mode (Stroke / Point)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = stringResource(DsR.string.settings_eraser_mode_title),
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium,
+                            color = palette.inkPrimary
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            SkaldaSelectablePill(
+                                text = stringResource(DsR.string.ink_eraser_stroke),
+                                selected = stylus.eraserMode == InkEraserMode.STROKE,
+                                onClick = {
+                                    onUpdateSettings(settings.copy(stylus = stylus.copy(eraserMode = InkEraserMode.STROKE)))
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                            SkaldaSelectablePill(
+                                text = stringResource(DsR.string.ink_eraser_point),
+                                selected = stylus.eraserMode == InkEraserMode.POINT,
+                                onClick = {
+                                    onUpdateSettings(settings.copy(stylus = stylus.copy(eraserMode = InkEraserMode.POINT)))
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    OneUiIslandDivider()
+
+                    SettingsToggleRow(
+                        icon = Icons.Outlined.AutoAwesome,
+                        title = stringResource(DsR.string.settings_hold_to_snap_title),
+                        subtitle = stringResource(DsR.string.settings_hold_to_snap_desc),
+                        checked = stylus.holdToSnapEnabled,
+                        onCheckedChange = { enabled ->
+                            onUpdateSettings(settings.copy(stylus = stylus.copy(holdToSnapEnabled = enabled)))
+                        }
+                    )
+
+                    OneUiIslandDivider(startIndent = 56.dp)
+
+                    SettingsToggleRow(
+                        icon = Icons.Outlined.Gesture,
+                        title = stringResource(DsR.string.settings_scratch_out_title),
+                        subtitle = stringResource(DsR.string.settings_scratch_out_desc),
+                        checked = stylus.scratchOutEnabled,
+                        onCheckedChange = { enabled ->
+                            onUpdateSettings(settings.copy(stylus = stylus.copy(scratchOutEnabled = enabled)))
+                        }
+                    )
+
+                    OneUiIslandDivider(startIndent = 56.dp)
+
+                    SettingsToggleRow(
+                        icon = Icons.Outlined.Adjust,
+                        title = stringResource(DsR.string.settings_hover_cursor_title),
+                        subtitle = stringResource(DsR.string.settings_hover_cursor_desc),
+                        checked = stylus.hoverCursorEnabled,
+                        onCheckedChange = { enabled ->
+                            onUpdateSettings(settings.copy(stylus = stylus.copy(hoverCursorEnabled = enabled)))
+                        }
+                    )
+
+                    OneUiIslandDivider(startIndent = 56.dp)
+
+                    SettingsToggleRow(
+                        icon = Icons.Outlined.TextFields,
+                        title = stringResource(DsR.string.settings_live_ink_title),
+                        subtitle = stringResource(DsR.string.settings_live_ink_desc),
+                        checked = stylus.liveInkToTextEnabled,
+                        onCheckedChange = { enabled ->
+                            onUpdateSettings(settings.copy(stylus = stylus.copy(liveInkToTextEnabled = enabled)))
+                        }
+                    )
+
+                    OneUiIslandDivider()
+
+                    // Default Paper Template
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = stringResource(DsR.string.settings_default_template_title),
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium,
+                            color = palette.inkPrimary
+                        )
+                        val templates = listOf(
+                            InkPaperTemplate.BLANK to stringResource(DsR.string.ink_template_blank),
+                            InkPaperTemplate.RULED to stringResource(DsR.string.ink_template_ruled),
+                            InkPaperTemplate.DOT_GRID to stringResource(DsR.string.ink_template_dots),
+                            InkPaperTemplate.SQUARED_GRID to stringResource(DsR.string.ink_template_grid),
+                            InkPaperTemplate.CORNELL to stringResource(DsR.string.ink_template_cornell)
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            templates.forEach { (tpl, label) ->
+                                SkaldaSelectablePill(
+                                    text = label,
+                                    selected = stylus.defaultPaperTemplate == tpl,
+                                    onClick = {
+                                        onUpdateSettings(settings.copy(stylus = stylus.copy(defaultPaperTemplate = tpl)))
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    OneUiIslandDivider()
+
+                    // Offline Handwriting Language Models Manager (all 12 Skalda languages)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = stringResource(DsR.string.settings_ink_models_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.inkPrimary
+                        )
+                        Text(
+                            text = stringResource(DsR.string.settings_ink_models_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.inkSecondary
+                        )
+                        val modelsList = if (inkLanguageModels.isNotEmpty()) {
+                            inkLanguageModels
+                        } else {
+                            InkLanguageRegistry.ALL.map { l ->
+                                InkLanguageModelInfo(
+                                    appLocaleTag = l.appLocaleTag,
+                                    bcp47Tag = l.bcp47Tag,
+                                    shortCode = l.shortCode,
+                                    nativeName = l.nativeName,
+                                    approxSizeMb = l.approxSizeMb,
+                                    state = LanguageModelState.NOT_DOWNLOADED
+                                )
+                            }
+                        }
+                        modelsList.forEach { model ->
+                            val isSelectedPrimary = stylus.recognitionLanguageTag.equals(model.bcp47Tag, ignoreCase = true)
+                            val rowCorner = concentricInnerRadius(26.dp, 12.dp)
+                            Surface(
+                                shape = RoundedCornerShape(rowCorner),
+                                color = if (isSelectedPrimary) palette.accentContainer else palette.recessedWell,
+                                border = BorderStroke(
+                                    width = 1.dp,
+                                    color = if (isSelectedPrimary) palette.accentFill else palette.borderSubtle
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(rowCorner))
+                                    .clickable {
+                                        onUpdateSettings(
+                                            settings.copy(stylus = stylus.copy(recognitionLanguageTag = model.bcp47Tag))
+                                        )
+                                    }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = if (isSelectedPrimary) palette.accentFill else palette.tonalSurface
+                                    ) {
+                                        Text(
+                                            text = model.shortCode,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isSelectedPrimary) palette.onAccentFill else palette.inkPrimary,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = model.nativeName,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (isSelectedPrimary) palette.onAccentContainer else palette.inkPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        val st = when (model.state) {
+                                            LanguageModelState.DOWNLOADED -> stringResource(DsR.string.ink_model_status_downloaded)
+                                            LanguageModelState.DOWNLOADING -> stringResource(DsR.string.ink_model_status_downloading)
+                                            LanguageModelState.ERROR -> if (model.errorMessage == "offline") {
+                                                stringResource(DsR.string.ink_model_offline_notice)
+                                            } else {
+                                                stringResource(DsR.string.ink_model_status_error)
+                                            }
+                                            else -> stringResource(DsR.string.ink_model_download_size_fmt, model.approxSizeMb)
+                                        }
+                                        Text(
+                                            text = st,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (model.state == LanguageModelState.ERROR) {
+                                                palette.dangerText
+                                            } else if (isSelectedPrimary) {
+                                                palette.onAccentContainer.copy(alpha = 0.85f)
+                                            } else {
+                                                palette.inkSecondary
+                                            }
+                                        )
+                                    }
+                                    when (model.state) {
+                                        LanguageModelState.DOWNLOADING -> {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(20.dp),
+                                                strokeWidth = 2.dp,
+                                                color = palette.accentFill
+                                            )
+                                        }
+                                        LanguageModelState.DOWNLOADED -> {
+                                            IconButton(onClick = { onDeleteInkModel(model.bcp47Tag) }) {
+                                                Icon(
+                                                    Icons.Outlined.DeleteOutline,
+                                                    contentDescription = stringResource(DsR.string.common_delete),
+                                                    tint = if (isSelectedPrimary) palette.onAccentContainer else palette.inkSecondary
+                                                )
+                                            }
+                                        }
+                                        else -> {
+                                            SkaldaTonalButton(
+                                                text = stringResource(DsR.string.ink_model_download_btn),
+                                                cornerRadius = concentricInnerRadius(rowCorner, 4.dp),
+                                                onClick = { onDownloadInkModel(model.bcp47Tag) }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 4. Profile & Security Island
             item {
                 OneUiSectionHeader(stringResource(DsR.string.settings_profile_security))
                 OneUiSquircleIsland {

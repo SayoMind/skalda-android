@@ -34,7 +34,8 @@ enum class BlockType(val wireName: String) {
     COLUMN_LIST("column_list"),
     COLUMN("column"),
     LINK_TO_PAGE("link_to_page"),
-    SKETCH("sketch");
+    SKETCH("sketch"),
+    INK("ink");
 
     val isPageLike: Boolean get() = this == PAGE || this == DATABASE
 

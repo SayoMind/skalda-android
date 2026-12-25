@@ -37,8 +37,10 @@ fun DatabaseScreen(
     views: List<DbView>,
     hasFloatingBottomBar: Boolean = true,
     onAddRow: (title: String) -> Unit,
+    onAddInkRow: (title: String) -> Unit = onAddRow,
     onUpdateCell: (rowPageId: String, propertyId: String, value: String) -> Unit,
     onOpenRowPage: (rowPageId: String) -> Unit,
+    onAddInkToRow: (rowPageId: String) -> Unit = onOpenRowPage,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalSkaldaPalette.current
@@ -78,6 +80,11 @@ fun DatabaseScreen(
             ),
             subtitle = stringResource(DsR.string.db_items_count_fmt, filteredRows.size),
             actions = {
+                OneUiTonalIconButton(
+                    icon = Icons.Outlined.Draw,
+                    contentDescription = stringResource(DsR.string.db_new_ink_entry),
+                    onClick = { onAddInkRow("") }
+                )
                 OneUiTonalIconButton(
                     icon = Icons.Outlined.SortByAlpha,
                     contentDescription = stringResource(DsR.string.db_sort),
@@ -129,7 +136,7 @@ fun DatabaseScreen(
         Box(modifier = Modifier.weight(1f).padding(bottom = bottomClearance)) {
             when (activeViewType) {
                 DbViewType.TABLE -> TableDbView(properties, filteredRows, onUpdateCell, onOpenRowPage)
-                DbViewType.BOARD -> BoardDbView(properties, filteredRows, onUpdateCell, onOpenRowPage)
+                DbViewType.BOARD -> BoardDbView(properties, filteredRows, onUpdateCell, onOpenRowPage, onAddInkToRow)
                 DbViewType.CALENDAR -> CalendarDbView(filteredRows, onOpenRowPage)
                 DbViewType.GALLERY -> GalleryDbView(filteredRows, onOpenRowPage)
                 DbViewType.LIST -> ListDbView(properties, filteredRows, onOpenRowPage)
@@ -350,7 +357,8 @@ private fun BoardDbView(
     properties: List<DbProperty>,
     rows: List<DbRow>,
     onUpdateCell: (String, String, String) -> Unit,
-    onOpenRowPage: (String) -> Unit
+    onOpenRowPage: (String) -> Unit,
+    onAddInkToRow: (String) -> Unit
 ) {
     val palette = LocalSkaldaPalette.current
     val untitledStr = stringResource(DsR.string.untitled)
@@ -404,12 +412,23 @@ private fun BoardDbView(
                                     )
                                     if (statusProp != null) {
                                         val nextPair = groups[(gIdx + 1) % groups.size]
-                                        SkaldaTonalButton(
-                                            text = stringResource(DsR.string.db_move_to_fmt, nextPair.second),
-                                            onClick = {
-                                                onUpdateCell(row.page.id, statusProp.id, "\"${nextPair.first}\"")
-                                            }
-                                        )
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            SkaldaTonalButton(
+                                                text = stringResource(DsR.string.db_move_to_fmt, nextPair.second),
+                                                onClick = {
+                                                    onUpdateCell(row.page.id, statusProp.id, "\"${nextPair.first}\"")
+                                                },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            OneUiTonalIconButton(
+                                                icon = Icons.Outlined.Draw,
+                                                contentDescription = stringResource(DsR.string.block_ink),
+                                                onClick = { onAddInkToRow(row.page.id) }
+                                            )
+                                        }
                                     }
                                 }
                             }

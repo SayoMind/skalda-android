@@ -39,6 +39,13 @@
 -keep class com.google.zxing.** { *; }
 -keep class androidx.camera.** { *; }
 
+# ML Kit Digital Ink Recognition & AndroidX Motion Prediction
+-keep class com.google.mlkit.vision.digitalink.** { *; }
+-keep class com.google.mlkit.common.model.** { *; }
+-keep class androidx.input.motionprediction.** { *; }
+-dontwarn com.google.mlkit.**
+-dontwarn com.google.android.gms.**
+
 # SMBJ (SMB2/SMB3)
 -keep class com.hierynomus.** { *; }
 

@@ -2,6 +2,17 @@
 
 All notable changes to **Skalda for Android** are documented in this file.
 
+## [Unreleased]
+
+### Added
+- **Flagship Low-Latency Stylus Engine & Ironclad "Stylus Only" Mode:**
+  - Implemented `LowLatencyInkView` + `StylusInputFilter` with full `MotionEvent` history (`getHistoricalX/Y/Pressure/Tilt/EventTime`), `androidx.input:input-motionprediction`, hardware `TOOL_TYPE_ERASER`, `BUTTON_STYLUS_PRIMARY` (Eraser / Lasso), `ACTION_HOVER_MOVE` cursor ring, Fountain Pen / Fine Liner / Pencil / Highlighter physics (highlighter layered under ink), Stroke & Point erasers, Lasso selection (move, recolor, duplicate, delete, convert to text), Hold-to-Snap geometric shapes, and optional Scratch-out erase.
+  - Added 1-tap **Stylus Only** toggle (pinned on the floating Concept A stylus capsule and in **Settings → Stylus & Handwriting**, persisted via Jetpack DataStore) strictly rejecting finger/palm ink while preserving smooth scrolling and 2-finger pinch-zoom.
+  - Added **Mode A (Handwriting Page)** with auto-expanding vertical paper, 2-finger zoom (`0.5x–3.0x`), and 5 Concept A paper templates (`Blank`, `Ruled`, `Dot Grid`, `Squared`, `Cornell`), plus **Mode B (Embedded Ink Field `BlockType.INK`)** insertable via `/` slash menu (`/ink`, `/draw`, `/рукопись`, `/рисунок`), keyboard bar, database entries, or **Insert Saved Sketch** (copy or linked reference), with drag-to-resize, auto-grow, Smart Stylus Start, and instant fullscreen expansion.
+  - Added automatic Light↔Dark adaptive ink colors (`#241E1A` warm graphite ↔ `#EDE6DC` warm ivory) and automatic transparent PNG preview rendering (`asset:<sha256>`) for seamless P2P chunk sync and Skalda Windows display.
+- **100% On-Device Offline Handwriting Recognition (All 12 App Languages, Russian Cursive Optimized):**
+  - Added `InkSegmentationPipeline` + `MlKitHandwritingRecognizer` (`com.google.mlkit:digital-ink-recognition:19.0.0`, 16 KB aligned) behind `HandwritingRecognizer`, featuring highlighter/underline/frame filtering, ±12° line deskew, spatial attachment of delayed diacritics (`ё`/`й`/`i`/`t`), intra-word timestamp preservation, structural marker conversion (`□`/`☑` → checklist, `-`/`•` → bulleted list, large title → H2), `WritingArea` + rolling `preContext`, mixed RU+EN assist, Top-3 interactive word candidate chips, **Live Pen → Text** strip, Offline Language Models Manager for all 12 languages, and background SQLite FTS5 indexing (`recognizedText`).
+
 ## [0.2.6-pre-alpha.1] - 2026-12-25
 
 ### Added

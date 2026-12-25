@@ -63,6 +63,7 @@ import com.skalda.core.designsystem.*
 import com.skalda.core.designsystem.R as DsR
 import com.skalda.core.model.*
 import com.skalda.core.p2p.*
+import com.skalda.feature.editor.ink.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -191,6 +192,17 @@ fun PageEditorScreen(
     onUpdatePageCover: (String?) -> Unit = {},
     onDeletePage: () -> Unit = {},
     resolveAssetFile: (String) -> File? = { null },
+    stylusSettings: StylusSettings = StylusSettings(),
+    activeLanguageTag: String = "en-US",
+    languageModels: List<InkLanguageModelInfo> = emptyList(),
+    savedInkLibrary: List<SavedInkLibraryItem> = emptyList(),
+    recognizer: HandwritingRecognizer? = null,
+    onUpdateStylusSettings: (StylusSettings) -> Unit = {},
+    onUpdateInkDocument: (blockId: String, doc: InkDocument) -> Unit = { _, _ -> },
+    onInsertExistingInkBlock: (sourceBlockId: String, asReference: Boolean, afterBlockId: String?) -> Unit = { _, _, _ -> },
+    onConvertInkToTextBlocks: (blockId: String, lines: List<RecognizedLine>, replaceInk: Boolean) -> Unit = { _, _, _ -> },
+    onDownloadLanguageModel: (String) -> Unit = {},
+    onDeleteLanguageModel: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = LocalSkaldaPalette.current
@@ -240,6 +252,12 @@ fun PageEditorScreen(
     var showStyleSheet by remember { mutableStateOf(false) }
     var showCoverSheet by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
+    var showInkLibrarySheet by remember { mutableStateOf(false) }
+    var fullscreenInkBlockId by remember { mutableStateOf<String?>(null) }
+    var inlineRecognitionTargetBlockId by remember { mutableStateOf<String?>(null) }
+    var inlineRecognitionOutput by remember { mutableStateOf<RecognitionOutput?>(null) }
+    var showLiveInkStrip by remember { mutableStateOf(stylusSettings.liveInkToTextEnabled) }
+    var lastLiveBlockId by remember { mutableStateOf<String?>(null) }
     var focusedBlockId by remember { mutableStateOf<String?>(null) }
     var isEditorTextFocused by remember { mutableStateOf(false) }
 
@@ -457,6 +475,12 @@ fun PageEditorScreen(
                                                     onClick = { showCoverSheet = true }
                                                 )
                                             }
+                                            CapsuleActionIcon(
+                                                icon = Icons.Outlined.Draw,
+                                                contentDescription = stringResource(DsR.string.ink_live_strip_title),
+                                                tint = if (showLiveInkStrip) pageAccentColor else inkColor,
+                                                onClick = { showLiveInkStrip = !showLiveInkStrip }
+                                            )
                                         }
                                         CapsuleActionIcon(
                                             icon = if (page.favoriteKey != null) Icons.Outlined.Star else Icons.Outlined.StarBorder,
@@ -653,8 +677,58 @@ fun PageEditorScreen(
                         onMoveDown = { if (!isReadOnly) onMoveBlock(block.id, false) },
                         onDelete = { if (!isReadOnly) onDeleteBlock(block.id) },
                         onOpenPageLink = onOpenPageLink,
-                        resolveAssetFile = resolveAssetFile
+                        resolveAssetFile = resolveAssetFile,
+                        pagePalette = pagePalette,
+                        stylusSettings = stylusSettings,
+                        activeLanguageTag = activeLanguageTag,
+                        onUpdateStylusSettings = onUpdateStylusSettings,
+                        onUpdateInkDocument = { doc -> if (!isReadOnly) onUpdateInkDocument(block.id, doc) },
+                        onExpandInkFullscreen = { fullscreenInkBlockId = block.id },
+                        onRecognizeInkBlock = {
+                            if (recognizer != null) {
+                                val doc = InkDocumentSerializer.decode(block.propsJson)
+                                val bcp = InkLanguageRegistry.resolveBcp47(
+                                    stylusSettings.recognitionLanguageTag,
+                                    activeLanguageTag
+                                )
+                                inlineRecognitionTargetBlockId = block.id
+                                scope.launch {
+                                    inlineRecognitionOutput = recognizer.recognize(
+                                        strokes = doc.strokes,
+                                        primaryLanguageTag = bcp,
+                                        secondaryLanguageTag = stylusSettings.secondaryLanguageTag
+                                    )
+                                }
+                            }
+                        }
                     )
+                }
+
+                if (showLiveInkStrip && !isReadOnly) {
+                    item(key = "live_ink_strip") {
+                        LiveInkToTextStrip(
+                            pagePalette = pagePalette,
+                            stylusSettings = stylusSettings,
+                            activeLanguageTag = activeLanguageTag,
+                            recognizer = recognizer,
+                            onCommitText = { text ->
+                                val lines = text.lines().filter { it.isNotBlank() }.map {
+                                    RecognizedLine(text = it, words = emptyList(), suggestedBlockType = BlockType.PARAGRAPH)
+                                }
+                                if (lines.isNotEmpty()) {
+                                    onConvertInkToTextBlocks(focusedBlockId ?: "", lines, false)
+                                    lastLiveBlockId = blocks.lastOrNull()?.id
+                                }
+                            },
+                            onUndoLastCommit = {
+                                val target = blocks.lastOrNull()?.id
+                                if (target != null) onDeleteBlock(target)
+                                lastLiveBlockId = null
+                            },
+                            canUndoCommit = lastLiveBlockId != null,
+                            onClose = { showLiveInkStrip = false }
+                        )
+                    }
                 }
 
                 if (!isReadOnly) {
@@ -717,8 +791,8 @@ fun PageEditorScreen(
                         )
                         FormattingBarIcon(
                             icon = Icons.Outlined.Draw,
-                            contentDescription = stringResource(DsR.string.block_sketch),
-                            onClick = { onAddBlock(BlockType.SKETCH, focusedBlockId) }
+                            contentDescription = stringResource(DsR.string.block_ink),
+                            onClick = { onAddBlock(BlockType.INK, focusedBlockId) }
                         )
                     }
                 }
@@ -726,24 +800,40 @@ fun PageEditorScreen(
         }
     }
 
-    // Slash / `+` Block Inserter Bottom Sheet
+    // Slash / `+` Block Inserter Bottom Sheet (supports /рукопись, /рисунок, /ink, /draw & saved ink library)
     if (showBlockPicker && !isReadOnly) {
-        val blockOptions = listOf(
-            Triple(BlockType.PARAGRAPH, Icons.AutoMirrored.Outlined.Notes, stringResource(DsR.string.block_text)),
-            Triple(BlockType.HEADING_1, Icons.Outlined.Title, stringResource(DsR.string.block_h1)),
-            Triple(BlockType.HEADING_2, Icons.Outlined.Title, stringResource(DsR.string.block_h2)),
-            Triple(BlockType.HEADING_3, Icons.Outlined.Title, stringResource(DsR.string.block_h3)),
-            Triple(BlockType.TODO, Icons.Outlined.CheckBox, stringResource(DsR.string.block_todo)),
-            Triple(BlockType.BULLETED, Icons.AutoMirrored.Outlined.FormatListBulleted, stringResource(DsR.string.block_bulleted)),
-            Triple(BlockType.NUMBERED, Icons.Outlined.FormatListNumbered, stringResource(DsR.string.block_numbered)),
-            Triple(BlockType.TOGGLE, Icons.Outlined.UnfoldMore, stringResource(DsR.string.block_toggle)),
-            Triple(BlockType.CALLOUT, Icons.Outlined.Lightbulb, stringResource(DsR.string.block_callout)),
-            Triple(BlockType.QUOTE, Icons.Outlined.FormatQuote, stringResource(DsR.string.block_quote)),
-            Triple(BlockType.CODE, Icons.Outlined.Code, stringResource(DsR.string.block_code)),
-            Triple(BlockType.SKETCH, Icons.Outlined.Draw, stringResource(DsR.string.block_sketch)),
-            Triple(BlockType.EQUATION, Icons.Outlined.Functions, stringResource(DsR.string.block_equation)),
-            Triple(BlockType.DIVIDER, Icons.Outlined.HorizontalRule, stringResource(DsR.string.block_divider))
+        data class SlashBlockOption(
+            val type: BlockType?,
+            val icon: ImageVector,
+            val label: String,
+            val keywords: String,
+            val isInkLibrary: Boolean = false
         )
+        val blockOptions = listOf(
+            SlashBlockOption(BlockType.INK, Icons.Outlined.Draw, stringResource(DsR.string.block_ink), "ink draw sketch рукопись рисунок стилус перо"),
+            SlashBlockOption(null, Icons.Outlined.CollectionsBookmark, stringResource(DsR.string.block_ink_insert_existing), "ink library sketch вставить рукопись набросок", isInkLibrary = true),
+            SlashBlockOption(BlockType.PARAGRAPH, Icons.AutoMirrored.Outlined.Notes, stringResource(DsR.string.block_text), "text paragraph текст"),
+            SlashBlockOption(BlockType.HEADING_1, Icons.Outlined.Title, stringResource(DsR.string.block_h1), "h1 heading заголовок"),
+            SlashBlockOption(BlockType.HEADING_2, Icons.Outlined.Title, stringResource(DsR.string.block_h2), "h2 heading заголовок"),
+            SlashBlockOption(BlockType.HEADING_3, Icons.Outlined.Title, stringResource(DsR.string.block_h3), "h3 heading заголовок"),
+            SlashBlockOption(BlockType.TODO, Icons.Outlined.CheckBox, stringResource(DsR.string.block_todo), "todo checkbox чекбокс список задач"),
+            SlashBlockOption(BlockType.BULLETED, Icons.AutoMirrored.Outlined.FormatListBulleted, stringResource(DsR.string.block_bulleted), "bullet list список"),
+            SlashBlockOption(BlockType.NUMBERED, Icons.Outlined.FormatListNumbered, stringResource(DsR.string.block_numbered), "numbered list нумерованный"),
+            SlashBlockOption(BlockType.TOGGLE, Icons.Outlined.UnfoldMore, stringResource(DsR.string.block_toggle), "toggle раскрывающийся"),
+            SlashBlockOption(BlockType.CALLOUT, Icons.Outlined.Lightbulb, stringResource(DsR.string.block_callout), "callout выноска"),
+            SlashBlockOption(BlockType.QUOTE, Icons.Outlined.FormatQuote, stringResource(DsR.string.block_quote), "quote цитата"),
+            SlashBlockOption(BlockType.CODE, Icons.Outlined.Code, stringResource(DsR.string.block_code), "code код"),
+            SlashBlockOption(BlockType.EQUATION, Icons.Outlined.Functions, stringResource(DsR.string.block_equation), "equation math формула"),
+            SlashBlockOption(BlockType.DIVIDER, Icons.Outlined.HorizontalRule, stringResource(DsR.string.block_divider), "divider линия разделитель")
+        )
+        var slashQuery by remember { mutableStateOf("") }
+        val filteredOptions = remember(slashQuery, blockOptions) {
+            val q = slashQuery.trim().trimStart('/').lowercase()
+            if (q.isEmpty()) blockOptions
+            else blockOptions.filter {
+                it.label.lowercase().contains(q) || it.keywords.contains(q)
+            }
+        }
         val blockPickerSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
             onDismissRequest = {
@@ -766,12 +856,24 @@ fun PageEditorScreen(
                     color = palette.inkPrimary,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
                 )
+                OutlinedTextField(
+                    value = slashQuery,
+                    onValueChange = { slashQuery = it },
+                    placeholder = { Text(stringResource(DsR.string.editor_slash_filter_hint)) },
+                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = skaldaOutlinedTextFieldColors(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 6.dp)
+                )
                 LazyColumn(
                     modifier = Modifier.heightIn(max = 420.dp),
                     contentPadding = PaddingValues(bottom = navBarsBottom + 20.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    itemsIndexed(blockOptions) { _, (type, iconVec, label) ->
+                    itemsIndexed(filteredOptions) { _, opt ->
                         val slashRowRadius = concentricInnerRadius(28.dp, 12.dp)
                         Row(
                             modifier = Modifier
@@ -782,19 +884,23 @@ fun PageEditorScreen(
                                     val srcId = slashSourceBlockId
                                     slashSourceBlockId = null
                                     showBlockPicker = false
-                                    if (srcId != null) {
-                                        onConvertBlockType(srcId, type)
-                                    } else {
-                                        onAddBlock(type, focusedBlockId)
+                                    if (opt.isInkLibrary) {
+                                        showInkLibrarySheet = true
+                                    } else if (opt.type != null) {
+                                        if (srcId != null) {
+                                            onConvertBlockType(srcId, opt.type)
+                                        } else {
+                                            onAddBlock(opt.type, focusedBlockId)
+                                        }
                                     }
                                 }
                                 .padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            Icon(iconVec, contentDescription = null, tint = palette.accentText)
+                            Icon(opt.icon, contentDescription = null, tint = palette.accentText)
                             Text(
-                                text = label,
+                                text = opt.label,
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.Medium,
                                 color = palette.inkPrimary
@@ -802,6 +908,80 @@ fun PageEditorScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+
+    if (showInkLibrarySheet && !isReadOnly) {
+        InkLibraryPickerSheet(
+            items = savedInkLibrary,
+            resolveAssetFile = resolveAssetFile,
+            onInsertItem = { item, asRef ->
+                onInsertExistingInkBlock(item.blockId, asRef, focusedBlockId)
+            },
+            onDismiss = { showInkLibrarySheet = false }
+        )
+    }
+
+    inlineRecognitionOutput?.let { out ->
+        val targetBlockId = inlineRecognitionTargetBlockId
+        InkRecognitionPreviewSheet(
+            output = out,
+            onDownloadLanguage = { tag ->
+                onDownloadLanguageModel(tag)
+                inlineRecognitionOutput = null
+            },
+            onReplaceWithBlocks = { lines ->
+                if (targetBlockId != null) onConvertInkToTextBlocks(targetBlockId, lines, true)
+                inlineRecognitionOutput = null
+                inlineRecognitionTargetBlockId = null
+            },
+            onInsertBelow = { lines ->
+                if (targetBlockId != null) onConvertInkToTextBlocks(targetBlockId, lines, false)
+                inlineRecognitionOutput = null
+                inlineRecognitionTargetBlockId = null
+            },
+            onDismiss = {
+                inlineRecognitionOutput = null
+                inlineRecognitionTargetBlockId = null
+            }
+        )
+    }
+
+    // Fullscreen expansion overlay for any embedded Ink Field (Mode B -> Fullscreen -> Instant Return)
+    fullscreenInkBlockId?.let { targetId ->
+        val targetBlock = blocks.firstOrNull { it.id == targetId }
+        if (targetBlock != null) {
+            val doc = remember(targetBlock.id, targetBlock.propsJson) {
+                InkDocumentSerializer.decode(targetBlock.propsJson)
+            }
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = sheetBgColor
+            ) {
+                InkCanvasScreen(
+                    page = page,
+                    inkDocument = doc,
+                    stylusSettings = stylusSettings,
+                    activeLanguageTag = activeLanguageTag,
+                    languageModels = languageModels,
+                    paperTextureEnabled = paperTextureEnabled,
+                    readOnly = isReadOnly,
+                    hasFloatingBottomBar = false,
+                    recognizer = recognizer,
+                    onTitleChange = onTitleChange,
+                    onDocumentChanged = { updated -> onUpdateInkDocument(targetId, updated) },
+                    onUpdateStylusSettings = onUpdateStylusSettings,
+                    onDownloadLanguageModel = onDownloadLanguageModel,
+                    onDeleteLanguageModel = onDeleteLanguageModel,
+                    onConvertToTextBlocks = { lines, replace ->
+                        onConvertInkToTextBlocks(targetId, lines, replace)
+                        if (replace) fullscreenInkBlockId = null
+                    },
+                    onOpenShareP2P = onOpenShareP2P,
+                    onToggleFavorite = onToggleFavorite,
+                    onCloseFullscreen = { fullscreenInkBlockId = null }
+                )
             }
         }
     }
@@ -1635,7 +1815,14 @@ private fun BlockRowItem(
     onMoveDown: () -> Unit,
     onDelete: () -> Unit,
     onOpenPageLink: (String) -> Unit,
-    resolveAssetFile: (String) -> File? = { null }
+    resolveAssetFile: (String) -> File? = { null },
+    pagePalette: PagePalette = PageColors.defaultPalette(false),
+    stylusSettings: StylusSettings = StylusSettings(),
+    activeLanguageTag: String = "en-US",
+    onUpdateStylusSettings: (StylusSettings) -> Unit = {},
+    onUpdateInkDocument: (InkDocument) -> Unit = {},
+    onExpandInkFullscreen: () -> Unit = {},
+    onRecognizeInkBlock: () -> Unit = {}
 ) {
     val palette = LocalSkaldaPalette.current
     val haptics = LocalHapticFeedback.current
@@ -1837,64 +2024,23 @@ private fun BlockRowItem(
                                 }
                             }
                         }
-                        BlockType.SKETCH -> {
-                            val strokes = remember(block.id) {
-                                mutableStateListOf<List<Offset>>().apply {
-                                    addAll(parseSketchStrokes(block.propsJson))
-                                }
+                        BlockType.INK, BlockType.SKETCH -> {
+                            val parsedDoc = remember(block.id, block.propsJson) {
+                                InkDocumentSerializer.decode(block.propsJson)
                             }
-                            LaunchedEffect(block.id, block.propsJson) {
-                                val parsed = parseSketchStrokes(block.propsJson)
-                                if (parsed.size != strokes.size) {
-                                    strokes.clear()
-                                    strokes.addAll(parsed)
-                                }
-                            }
-                            var currentStroke by remember(block.id) { mutableStateOf<List<Offset>>(emptyList()) }
-                            Surface(
-                                shape = RoundedCornerShape(20.dp),
-                                color = pageElevatedCardColor,
-                                border = BorderStroke(1.dp, pageBorderColor),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(164.dp)
-                            ) {
-                                Canvas(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .then(
-                                            if (!readOnly) {
-                                                Modifier.pointerInput(block.id) {
-                                                    detectDragGestures(
-                                                        onDragStart = { pos -> currentStroke = listOf(pos) },
-                                                        onDrag = { change, _ ->
-                                                            change.consume()
-                                                            currentStroke = currentStroke + change.position
-                                                        },
-                                                        onDragEnd = {
-                                                            if (currentStroke.size > 1) {
-                                                                strokes.add(currentStroke)
-                                                                onUpdateProps(serializeSketchStrokes(strokes.toList()))
-                                                            }
-                                                            currentStroke = emptyList()
-                                                        }
-                                                    )
-                                                }
-                                            } else Modifier
-                                        )
-                                ) {
-                                    val all = strokes + listOf(currentStroke)
-                                    for (pts in all) {
-                                        if (pts.size > 1) {
-                                            val path = Path().apply {
-                                                moveTo(pts[0].x, pts[0].y)
-                                                for (i in 1 until pts.size) lineTo(pts[i].x, pts[i].y)
-                                            }
-                                            drawPath(path, color = inkColor, style = Stroke(width = 4f))
-                                        }
-                                    }
-                                }
-                            }
+                            InlineInkBlockView(
+                                blockId = block.id,
+                                inkDocument = parsedDoc,
+                                pagePalette = pagePalette,
+                                stylusSettings = stylusSettings,
+                                activeLanguageTag = activeLanguageTag,
+                                readOnly = readOnly,
+                                onDocumentChanged = onUpdateInkDocument,
+                                onUpdateStylusSettings = onUpdateStylusSettings,
+                                onExpandFullscreen = onExpandInkFullscreen,
+                                onRecognizeBlock = onRecognizeInkBlock,
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                         BlockType.CODE -> {
                             val codeOuterRadius = 18.dp

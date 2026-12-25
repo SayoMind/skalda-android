@@ -154,7 +154,8 @@ data class AppSettings(
     val appIcon: String = "paper",
     val activeTheme: ThemeSpec = ThemeSpec(),
     val activeProfileId: String? = null,
-    val activeVaultPath: String? = null
+    val activeVaultPath: String? = null,
+    val stylus: StylusSettings = StylusSettings()
 )
 
 @Serializable

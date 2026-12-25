@@ -60,6 +60,7 @@ import com.skalda.core.p2p.*
 import com.skalda.core.storage.*
 import com.skalda.feature.database.DatabaseScreen
 import com.skalda.feature.editor.PageEditorScreen
+import com.skalda.feature.editor.ink.*
 import com.skalda.feature.p2p.P2PForegroundService
 import com.skalda.feature.p2p.P2PHubScreen
 import com.skalda.feature.p2p.SaveLocalCopyDialog
@@ -117,6 +118,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         val settingsStore = SettingsStore(File(filesDir, "settings.json"))
+        val stylusPrefsStore = StylusPreferencesStore(applicationContext)
         val initialSettings = settingsStore.load()
         val startupCtx = SkaldaLocaleManager.wrapContext(this, initialSettings.languageTag)
 
@@ -179,6 +181,20 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             var settings by remember { mutableStateOf(initialSettings) }
+            val inkRecognizer = remember { MlKitHandwritingRecognizer(applicationContext) }
+            val inkLanguageModels by inkRecognizer.modelsState.collectAsState()
+
+            LaunchedEffect(Unit) {
+                val dsStylus = runCatching { stylusPrefsStore.loadOrFallback(initialSettings.stylus) }
+                    .getOrDefault(initialSettings.stylus)
+                if (dsStylus != settings.stylus) {
+                    settings = settings.copy(stylus = dsStylus)
+                }
+                inkRecognizer.refreshModelStatuses()
+            }
+            DisposableEffect(inkRecognizer) {
+                onDispose { inkRecognizer.close() }
+            }
 
             SkaldaLocalizedContent(languageTag = settings.languageTag) {
                 val ctx = LocalContext.current
@@ -240,6 +256,7 @@ class MainActivity : ComponentActivity() {
                 val undoStack = remember { mutableStateListOf<EditorUndoEntry>() }
                 val redoStack = remember { mutableStateListOf<EditorUndoEntry>() }
                 val revisionDebounceJobs = remember { mutableMapOf<String, Job>() }
+                val inkBackgroundJobs = remember { mutableMapOf<String, Job>() }
                 var textDbRefreshJob by remember { mutableStateOf<Job?>(null) }
 
                 val deviceDisplayName = remember {
@@ -459,6 +476,18 @@ class MainActivity : ComponentActivity() {
                     // Store empty title (matching Skalda Windows) so the editor displays the localized
                     // placeholder (`Без названия` / `Untitled`) and all lists/tabs dynamically localize.
                     val created = db.createPage("", parentId = parentId, isDatabase = isDb)
+                    dbVersion++
+                    selectPage(created.id)
+                }
+
+                val createInkPage: (String?) -> Unit = { parentId ->
+                    val created = db.createInkPage(
+                        title = "",
+                        parentId = parentId,
+                        icon = "🖋️",
+                        template = settings.stylus.defaultPaperTemplate
+                    )
+                    bridge.onLocalBlockChanged(created.id)
                     dbVersion++
                     selectPage(created.id)
                 }
@@ -919,13 +948,122 @@ class MainActivity : ComponentActivity() {
                     val updateAndPersistSettings: (AppSettings) -> Unit = { next ->
                         val langChanged = next.languageTag != settings.languageTag
                         val iconChanged = AppIconManager.normalizeKey(next.appIcon) != AppIconManager.normalizeKey(settings.appIcon)
+                        val stylusChanged = next.stylus != settings.stylus
                         settings = next
                         settingsStore.save(next)
+                        if (stylusChanged) {
+                            scope.launch(Dispatchers.IO) {
+                                runCatching { stylusPrefsStore.save(next.stylus) }
+                            }
+                        }
                         if (langChanged) {
                             SkaldaLocaleManager.applySystemAppLocale(this@MainActivity, next.languageTag)
                         }
                         if (iconChanged) {
                             AppIconManager.applyIcon(this@MainActivity.applicationContext, next.appIcon)
+                        }
+                    }
+
+                    val activeResolvedLocaleTag = remember(settings.languageTag) {
+                        SkaldaLocaleManager.resolveLocale(settings.languageTag).toLanguageTag()
+                    }
+
+                    val saveInkDocumentWithPreviewAndFts: (String, InkDocument) -> Unit = { blockId, doc ->
+                        val encoded = InkDocumentSerializer.encode(doc)
+                        scope.launch(dbWriteDispatcher) {
+                            db.updateBlock(blockId, propsJson = encoded)
+                            bridge.onLocalBlockChanged(blockId)
+                        }
+                        inkBackgroundJobs.remove(blockId)?.cancel()
+                        inkBackgroundJobs[blockId] = scope.launch(Dispatchers.IO) {
+                            delay(550L)
+                            var workingDoc = doc
+                            val previewPair = runCatching {
+                                InkPreviewRenderer.renderAndStorePreviewAsset(workingDoc, assetStore, db)
+                            }.getOrNull()
+                            if (previewPair != null) {
+                                workingDoc = workingDoc.copy(
+                                    previewAsset = previewPair.first,
+                                    previewHash = previewPair.second
+                                )
+                            }
+                            val bcp = InkLanguageRegistry.resolveBcp47(
+                                settings.stylus.recognitionLanguageTag,
+                                activeResolvedLocaleTag
+                            )
+                            if (workingDoc.strokes.isNotEmpty() && inkRecognizer.isModelDownloaded(bcp)) {
+                                val out = runCatching {
+                                    inkRecognizer.recognize(
+                                        strokes = workingDoc.strokes,
+                                        primaryLanguageTag = bcp,
+                                        secondaryLanguageTag = settings.stylus.secondaryLanguageTag
+                                    )
+                                }.getOrNull()
+                                if (out != null && out.fullText.isNotBlank()) {
+                                    workingDoc = workingDoc.copy(
+                                        recognizedText = out.fullText,
+                                        languageTag = bcp
+                                    )
+                                }
+                            }
+                            if (workingDoc != doc) {
+                                withContext(dbWriteDispatcher) {
+                                    db.updateBlock(blockId, propsJson = InkDocumentSerializer.encode(workingDoc))
+                                    bridge.onLocalBlockChanged(blockId)
+                                }
+                            }
+                        }
+                    }
+
+                    val convertRecognizedLinesToBlocks: (String, String, List<RecognizedLine>, Boolean) -> Unit =
+                        { pageId, sourceBlockId, lines, replaceInk ->
+                            if (lines.isNotEmpty()) {
+                                var anchorId: String? = sourceBlockId.takeIf { it.isNotBlank() }
+                                for (ln in lines) {
+                                    val props = if (ln.suggestedBlockType == BlockType.TODO) {
+                                        """{"checked":${ln.checked == true}}"""
+                                    } else "{}"
+                                    val created = db.insertBlock(
+                                        pageId = pageId,
+                                        type = ln.suggestedBlockType,
+                                        content = listOf(RichTextSpan(ln.text)),
+                                        propsJson = props,
+                                        afterBlockId = anchorId
+                                    )
+                                    bridge.onLocalBlockChanged(created.id)
+                                    anchorId = created.id
+                                }
+                                if (replaceInk && sourceBlockId.isNotBlank()) {
+                                    val isSourceInkPagePrimary = db.isInkPage(pageId)
+                                    if (isSourceInkPagePrimary) {
+                                        // Convert Ink Page into standard text page cleanly
+                                        db.updateBlock(pageId, propsJson = "{}")
+                                    }
+                                    db.softDeleteBlock(sourceBlockId)
+                                    bridge.onLocalBlockChanged(sourceBlockId)
+                                }
+                                dbVersion++
+                            }
+                        }
+
+                    val handleDownloadInkModel: (String) -> Unit = { bcp47 ->
+                        scope.launch(Dispatchers.IO) {
+                            val res = inkRecognizer.downloadModel(bcp47)
+                            withContext(Dispatchers.Main) {
+                                if (res.isFailure && res.exceptionOrNull()?.message == "OFFLINE") {
+                                    Toast.makeText(
+                                        ctx,
+                                        ctx.getString(DsR.string.ink_model_offline_notice),
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                            }
+                        }
+                    }
+
+                    val handleDeleteInkModel: (String) -> Unit = { bcp47 ->
+                        scope.launch(Dispatchers.IO) {
+                            inkRecognizer.deleteModel(bcp47)
                         }
                     }
 
@@ -1100,6 +1238,9 @@ class MainActivity : ComponentActivity() {
                                             }
                                         }
                                     },
+                                    inkLanguageModels = inkLanguageModels,
+                                    onDownloadInkModel = handleDownloadInkModel,
+                                    onDeleteInkModel = handleDeleteInkModel,
                                     onClose = { destination = MainDestination.EDITOR }
                                 )
                             }
@@ -1124,12 +1265,102 @@ class MainActivity : ComponentActivity() {
                                         views = views,
                                         hasFloatingBottomBar = hasFloatingBottomBar,
                                         onAddRow = { title -> db.addDbRow(pid, title); dbVersion++ },
+                                        onAddInkRow = { title ->
+                                            val createdRow = db.addDbRow(pid, title)
+                                            val initDoc = InkDocument(paperTemplate = settings.stylus.defaultPaperTemplate)
+                                            db.insertBlock(
+                                                pageId = createdRow.page.id,
+                                                type = BlockType.INK,
+                                                propsJson = InkDocumentSerializer.encode(initDoc)
+                                            )
+                                            dbVersion++
+                                            selectPage(createdRow.page.id)
+                                        },
                                         onUpdateCell = { rowId, propId, v ->
                                             db.setDbCellValue(rowId, propId, v)
                                             bridge.onLocalDbCellChanged(rowId, propId, v)
                                             dbVersion++
                                         },
-                                        onOpenRowPage = selectPage
+                                        onOpenRowPage = selectPage,
+                                        onAddInkToRow = { rowPageId ->
+                                            val existingBlocks = db.getPageBlocks(rowPageId)
+                                            if (existingBlocks.none { it.type == BlockType.INK || it.type == BlockType.SKETCH }) {
+                                                val initDoc = InkDocument(paperTemplate = settings.stylus.defaultPaperTemplate)
+                                                val blk = db.insertBlock(
+                                                    pageId = rowPageId,
+                                                    type = BlockType.INK,
+                                                    propsJson = InkDocumentSerializer.encode(initDoc)
+                                                )
+                                                bridge.onLocalBlockChanged(blk.id)
+                                                dbVersion++
+                                            }
+                                            selectPage(rowPageId)
+                                        }
+                                    )
+                                } else if (pid != null && pageMeta != null && db.isInkPage(pid)) {
+                                    // Mode A — Fullscreen Ink Canvas Page ("Рукописная страница")
+                                    val inkBlocks = remember(pid, db, dbVersion) { db.getPageBlocks(pid) }
+                                    val primaryInkBlock = remember(pid, inkBlocks) {
+                                        inkBlocks.firstOrNull { it.type == BlockType.INK || it.type == BlockType.SKETCH }
+                                            ?: db.insertBlock(
+                                                pageId = pid,
+                                                type = BlockType.INK,
+                                                propsJson = InkDocumentSerializer.encode(
+                                                    InkDocument(
+                                                        paperTemplate = settings.stylus.defaultPaperTemplate,
+                                                        canvasHeight = 1600f
+                                                    )
+                                                )
+                                            )
+                                    }
+                                    val inkDoc = remember(primaryInkBlock.id, primaryInkBlock.propsJson) {
+                                        InkDocumentSerializer.decode(primaryInkBlock.propsJson)
+                                    }
+                                    InkCanvasScreen(
+                                        page = pageMeta,
+                                        inkDocument = inkDoc,
+                                        stylusSettings = settings.stylus,
+                                        activeLanguageTag = activeResolvedLocaleTag,
+                                        languageModels = inkLanguageModels,
+                                        paperTextureEnabled = settings.paperTextureEnabled,
+                                        readOnly = remoteMeta?.accessLevel == ShareAccessLevel.READ_ONLY,
+                                        hasFloatingBottomBar = hasFloatingBottomBar,
+                                        recognizer = inkRecognizer,
+                                        onTitleChange = { newTitle ->
+                                            scope.launch(dbWriteDispatcher) {
+                                                db.getPageMeta(pid)?.let { cur ->
+                                                    db.updatePageMeta(cur.copy(title = newTitle))
+                                                    bridge.onLocalPageMetaChanged(pid)
+                                                }
+                                            }
+                                            textDbRefreshJob?.cancel()
+                                            textDbRefreshJob = scope.launch {
+                                                delay(220L)
+                                                dbVersion++
+                                            }
+                                        },
+                                        onDocumentChanged = { updated ->
+                                            saveInkDocumentWithPreviewAndFts(primaryInkBlock.id, updated)
+                                        },
+                                        onUpdateStylusSettings = { nextStylus ->
+                                            updateAndPersistSettings(settings.copy(stylus = nextStylus))
+                                        },
+                                        onDownloadLanguageModel = handleDownloadInkModel,
+                                        onDeleteLanguageModel = handleDeleteInkModel,
+                                        onConvertToTextBlocks = { lines, replaceInk ->
+                                            convertRecognizedLinesToBlocks(pid, primaryInkBlock.id, lines, replaceInk)
+                                        },
+                                        onOpenShareP2P = {
+                                            selectedSharePageId = if (remotePageIds.contains(pid)) {
+                                                allLocalPages.firstOrNull()?.id
+                                            } else pid
+                                            showShareSheet = true
+                                        },
+                                        onToggleFavorite = {
+                                            val nextFav = if (pageMeta.favoriteKey == null) "a" else null
+                                            db.updatePageMeta(pageMeta.copy(favoriteKey = nextFav))
+                                            dbVersion++
+                                        }
                                     )
                                 } else if (pid != null && pageMeta != null) {
                                     val blocks = remember(pid, db, dbVersion) { db.getPageBlocks(pid) }
@@ -1214,7 +1445,20 @@ class MainActivity : ComponentActivity() {
                                             dbVersion++
                                         },
                                         onAddBlock = { type, afterId ->
-                                            val created = db.insertBlock(pageId = pid, type = type, afterBlockId = afterId)
+                                            val initialProps = if (type == BlockType.INK) {
+                                                InkDocumentSerializer.encode(
+                                                    InkDocument(
+                                                        paperTemplate = settings.stylus.defaultPaperTemplate,
+                                                        canvasHeight = 420f
+                                                    )
+                                                )
+                                            } else "{}"
+                                            val created = db.insertBlock(
+                                                pageId = pid,
+                                                type = type,
+                                                propsJson = initialProps,
+                                                afterBlockId = afterId
+                                            )
                                             bridge.onLocalBlockChanged(created.id)
                                             dbVersion++
                                         },
@@ -1222,6 +1466,12 @@ class MainActivity : ComponentActivity() {
                                             val existing = db.getBlock(blockId)
                                             val newProps = when (type) {
                                                 BlockType.TODO -> """{"checked":false}"""
+                                                BlockType.INK -> InkDocumentSerializer.encode(
+                                                    InkDocument(
+                                                        paperTemplate = settings.stylus.defaultPaperTemplate,
+                                                        canvasHeight = 420f
+                                                    )
+                                                )
                                                 else -> stripStarterSlotProp(existing?.propsJson ?: "{}")
                                             }
                                             db.updateBlock(blockId, content = emptyList(), type = type, propsJson = newProps)
@@ -1381,7 +1631,28 @@ class MainActivity : ComponentActivity() {
                                             }
                                         },
                                         onDeletePage = { deleteLocalPage(pid) },
-                                        resolveAssetFile = { hash -> assetStore.findAssetFile(hash) }
+                                        resolveAssetFile = { hash -> assetStore.findAssetFile(hash) },
+                                        stylusSettings = settings.stylus,
+                                        activeLanguageTag = activeResolvedLocaleTag,
+                                        languageModels = inkLanguageModels,
+                                        savedInkLibrary = remember(db, dbVersion) { db.listSavedInkBlocks() },
+                                        recognizer = inkRecognizer,
+                                        onUpdateStylusSettings = { nextStylus ->
+                                            updateAndPersistSettings(settings.copy(stylus = nextStylus))
+                                        },
+                                        onUpdateInkDocument = saveInkDocumentWithPreviewAndFts,
+                                        onInsertExistingInkBlock = { srcBlockId, asRef, afterId ->
+                                            val created = db.insertExistingInkBlock(pid, srcBlockId, asRef, afterId)
+                                            if (created != null) {
+                                                bridge.onLocalBlockChanged(created.id)
+                                                dbVersion++
+                                            }
+                                        },
+                                        onConvertInkToTextBlocks = { blockId, lines, replaceInk ->
+                                            convertRecognizedLinesToBlocks(pid, blockId, lines, replaceInk)
+                                        },
+                                        onDownloadLanguageModel = handleDownloadInkModel,
+                                        onDeleteLanguageModel = handleDeleteInkModel
                                     )
                                 }
                             }
@@ -1568,6 +1839,7 @@ class MainActivity : ComponentActivity() {
                                     },
                                     onSelectPage = selectPage,
                                     onCreatePage = createPage,
+                                    onCreateInkPage = createInkPage,
                                     onDeletePage = deleteLocalPage,
                                     onRenamePage = renameLocalPage,
                                     onDuplicatePage = duplicateLocalPage,
@@ -1694,6 +1966,7 @@ class MainActivity : ComponentActivity() {
                                         },
                                         onSelectPage = selectPage,
                                         onCreatePage = createPage,
+                                        onCreateInkPage = createInkPage,
                                         onDeletePage = deleteLocalPage,
                                         onRenamePage = renameLocalPage,
                                         onDuplicatePage = duplicateLocalPage,
@@ -1816,6 +2089,10 @@ class MainActivity : ComponentActivity() {
                                                 onNewPage = {
                                                     showBottomCreateMenu = false
                                                     createPage(null, false)
+                                                },
+                                                onNewInkPage = {
+                                                    showBottomCreateMenu = false
+                                                    createInkPage(null)
                                                 },
                                                 onNewDatabase = {
                                                     showBottomCreateMenu = false

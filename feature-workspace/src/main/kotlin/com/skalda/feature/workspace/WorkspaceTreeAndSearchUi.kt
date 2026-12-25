@@ -67,6 +67,7 @@ fun WorkspaceSidebarContent(
     onToggleExpand: (String) -> Unit,
     onSelectPage: (String) -> Unit,
     onCreatePage: (parentId: String?, isDatabase: Boolean) -> Unit,
+    onCreateInkPage: (parentId: String?) -> Unit = { onCreatePage(it, false) },
     onDeletePage: (String) -> Unit = {},
     onRenamePage: (String, String) -> Unit = { _, _ -> },
     onDuplicatePage: (String) -> Unit = {},
@@ -167,6 +168,11 @@ fun WorkspaceSidebarContent(
                         onClick = onOpenTabSwitcher
                     )
                 }
+                OneUiTonalIconButton(
+                    icon = Icons.Outlined.Draw,
+                    contentDescription = stringResource(DsR.string.action_new_ink_page),
+                    onClick = { onCreateInkPage(null) }
+                )
                 OneUiTonalIconButton(
                     icon = Icons.Outlined.TableChart,
                     contentDescription = stringResource(DsR.string.action_new_database),
@@ -284,6 +290,7 @@ fun ExpandedWorkspaceSidebar(
     onToggleExpand: (String) -> Unit,
     onSelectPage: (String) -> Unit,
     onCreatePage: (parentId: String?, isDatabase: Boolean) -> Unit,
+    onCreateInkPage: (parentId: String?) -> Unit = { onCreatePage(it, false) },
     onDeletePage: (String) -> Unit = {},
     onRenamePage: (String, String) -> Unit = { _, _ -> },
     onDuplicatePage: (String) -> Unit = {},
@@ -396,6 +403,7 @@ fun ExpandedWorkspaceSidebar(
                                 expanded = showCreateMenu,
                                 onDismiss = { showCreateMenu = false },
                                 onNewPage = { showCreateMenu = false; onCreatePage(null, false) },
+                                onNewInkPage = { showCreateMenu = false; onCreateInkPage(null) },
                                 onNewDatabase = { showCreateMenu = false; onCreatePage(null, true) }
                             )
                         }
@@ -647,6 +655,7 @@ fun QuickCreateDropdownMenu(
     expanded: Boolean,
     onDismiss: () -> Unit,
     onNewPage: () -> Unit,
+    onNewInkPage: () -> Unit = onNewPage,
     onNewDatabase: () -> Unit
 ) {
     val palette = LocalSkaldaPalette.current
@@ -667,6 +676,19 @@ fun QuickCreateDropdownMenu(
                 )
             },
             onClick = onNewPage
+        )
+        DropdownMenuItem(
+            leadingIcon = {
+                Icon(Icons.Outlined.Draw, contentDescription = null, tint = palette.accentText)
+            },
+            text = {
+                Text(
+                    stringResource(DsR.string.action_new_ink_page),
+                    color = palette.inkPrimary,
+                    fontWeight = FontWeight.Medium
+                )
+            },
+            onClick = onNewInkPage
         )
         DropdownMenuItem(
             leadingIcon = {

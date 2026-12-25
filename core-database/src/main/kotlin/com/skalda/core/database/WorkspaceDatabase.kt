@@ -132,7 +132,7 @@ class WorkspaceDatabase(
                 """.trimIndent(),
                 arrayOf(id, type.wireName, parentId, pageId, sortKey, contentJson, propsJson, now, now)
             )
-            upsertSearchIndex(pageId, id, "", block.plainText, deleted = false)
+            upsertSearchIndex(pageId, id, "", searchableBodyForBlock(block), deleted = false)
             syncLinksForBlock(id, pageId, content)
         }
         return block
@@ -162,8 +162,131 @@ class WorkspaceDatabase(
                 arrayOf(newType.wireName, contentJson, newProps, now, blockId)
             )
             val pageTitle = if (newType.isPageLike) getPageMeta(blockId)?.title ?: "" else ""
-            upsertSearchIndex(existing.pageId ?: blockId, blockId, pageTitle, updated.plainText, deleted = existing.deletedAt != null)
+            upsertSearchIndex(existing.pageId ?: blockId, blockId, pageTitle, searchableBodyForBlock(updated), deleted = existing.deletedAt != null)
             syncLinksForBlock(blockId, existing.pageId ?: blockId, newContent)
+        }
+    }
+
+    // --- Ink Pages & Reusable Ink Blocks ---
+
+    fun createInkPage(
+        title: String = "",
+        parentId: String? = null,
+        icon: String? = "🖋️",
+        template: InkPaperTemplate = InkPaperTemplate.RULED,
+        id: String = newId()
+    ): PageMeta {
+        val meta = createPage(title = title, parentId = parentId, icon = icon, isDatabase = false, id = id)
+        val pageProps = InkDocumentSerializer.buildInkPageProps(template)
+        val initialDoc = InkDocument(
+            paperTemplate = template,
+            canvasWidth = 1200f,
+            canvasHeight = 1600f
+        )
+        driver.inTransaction {
+            driver.exec(
+                "UPDATE blocks SET props = ? WHERE id = ?",
+                arrayOf(pageProps, meta.id)
+            )
+        }
+        insertBlock(
+            pageId = meta.id,
+            parentId = meta.id,
+            type = BlockType.INK,
+            content = emptyList(),
+            propsJson = InkDocumentSerializer.encode(initialDoc)
+        )
+        return meta
+    }
+
+    fun isInkPage(pageId: String): Boolean {
+        val block = getBlock(pageId) ?: return false
+        return block.type == BlockType.PAGE && InkDocumentSerializer.isInkPageProps(block.propsJson)
+    }
+
+    fun updateInkRecognizedText(blockId: String, recognizedText: String) {
+        val block = getBlock(blockId) ?: return
+        if (block.type != BlockType.INK && block.type != BlockType.SKETCH) return
+        val doc = InkDocumentSerializer.decode(block.propsJson)
+        val normalized = recognizedText.trim()
+        if (doc.recognizedText == normalized) return
+        val updatedJson = InkDocumentSerializer.encode(doc.copy(recognizedText = normalized))
+        updateBlock(blockId, propsJson = updatedJson)
+    }
+
+    fun listSavedInkBlocks(excludeBlockId: String? = null): List<SavedInkLibraryItem> {
+        val rows = driver.query(
+            """
+            SELECT b.id, COALESCE(b.page_id, b.parent_id, ''), b.props, b.updated_at,
+                   COALESCE(p.title, ''), p.icon, COALESCE(pb.props, '{}')
+            FROM blocks b
+            LEFT JOIN pages p ON p.id = COALESCE(b.page_id, b.parent_id)
+            LEFT JOIN blocks pb ON pb.id = COALESCE(b.page_id, b.parent_id)
+            WHERE b.type IN ('ink', 'sketch') AND b.deleted_at IS NULL
+            ORDER BY b.updated_at DESC
+            """.trimIndent()
+        ) { row ->
+            val bid = row.getString(0)!!
+            val pid = row.getString(1) ?: ""
+            val props = row.getString(2) ?: "{}"
+            val updatedAt = row.getLong(3)
+            val title = row.getString(4) ?: ""
+            val icon = row.getString(5)
+            val pageProps = row.getString(6) ?: "{}"
+            val doc = InkDocumentSerializer.decode(props)
+            SavedInkLibraryItem(
+                blockId = bid,
+                pageId = pid,
+                pageTitle = title,
+                pageIcon = icon,
+                isInkPage = InkDocumentSerializer.isInkPageProps(pageProps),
+                strokeCount = doc.strokes.size,
+                previewAssetHash = doc.previewHash ?: doc.previewAsset?.removePrefix("asset:"),
+                recognizedText = doc.recognizedText,
+                updatedAt = updatedAt
+            )
+        }
+        return rows.filter { it.blockId != excludeBlockId && (it.strokeCount > 0 || it.recognizedText.isNotBlank()) }
+    }
+
+    /**
+     * Inserts an existing saved Ink block/page into [targetPageId] either as a deep copy
+     * (`asReference = false`) or as a linked reference (`asReference = true`) storing `sourceRefBlockId`.
+     */
+    fun insertExistingInkBlock(
+        targetPageId: String,
+        sourceBlockId: String,
+        asReference: Boolean = false,
+        afterBlockId: String? = null
+    ): BlockRecord? {
+        val source = getBlock(sourceBlockId) ?: return null
+        val sourceDoc = InkDocumentSerializer.decode(source.propsJson)
+        val clonedDoc = if (asReference) {
+            sourceDoc.copy(sourceRefBlockId = sourceBlockId)
+        } else {
+            sourceDoc.copy(
+                sourceRefBlockId = null,
+                strokes = sourceDoc.strokes.map { s -> s.copy(id = newId()) }
+            )
+        }
+        return insertBlock(
+            pageId = targetPageId,
+            parentId = targetPageId,
+            type = BlockType.INK,
+            content = emptyList(),
+            propsJson = InkDocumentSerializer.encode(clonedDoc),
+            afterBlockId = afterBlockId
+        )
+    }
+
+    private fun searchableBodyForBlock(block: BlockRecord): String {
+        val base = block.plainText
+        if (block.type != BlockType.INK && block.type != BlockType.SKETCH) return base
+        val rec = InkDocumentSerializer.extractRecognizedText(block.propsJson)
+        return when {
+            base.isBlank() -> rec
+            rec.isBlank() -> base
+            else -> "$base\n$rec"
         }
     }
 

@@ -29,6 +29,7 @@ android {
 dependencies {
     implementation(project(":core-model"))
     implementation(project(":core-database"))
+    implementation(project(":core-storage"))
     implementation(project(":core-p2p"))
     implementation(project(":core-designsystem"))
     implementation(platform(libs.androidx.compose.bom))
@@ -37,5 +38,10 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.input.motionprediction)
+    implementation(libs.mlkit.digital.ink)
+    implementation(libs.kotlinx.coroutines.android)
     testImplementation(libs.junit)
+    testImplementation(libs.kotlin.test)
+    testImplementation(libs.kotlinx.coroutines.test)
 }
