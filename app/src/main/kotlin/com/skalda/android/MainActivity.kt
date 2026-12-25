@@ -143,12 +143,13 @@ class MainActivity : ComponentActivity() {
             profileStore.loadOrRegenerateSeed(picked)
         }
 
-        // Create localized starter page on fresh install
+        // Create localized starter page on fresh install with flagship Concept A cover
         if (initialDb.getPageTree().isEmpty()) {
             val welcome = initialDb.createPage(
                 title = startupCtx.getString(DsR.string.starter_page_title),
                 icon = "✨"
             )
+            initialDb.updatePageMeta(welcome.copy(cover = ConceptACovers.DEFAULT_WELCOME_COVER_ID))
             initialDb.updateBlock(welcome.id, propsJson = """{"starter":true}""")
             initialDb.insertBlock(
                 pageId = welcome.id,
@@ -257,6 +258,8 @@ class MainActivity : ComponentActivity() {
                 val redoStack = remember { mutableStateListOf<EditorUndoEntry>() }
                 val revisionDebounceJobs = remember { mutableMapOf<String, Job>() }
                 val inkBackgroundJobs = remember { mutableMapOf<String, Job>() }
+                val liveInkDocuments = remember { mutableStateMapOf<String, InkDocument>() }
+                val latestInkRevisions = remember { java.util.concurrent.ConcurrentHashMap<String, Long>() }
                 var textDbRefreshJob by remember { mutableStateOf<Job?>(null) }
 
                 val deviceDisplayName = remember {
@@ -969,47 +972,60 @@ class MainActivity : ComponentActivity() {
                     }
 
                     val saveInkDocumentWithPreviewAndFts: (String, InkDocument) -> Unit = { blockId, doc ->
-                        val encoded = InkDocumentSerializer.encode(doc)
+                        val prevRev = latestInkRevisions[blockId] ?: 0L
+                        val stampedRev = maxOf(doc.revision, prevRev + 1L)
+                        val stampedDoc = doc.copy(revision = stampedRev)
+                        latestInkRevisions[blockId] = stampedRev
+                        liveInkDocuments[blockId] = stampedDoc
+                        val encoded = InkDocumentSerializer.encode(stampedDoc)
                         scope.launch(dbWriteDispatcher) {
-                            db.updateBlock(blockId, propsJson = encoded)
-                            bridge.onLocalBlockChanged(blockId)
+                            if ((latestInkRevisions[blockId] ?: 0L) <= stampedRev) {
+                                db.updateBlock(blockId, propsJson = encoded)
+                                bridge.onLocalBlockChanged(blockId)
+                            }
                         }
                         inkBackgroundJobs.remove(blockId)?.cancel()
                         inkBackgroundJobs[blockId] = scope.launch(Dispatchers.IO) {
-                            delay(550L)
-                            var workingDoc = doc
+                            delay(650L)
                             val previewPair = runCatching {
-                                InkPreviewRenderer.renderAndStorePreviewAsset(workingDoc, assetStore, db)
+                                InkPreviewRenderer.renderAndStorePreviewAsset(stampedDoc, assetStore, db)
                             }.getOrNull()
-                            if (previewPair != null) {
-                                workingDoc = workingDoc.copy(
-                                    previewAsset = previewPair.first,
-                                    previewHash = previewPair.second
-                                )
-                            }
                             val bcp = InkLanguageRegistry.resolveBcp47(
                                 settings.stylus.recognitionLanguageTag,
                                 activeResolvedLocaleTag
                             )
-                            if (workingDoc.strokes.isNotEmpty() && inkRecognizer.isModelDownloaded(bcp)) {
+                            var recognizedText: String? = null
+                            if (stampedDoc.strokes.isNotEmpty() && runCatching { inkRecognizer.isModelDownloaded(bcp) }.getOrDefault(false)) {
                                 val out = runCatching {
                                     inkRecognizer.recognize(
-                                        strokes = workingDoc.strokes,
+                                        strokes = stampedDoc.strokes,
                                         primaryLanguageTag = bcp,
                                         secondaryLanguageTag = settings.stylus.secondaryLanguageTag
                                     )
                                 }.getOrNull()
-                                if (out != null && out.fullText.isNotBlank()) {
-                                    workingDoc = workingDoc.copy(
-                                        recognizedText = out.fullText,
-                                        languageTag = bcp
-                                    )
+                                if (out != null && out.status == RecognitionStatus.SUCCESS && out.fullText.isNotBlank()) {
+                                    recognizedText = out.fullText
                                 }
                             }
-                            if (workingDoc != doc) {
-                                withContext(dbWriteDispatcher) {
-                                    db.updateBlock(blockId, propsJson = InkDocumentSerializer.encode(workingDoc))
-                                    bridge.onLocalBlockChanged(blockId)
+                            if (previewPair != null || recognizedText != null) {
+                                // Merge ONLY metadata (previewAsset/hash/recognizedText) onto the LATEST document
+                                // so newer strokes drawn during background processing are NEVER reverted!
+                                withContext(Dispatchers.Main) {
+                                    val latest = liveInkDocuments[blockId] ?: stampedDoc
+                                    val merged = latest.copy(
+                                        previewAsset = previewPair?.first ?: latest.previewAsset,
+                                        previewHash = previewPair?.second ?: latest.previewHash,
+                                        recognizedText = recognizedText ?: latest.recognizedText,
+                                        languageTag = if (recognizedText != null) bcp else latest.languageTag
+                                    )
+                                    liveInkDocuments[blockId] = merged
+                                    val mergedEncoded = InkDocumentSerializer.encode(merged)
+                                    scope.launch(dbWriteDispatcher) {
+                                        if ((latestInkRevisions[blockId] ?: 0L) <= merged.revision) {
+                                            db.updateBlock(blockId, propsJson = mergedEncoded)
+                                            bridge.onLocalBlockChanged(blockId)
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1313,9 +1329,12 @@ class MainActivity : ComponentActivity() {
                                                 )
                                             )
                                     }
-                                    val inkDoc = remember(primaryInkBlock.id, primaryInkBlock.propsJson) {
+                                    val decodedInkDoc = remember(primaryInkBlock.id, primaryInkBlock.propsJson) {
                                         InkDocumentSerializer.decode(primaryInkBlock.propsJson)
                                     }
+                                    val inkDoc = liveInkDocuments[primaryInkBlock.id]
+                                        ?.takeIf { it.revision >= decodedInkDoc.revision }
+                                        ?: decodedInkDoc
                                     InkCanvasScreen(
                                         page = pageMeta,
                                         inkDocument = inkDoc,
@@ -1636,6 +1655,7 @@ class MainActivity : ComponentActivity() {
                                         activeLanguageTag = activeResolvedLocaleTag,
                                         languageModels = inkLanguageModels,
                                         savedInkLibrary = remember(db, dbVersion) { db.listSavedInkBlocks() },
+                                        liveInkDocuments = liveInkDocuments,
                                         recognizer = inkRecognizer,
                                         onUpdateStylusSettings = { nextStylus ->
                                             updateAndPersistSettings(settings.copy(stylus = nextStylus))
@@ -1874,6 +1894,12 @@ class MainActivity : ComponentActivity() {
                                         .weight(1f)
                                         .fillMaxHeight()
                                 ) {
+                                    val activeTopStartRadius = if (effectiveTabIndexForCorner == 0 && showCardStackTabs) {
+                                        0.dp
+                                    } else {
+                                        TabletIndexCardGeometry.tabletSheetCornerRadius
+                                    }
+
                                     // Z-Layer 0: Ambient Levitation Shadow Receiver (behind tabs & ContentSheet)
                                     Box(
                                         modifier = Modifier
@@ -1882,7 +1908,8 @@ class MainActivity : ComponentActivity() {
                                             .padding(top = sheetTopOffset)
                                             .skaldaAmbientShadow(
                                                 isDark = palette.isDark,
-                                                cornerRadius = TabletIndexCardGeometry.tabletSheetCornerRadius
+                                                cornerRadius = TabletIndexCardGeometry.tabletSheetCornerRadius,
+                                                topStartCornerRadius = activeTopStartRadius
                                             )
                                     )
 
@@ -1911,10 +1938,21 @@ class MainActivity : ComponentActivity() {
                                     val activeSheetBg = remember(activePageId, db, dbVersion, palette) {
                                         val meta = activePageId?.let { db.getPageMeta(it) }
                                         val isDb = activePageId?.let { db.getBlock(it)?.type == BlockType.DATABASE } == true
-                                        if (isDb) palette.sheetSurface
-                                        else PageColors.adapt(meta?.background, palette.isDark)
-                                            ?.let { Color(it.background.toComposeInt()) }
-                                            ?: palette.sheetSurface
+                                        val hasPhotoCover = meta?.cover?.startsWith("asset:") == true &&
+                                            assetStore.findAssetFile(meta.cover!!.removePrefix("asset:")) != null
+                                        if (isDb) {
+                                            palette.sheetSurface
+                                        } else {
+                                            Color(
+                                                AdaptiveContrastEngine.resolvePageTopSurfaceRgb(
+                                                    tokens = palette.tokens,
+                                                    customBackgroundHex = meta?.background,
+                                                    coverSpec = meta?.cover,
+                                                    isDatabase = false,
+                                                    hasUploadedPhotoCover = hasPhotoCover
+                                                ).toComposeInt()
+                                            )
+                                        }
                                     }
                                     Box(
                                         modifier = Modifier
@@ -2435,7 +2473,9 @@ class MainActivity : ComponentActivity() {
         val knownWelcomes = collectKnownLocalizedStrings(localizedCtx, DsR.string.starter_callout_welcome) +
             "Welcome to Skalda for Android (One UI 9 + Android 16)."
         val knownSlashes = collectKnownLocalizedStrings(localizedCtx, DsR.string.starter_todo_slash) +
-            "Try typing '/' to insert blocks or open LAN P2P to collaborate with Windows."
+            "Try typing '/' to insert blocks or open LAN P2P to collaborate with Windows." +
+            "Tap any line or type / to add blocks, checklists, code, or S Pen sketches." +
+            "Нажмите на строку или введите «/», чтобы добавить блоки, задачи, код или набросок S Pen."
         val knownP2ps = collectKnownLocalizedStrings(localizedCtx, DsR.string.starter_todo_p2p)
 
         var updated = false

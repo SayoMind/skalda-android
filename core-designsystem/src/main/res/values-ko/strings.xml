@@ -5,7 +5,7 @@
     <string name="profile_default_name">Skalda 사용자</string>
     <string name="starter_page_title">시작하기</string>
     <string name="starter_callout_welcome">Skalda에 오신 것을 환영합니다 — 모든 노트는 기기 내부에 100% 오프라인으로 저장됩니다.</string>
-    <string name="starter_todo_slash">줄을 탭하거나 / 를 입력해 블록, 체크리스트, 코드 또는 S펜 스케치를 추가하세요.</string>
+    <string name="starter_todo_slash">줄을 탭하거나 / 를 입력해 블록, 체크리스트, 코드 또는 스타일러스 스케치를 추가하세요.</string>
     <string name="starter_todo_p2p">‘주변 기기’를 열어 같은 Wi-Fi의 PC나 스마트폰과 두 번의 탭으로 실시간 공동 작업하세요.</string>
     <string name="shared_note_title">공유된 노트</string>
     <string name="imported_note_title">가져온 노트</string>
@@ -86,7 +86,7 @@
     <string name="block_callout">콜아웃</string>
     <string name="block_quote">인용문</string>
     <string name="block_code">코드</string>
-    <string name="block_sketch">S펜 스케치</string>
+    <string name="block_sketch">스타일러스 스케치</string>
     <string name="block_equation">수식</string>
     <string name="block_divider">구분선</string>
     <string name="rev_action_created">생성됨</string>
@@ -330,4 +330,16 @@
     <string name="settings_default_template_title">기본 종이 템플릿</string>
     <string name="settings_ink_models_title">오프라인 인식 언어</string>
     <string name="settings_ink_models_desc">한 번만 다운로드하여 기기 내에서 안전하게 오프라인 인식</string>
+    <string name="ink_recognition_empty_canvas">캔버스에 아직 손글씨가 없습니다.</string>
+    <string name="ink_recognition_error_fmt">인식 오류: %1$s</string>
+    <string name="ink_model_download_lang_fmt">모델 다운로드 (%1$s, ~%2$d MB)</string>
+    <string name="ink_model_ready_badge">오프라인 모델 준비됨</string>
+    <string name="ink_action_retry">다시 시도</string>
+    <string name="ink_recognizing_progress">손글씨 인식 중…</string>
+    <string name="ink_tool_color_width">색상 및 굵기</string>
+    <string name="cover_cat_landscapes">풍경</string>
+    <string name="cover_cat_paper">종이와 리넨</string>
+    <string name="cover_cat_forest_berry">숲과 베리</string>
+    <string name="cover_cat_geometry">기하학</string>
+    <string name="editor_cover_art_gallery">엄선된 커버</string>
 </resources>

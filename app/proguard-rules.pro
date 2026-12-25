@@ -39,10 +39,14 @@
 -keep class com.google.zxing.** { *; }
 -keep class androidx.camera.** { *; }
 
-# ML Kit Digital Ink Recognition & AndroidX Motion Prediction
+# ML Kit Digital Ink Recognition, Common SDK & AndroidX Motion Prediction
 -keep class com.google.mlkit.vision.digitalink.** { *; }
--keep class com.google.mlkit.common.model.** { *; }
+-keep class com.google.mlkit.common.** { *; }
+-keep class com.google.mlkit.vision.common.** { *; }
+-keep class com.google.android.gms.tasks.** { *; }
+-keep class com.google.firebase.components.** { *; }
 -keep class androidx.input.motionprediction.** { *; }
+-keep class com.skalda.feature.editor.ink.** { *; }
 -dontwarn com.google.mlkit.**
 -dontwarn com.google.android.gms.**
 

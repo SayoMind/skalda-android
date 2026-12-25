@@ -5,7 +5,7 @@
     <string name="profile_default_name">مستخدم Skalda</string>
     <string name="starter_page_title">البدء السريع</string>
     <string name="starter_callout_welcome">مرحبًا بك في Skalda — ملاحظاتك محفوظة محليًا على جهازك بالكامل دون اتصال.</string>
-    <string name="starter_todo_slash">اضغط على أي سطر أو اكتب / لإضافة كتل أو مهام أو برمجيات أو رسومات S Pen.</string>
+    <string name="starter_todo_slash">اضغط على أي سطر أو اكتب / لإضافة كتل أو مهام أو برمجيات أو رسومات بالقلم.</string>
     <string name="starter_todo_p2p">افتح «بالقرب» للتعاون المباشر عبر Wi-Fi مع الحاسوب أو الهاتف بنقرتين.</string>
     <string name="shared_note_title">ملاحظة مشتركة</string>
     <string name="imported_note_title">ملاحظة مستوردة</string>
@@ -86,7 +86,7 @@
     <string name="block_callout">ملاحظة بارزة</string>
     <string name="block_quote">اقتباس</string>
     <string name="block_code">كود برمجي</string>
-    <string name="block_sketch">رسم S Pen</string>
+    <string name="block_sketch">رسم بالقلم</string>
     <string name="block_equation">معادلة</string>
     <string name="block_divider">فاصل</string>
     <string name="rev_action_created">تم الإنشاء</string>
@@ -330,4 +330,16 @@
     <string name="settings_default_template_title">قالب الورق الافتراضي</string>
     <string name="settings_ink_models_title">لغات التعرف دون إنترنت</string>
     <string name="settings_ink_models_desc">تُنزّل مرة واحدة للتعرف المحلي الخاص على الجهاز</string>
+    <string name="ink_recognition_empty_canvas">لا توجد كتابة يدوية على اللوحة بعد.</string>
+    <string name="ink_recognition_error_fmt">خطأ في التعرف: %1$s</string>
+    <string name="ink_model_download_lang_fmt">تنزيل النموذج (%1$s، ~%2$d م.ب)</string>
+    <string name="ink_model_ready_badge">النموذج دون اتصال جاهز</string>
+    <string name="ink_action_retry">إعادة المحاولة</string>
+    <string name="ink_recognizing_progress">جارٍ التعرف على الكتابة اليدوية…</string>
+    <string name="ink_tool_color_width">اللون والسُمك</string>
+    <string name="cover_cat_landscapes">مناظر طبيعية</string>
+    <string name="cover_cat_paper">ورق وكتان</string>
+    <string name="cover_cat_forest_berry">غابة وتوت</string>
+    <string name="cover_cat_geometry">هندسة</string>
+    <string name="editor_cover_art_gallery">أغلفة مختارة</string>
 </resources>

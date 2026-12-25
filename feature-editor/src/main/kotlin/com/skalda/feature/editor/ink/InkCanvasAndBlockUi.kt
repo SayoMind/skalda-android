@@ -3,6 +3,7 @@ package com.skalda.feature.editor.ink
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
@@ -12,6 +13,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Redo
+import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -78,10 +81,11 @@ fun InkCanvasScreen(
     val cardBg = Color(pagePalette.elevatedCard.toComposeInt())
     val borderColor = Color(pagePalette.borderTint.toComposeInt()).copy(alpha = 0.14f)
 
-    var docState by remember(page.id) { mutableStateOf(inkDocument) }
+    val docGuard = remember(page.id) { InkDocumentStateGuard(inkDocument) }
+    var docState by remember(page.id) { mutableStateOf(docGuard.current) }
     LaunchedEffect(inkDocument) {
-        if (inkDocument.strokes != docState.strokes || inkDocument.paperTemplate != docState.paperTemplate) {
-            docState = inkDocument
+        if (docGuard.tryApplyExternalSnapshot(inkDocument)) {
+            docState = docGuard.current
         }
     }
 
@@ -96,6 +100,7 @@ fun InkCanvasScreen(
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var isRecognizing by remember { mutableStateOf(false) }
     var recognitionOutput by remember { mutableStateOf<RecognitionOutput?>(null) }
+    var recognitionTargetStrokes by remember { mutableStateOf<List<InkStroke>>(emptyList()) }
     var showLanguagePicker by remember { mutableStateOf(false) }
     var inkViewRef by remember { mutableStateOf<LowLatencyInkView?>(null) }
 
@@ -104,24 +109,29 @@ fun InkCanvasScreen(
     }
     val activeLangInfo = remember(activeBcp47) { InkLanguageRegistry.infoFor(activeBcp47) }
 
+    val commitDocumentMutation: ((InkDocument) -> InkDocument) -> Unit = { transform ->
+        val updated = docGuard.applyLocalChange(transform)
+        docState = updated
+        onDocumentChanged(updated)
+    }
+
     val commitStrokes: (List<InkStroke>) -> Unit = { nextStrokes ->
         if (nextStrokes != docState.strokes) {
             undoHistory.add(docState.strokes)
             if (undoHistory.size > 40) undoHistory.removeAt(0)
             redoHistory.clear()
-            val updated = docState.copy(strokes = nextStrokes)
-            docState = updated
-            onDocumentChanged(updated)
+            commitDocumentMutation { it.copy(strokes = nextStrokes) }
         }
     }
 
-    val runRecognition: (List<InkStroke>) -> Unit = { targetStrokes ->
-        if (recognizer != null && targetStrokes.isNotEmpty() && !isRecognizing) {
+    val runRecognition: (List<InkStroke>, String) -> Unit = { targetStrokes, langBcp ->
+        if (recognizer != null && !isRecognizing) {
+            recognitionTargetStrokes = targetStrokes
             isRecognizing = true
             scope.launch {
                 val res = recognizer.recognize(
                     strokes = targetStrokes,
-                    primaryLanguageTag = activeBcp47,
+                    primaryLanguageTag = langBcp,
                     secondaryLanguageTag = stylusSettings.secondaryLanguageTag
                 )
                 isRecognizing = false
@@ -141,11 +151,10 @@ fun InkCanvasScreen(
         PaperTextureOverlay(enabled = paperTextureEnabled, isDark = isDark)
 
         Column(modifier = Modifier.fillMaxSize()) {
-            // Compact Concept A header for Ink Canvas Page
+            // Compact Concept A header for Ink Canvas Page (borderless top junction for monolithic Tab 0 spine)
             Surface(
-                color = cardBg.copy(alpha = 0.92f),
-                border = BorderStroke(1.dp, borderColor),
-                shape = RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp)
+                color = sheetBg,
+                shape = RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp)
             ) {
                 Row(
                     modifier = Modifier
@@ -260,14 +269,12 @@ fun InkCanvasScreen(
                         view.isDarkTheme = isDark
                         view.pagePalette = pagePalette
                         view.canvasVirtualHeight = docState.canvasHeight.coerceAtLeast(1600f)
-                        view.setDocumentStrokes(docState.strokes)
+                        view.setDocumentStrokes(docState.strokes, docState.revision, page.id)
                         view.setSelectedStrokes(selectedIds)
                         view.onStrokesCommitted = commitStrokes
                         view.onSelectionChanged = { selectedIds = it }
                         view.onAutoExpandHeight = { newH ->
-                            val updated = docState.copy(canvasHeight = newH)
-                            docState = updated
-                            onDocumentChanged(updated)
+                            commitDocumentMutation { it.copy(canvasHeight = newH) }
                         }
                     },
                     modifier = Modifier.fillMaxSize()
@@ -299,7 +306,7 @@ fun InkCanvasScreen(
                                 cornerRadius = 14.dp,
                                 onClick = {
                                     val chosen = docState.strokes.filter { it.id in selectedIds }
-                                    runRecognition(chosen)
+                                    runRecognition(chosen, activeBcp47)
                                 }
                             )
                             SkaldaTonalButton(
@@ -373,9 +380,7 @@ fun InkCanvasScreen(
                         onSelectColor = { activeColor = it },
                         onWidthChange = { strokeWidth = it },
                         onSelectTemplate = { tpl ->
-                            val updated = docState.copy(paperTemplate = tpl)
-                            docState = updated
-                            onDocumentChanged(updated)
+                            commitDocumentMutation { it.copy(paperTemplate = tpl) }
                         },
                         onToggleStylusOnly = {
                             onUpdateStylusSettings(stylusSettings.copy(stylusOnlyMode = !stylusSettings.stylusOnlyMode))
@@ -384,25 +389,21 @@ fun InkCanvasScreen(
                             val target = if (selectedIds.isNotEmpty()) {
                                 docState.strokes.filter { it.id in selectedIds }
                             } else docState.strokes
-                            runRecognition(target)
+                            runRecognition(target, activeBcp47)
                         },
                         onOpenLanguagePicker = { showLanguagePicker = true },
                         onUndo = {
                             if (undoHistory.isNotEmpty()) {
                                 val prev = undoHistory.removeAt(undoHistory.lastIndex)
                                 redoHistory.add(docState.strokes)
-                                val updated = docState.copy(strokes = prev)
-                                docState = updated
-                                onDocumentChanged(updated)
+                                commitDocumentMutation { it.copy(strokes = prev) }
                             }
                         },
                         onRedo = {
                             if (redoHistory.isNotEmpty()) {
                                 val next = redoHistory.removeAt(redoHistory.lastIndex)
                                 undoHistory.add(docState.strokes)
-                                val updated = docState.copy(strokes = next)
-                                docState = updated
-                                onDocumentChanged(updated)
+                                commitDocumentMutation { it.copy(strokes = next) }
                             }
                         },
                         modifier = Modifier
@@ -417,9 +418,17 @@ fun InkCanvasScreen(
     recognitionOutput?.let { out ->
         InkRecognitionPreviewSheet(
             output = out,
+            languageModels = languageModels,
+            isRecognizing = isRecognizing,
+            onSelectLanguage = { bcp ->
+                onUpdateStylusSettings(stylusSettings.copy(recognitionLanguageTag = bcp))
+            },
             onDownloadLanguage = { tag ->
                 onDownloadLanguageModel(tag)
-                recognitionOutput = null
+            },
+            onRetryRecognize = { langBcp ->
+                val target = recognitionTargetStrokes.ifEmpty { docState.strokes }
+                runRecognition(target, langBcp)
             },
             onReplaceWithBlocks = { lines ->
                 onConvertToTextBlocks(lines, true)
@@ -465,8 +474,8 @@ fun InlineInkBlockView(
     readOnly: Boolean,
     onDocumentChanged: (InkDocument) -> Unit,
     onUpdateStylusSettings: (StylusSettings) -> Unit,
-    onExpandFullscreen: () -> Unit,
-    onRecognizeBlock: () -> Unit,
+    onExpandFullscreen: (InkDocument) -> Unit,
+    onRecognizeBlock: (List<InkStroke>) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalSkaldaPalette.current
@@ -475,19 +484,35 @@ fun InlineInkBlockView(
     val cardBg = Color(pagePalette.elevatedCard.toComposeInt())
     val borderColor = Color(pagePalette.borderTint.toComposeInt()).copy(alpha = 0.16f)
 
-    var localDoc by remember(blockId) { mutableStateOf(inkDocument) }
+    // Single-source-of-truth revision guard: NEVER overwrite local strokes with stale SQLite snapshots!
+    val docGuard = remember(blockId) { InkDocumentStateGuard(inkDocument) }
+    var localDoc by remember(blockId) { mutableStateOf(docGuard.current) }
     LaunchedEffect(inkDocument) {
-        if (inkDocument.strokes != localDoc.strokes || inkDocument.paperTemplate != localDoc.paperTemplate) {
-            localDoc = inkDocument
+        if (docGuard.tryApplyExternalSnapshot(inkDocument)) {
+            localDoc = docGuard.current
         }
     }
+
+    val undoHistory = remember(blockId) { mutableStateListOf<List<InkStroke>>() }
+    val redoHistory = remember(blockId) { mutableStateListOf<List<InkStroke>>() }
 
     var heightDp by remember(blockId) {
         mutableFloatStateOf((localDoc.canvasHeight / density.density).coerceIn(190f, 640f))
     }
     var inlineEraserActive by remember(blockId) { mutableStateOf(false) }
+    var inlineColorRole by remember(blockId) { mutableStateOf(InkColorRole.INK_PRIMARY) }
+    var inlineStrokeWidth by remember(blockId) { mutableFloatStateOf(4.0f) }
+    var showColorWidthPanel by remember(blockId) { mutableStateOf(false) }
+
+    val commitLocalDoc: ((InkDocument) -> InkDocument) -> Unit = { transform ->
+        val updated = docGuard.applyLocalChange(transform)
+        localDoc = updated
+        onDocumentChanged(updated)
+    }
 
     val outerRadius = 22.dp
+    val headerBtnRadius = concentricInnerRadius(outerRadius, 8.dp)
+
     Surface(
         shape = RoundedCornerShape(outerRadius),
         color = Color(pagePalette.background.toComposeInt()),
@@ -495,14 +520,14 @@ fun InlineInkBlockView(
         modifier = modifier.fillMaxWidth().padding(vertical = 4.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // Compact inline header bar
+            // Adaptive concentric Concept A inline ink toolbar (Stylus-Only, Pen, Eraser, Color+Width, Undo/Redo, Aa, Expand)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(cardBg.copy(alpha = 0.85f))
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                    .background(cardBg.copy(alpha = 0.90f))
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 if (!readOnly) {
                     StylusOnlyStatusBadge(
@@ -511,49 +536,151 @@ fun InlineInkBlockView(
                             onUpdateStylusSettings(stylusSettings.copy(stylusOnlyMode = !stylusSettings.stylusOnlyMode))
                         }
                     )
-                    IconButton(
-                        onClick = { inlineEraserActive = !inlineEraserActive },
+
+                    Row(
                         modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(if (inlineEraserActive) palette.accentContainer else Color.Transparent)
+                            .weight(1f)
+                            .horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Icon(
-                            if (inlineEraserActive) Icons.Outlined.AutoFixNormal else Icons.Outlined.HistoryEdu,
-                            contentDescription = stringResource(
-                                if (inlineEraserActive) DsR.string.ink_tool_eraser else DsR.string.ink_tool_fountain
-                            ),
-                            tint = if (inlineEraserActive) palette.onAccentContainer else palette.inkPrimary,
-                            modifier = Modifier.size(19.dp)
+                        // Pen button
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(headerBtnRadius))
+                                .background(if (!inlineEraserActive) palette.accentContainer else Color.Transparent)
+                                .clickable { inlineEraserActive = false },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Outlined.HistoryEdu,
+                                contentDescription = stringResource(DsR.string.ink_tool_fountain),
+                                tint = if (!inlineEraserActive) palette.onAccentContainer else palette.inkPrimary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+
+                        // Eraser button
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(headerBtnRadius))
+                                .background(if (inlineEraserActive) palette.accentContainer else Color.Transparent)
+                                .clickable { inlineEraserActive = true },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Outlined.AutoFixNormal,
+                                contentDescription = stringResource(DsR.string.ink_tool_eraser),
+                                tint = if (inlineEraserActive) palette.onAccentContainer else palette.inkPrimary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+
+                        // Color & Width popover toggle
+                        val activeInkRgb = InkColorPalette.resolveStrokeRgb(
+                            colorRole = inlineColorRole.wireName,
+                            customColorHex = null,
+                            isDark = isDark
                         )
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(headerBtnRadius))
+                                .background(if (showColorWidthPanel) palette.accentContainer else Color.Transparent)
+                                .clickable { showColorWidthPanel = !showColorWidthPanel },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(activeInkRgb.toComposeInt()))
+                                    .border(2.dp, palette.inkPrimary.copy(alpha = 0.65f), CircleShape)
+                            )
+                        }
+
+                        // Undo
+                        val canUndoInline = undoHistory.isNotEmpty()
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(headerBtnRadius))
+                                .clickable(enabled = canUndoInline) {
+                                    if (undoHistory.isNotEmpty()) {
+                                        val prev = undoHistory.removeAt(undoHistory.lastIndex)
+                                        redoHistory.add(localDoc.strokes)
+                                        commitLocalDoc { it.copy(strokes = prev) }
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Outlined.Undo,
+                                contentDescription = stringResource(DsR.string.action_undo),
+                                tint = if (canUndoInline) palette.inkPrimary else palette.inkTertiary.copy(alpha = 0.45f),
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+
+                        // Redo
+                        val canRedoInline = redoHistory.isNotEmpty()
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(headerBtnRadius))
+                                .clickable(enabled = canRedoInline) {
+                                    if (redoHistory.isNotEmpty()) {
+                                        val next = redoHistory.removeAt(redoHistory.lastIndex)
+                                        undoHistory.add(localDoc.strokes)
+                                        commitLocalDoc { it.copy(strokes = next) }
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Outlined.Redo,
+                                contentDescription = stringResource(DsR.string.action_redo),
+                                tint = if (canRedoInline) palette.inkPrimary else palette.inkTertiary.copy(alpha = 0.45f),
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
                     }
-                }
-                Spacer(Modifier.weight(1f))
-                if (localDoc.strokes.isNotEmpty() && !readOnly) {
+
+                    // Right pinned: Recognize "Аа" (always passes LIVE strokes directly from localDoc!)
+                    val hasInlineStrokes = localDoc.strokes.isNotEmpty()
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = palette.accentFill,
+                        shape = RoundedCornerShape(headerBtnRadius),
+                        color = if (hasInlineStrokes) palette.accentFill else palette.tonalSurface,
                         modifier = Modifier
-                            .height(36.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable(onClick = onRecognizeBlock)
+                            .height(38.dp)
+                            .clip(RoundedCornerShape(headerBtnRadius))
+                            .clickable { onRecognizeBlock(localDoc.strokes) }
                     ) {
                         Box(
-                            modifier = Modifier.padding(horizontal = 10.dp),
+                            modifier = Modifier.padding(horizontal = 11.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = stringResource(DsR.string.ink_recognize_short_badge),
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
-                                color = palette.onAccentFill
+                                color = if (hasInlineStrokes) palette.onAccentFill else palette.inkSecondary
                             )
                         }
                     }
+                } else {
+                    Spacer(Modifier.weight(1f))
                 }
-                IconButton(
-                    onClick = onExpandFullscreen,
-                    modifier = Modifier.size(40.dp)
+
+                // Expand Fullscreen
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(headerBtnRadius))
+                        .clickable { onExpandFullscreen(localDoc) },
+                    contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         Icons.Outlined.OpenInFull,
@@ -561,6 +688,73 @@ fun InlineInkBlockView(
                         tint = palette.inkPrimary,
                         modifier = Modifier.size(19.dp)
                     )
+                }
+            }
+
+            // Expandable Concept A ink color & stroke width sub-bar
+            AnimatedVisibility(visible = !readOnly && showColorWidthPanel) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(cardBg.copy(alpha = 0.72f))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        InkColorPalette.Swatches.forEach { swatch ->
+                            val rgb = swatch.forTheme(isDark)
+                            val selected = inlineColorRole == swatch.role
+                            val checkInk = AdaptiveContrastEngine.selectBestInk(rgb)
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(rgb.toComposeInt()))
+                                    .border(
+                                        width = if (selected) 2.5.dp else 1.dp,
+                                        color = if (selected) palette.accentFill else palette.borderSubtle,
+                                        shape = CircleShape
+                                    )
+                                    .clickable {
+                                        inlineColorRole = swatch.role
+                                        inlineEraserActive = false
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (selected) {
+                                    Icon(
+                                        Icons.Outlined.Check,
+                                        contentDescription = null,
+                                        tint = Color(checkInk.toComposeInt()),
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = stringResource(DsR.string.ink_width_label),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.inkSecondary
+                        )
+                        SkaldaSlider(
+                            value = inlineStrokeWidth,
+                            onValueChange = { inlineStrokeWidth = it },
+                            valueRange = 2.0f..12.0f,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
 
@@ -582,8 +776,8 @@ fun InlineInkBlockView(
                         view.stylusOnlyMode = stylusSettings.stylusOnlyMode
                         view.activeCanvasMode = if (inlineEraserActive) ActiveInkCanvasMode.ERASE else ActiveInkCanvasMode.DRAW
                         view.activeTool = InkTool.FOUNTAIN_PEN
-                        view.activeColorRole = InkColorRole.INK_PRIMARY
-                        view.baseWidthPx = 4.0f
+                        view.activeColorRole = inlineColorRole
+                        view.baseWidthPx = inlineStrokeWidth
                         view.eraserMode = stylusSettings.eraserMode
                         view.primaryButtonAction = stylusSettings.primaryButtonAction
                         view.holdToSnapEnabled = stylusSettings.holdToSnapEnabled
@@ -593,22 +787,25 @@ fun InlineInkBlockView(
                         view.isDarkTheme = isDark
                         view.pagePalette = pagePalette
                         view.canvasVirtualHeight = with(density) { heightDp.dp.toPx() }
-                        view.setDocumentStrokes(localDoc.strokes)
+                        view.setDocumentStrokes(localDoc.strokes, localDoc.revision, blockId)
                         view.onStrokesCommitted = { next ->
-                            val updated = localDoc.copy(
-                                strokes = next,
-                                canvasHeight = with(density) { heightDp.dp.toPx() }
-                            )
-                            localDoc = updated
-                            onDocumentChanged(updated)
+                            if (next != localDoc.strokes) {
+                                undoHistory.add(localDoc.strokes)
+                                if (undoHistory.size > 40) undoHistory.removeAt(0)
+                                redoHistory.clear()
+                                commitLocalDoc { cur ->
+                                    cur.copy(
+                                        strokes = next,
+                                        canvasHeight = with(density) { heightDp.dp.toPx() }
+                                    )
+                                }
+                            }
                         }
                         view.onAutoExpandHeight = { newPx ->
                             val nextDp = (newPx / density.density).coerceIn(220f, 760f)
                             if (nextDp > heightDp + 8f) {
                                 heightDp = nextDp
-                                val updated = localDoc.copy(canvasHeight = newPx)
-                                localDoc = updated
-                                onDocumentChanged(updated)
+                                commitLocalDoc { cur -> cur.copy(canvasHeight = newPx) }
                             }
                         }
                     },
@@ -644,9 +841,7 @@ fun InlineInkBlockView(
                                     heightDp = (heightDp + dragAmount / density.density).coerceIn(160f, 760f)
                                 },
                                 onDragEnd = {
-                                    val updated = localDoc.copy(canvasHeight = heightDp * density.density)
-                                    localDoc = updated
-                                    onDocumentChanged(updated)
+                                    commitLocalDoc { cur -> cur.copy(canvasHeight = heightDp * density.density) }
                                 }
                             )
                         },
@@ -763,13 +958,14 @@ fun LiveInkToTextStrip(
                                 primaryLanguageTag = activeBcp47,
                                 secondaryLanguageTag = stylusSettings.secondaryLanguageTag
                             )
-                            if (out.modelMissing) {
+                            if (out.status == RecognitionStatus.MODEL_NOT_DOWNLOADED || out.modelMissing) {
                                 missingModelWarning = true
-                            } else if (out.fullText.isNotBlank()) {
+                            } else if (out.status == RecognitionStatus.SUCCESS && out.fullText.isNotBlank()) {
                                 missingModelWarning = false
                                 lastCandidateWords = out.lines.flatMap { it.words }
                                 onCommitText(out.fullText)
-                                liveStrokes = emptyList()
+                                val consumedIds = snapshot.map { it.id }.toSet()
+                                liveStrokes = liveStrokes.filterNot { it.id in consumedIds }
                             }
                         }
                     }

@@ -50,7 +50,7 @@ class LowLatencyInkView(context: Context) : View(context) {
     var eraserMode: InkEraserMode = InkEraserMode.STROKE
     var primaryButtonAction: StylusButtonAction = StylusButtonAction.ERASER
     var holdToSnapEnabled: Boolean = true
-    var scratchOutEnabled: Boolean = true
+    var scratchOutEnabled: Boolean = false
     var hoverCursorEnabled: Boolean = true
     var paperTemplate: InkPaperTemplate = InkPaperTemplate.RULED
         set(value) {
@@ -94,6 +94,10 @@ class LowLatencyInkView(context: Context) : View(context) {
     private var activePoints = mutableListOf<InkPoint>()
     private var predictedPoints = mutableListOf<InkPoint>()
     private var activeDecision: StylusInputDecision = StylusInputDecision.IGNORE
+    private var activePointerId: Int = MotionEvent.INVALID_POINTER_ID
+    private var activeToolKind: PointerToolKind = PointerToolKind.UNKNOWN
+    private var appliedDocumentRevision: Long = -1L
+    private var appliedDocumentKey: String? = null
 
     private var lassoPathPoints = mutableListOf<InkPoint>()
     private var draggingSelection = false
@@ -171,8 +175,24 @@ class LowLatencyInkView(context: Context) : View(context) {
         strokeWidth = 2.2f
     }
 
-    fun setDocumentStrokes(newStrokes: List<InkStroke>) {
+    fun setDocumentStrokes(
+        newStrokes: List<InkStroke>,
+        documentRevision: Long = Long.MAX_VALUE,
+        documentKey: String? = null
+    ) {
+        val keyChanged = documentKey != null && documentKey != appliedDocumentKey
+        if (keyChanged) {
+            appliedDocumentKey = documentKey
+            appliedDocumentRevision = -1L
+            cancelActiveGesture()
+        }
         if (activeStroke != null) return
+        if (!keyChanged && documentRevision != Long.MAX_VALUE && documentRevision < appliedDocumentRevision) {
+            return
+        }
+        if (documentRevision != Long.MAX_VALUE) {
+            appliedDocumentRevision = documentRevision
+        }
         if (strokes == newStrokes) return
         strokes.clear()
         strokes.addAll(newStrokes)
@@ -237,6 +257,16 @@ class LowLatencyInkView(context: Context) : View(context) {
         return super.onHoverEvent(event)
     }
 
+    private fun findStylusPointerIndex(event: MotionEvent): Int {
+        for (i in 0 until event.pointerCount) {
+            val kind = PointerToolKind.fromMotionEventToolType(event.getToolType(i))
+            if (kind == PointerToolKind.STYLUS || kind == PointerToolKind.ERASER) {
+                return i
+            }
+        }
+        return -1
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (readOnly) {
             if (allowZoomAndPan) {
@@ -247,7 +277,72 @@ class LowLatencyInkView(context: Context) : View(context) {
         }
 
         val action = event.actionMasked
-        val toolKind = PointerToolKind.fromMotionEventToolType(event.getToolType(0))
+
+        // If we already have an active stroke/erase/lasso pointer, keep tracking THAT exact pointerId
+        // so resting a palm or secondary finger on the tablet NEVER drops or breaks the stylus stroke!
+        if (activePointerId != MotionEvent.INVALID_POINTER_ID && activeDecision != StylusInputDecision.IGNORE) {
+            val activeIdx = event.findPointerIndex(activePointerId)
+            when (action) {
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    val newIdx = event.actionIndex
+                    val newKind = PointerToolKind.fromMotionEventToolType(event.getToolType(newIdx))
+                    // If currently drawing with a FINGER (Stylus-Only OFF) and a 2nd finger lands -> switch to 2-finger zoom/scroll
+                    if (!stylusOnlyMode && activeToolKind == PointerToolKind.FINGER && newKind == PointerToolKind.FINGER) {
+                        cancelActiveGesture()
+                        if (allowZoomAndPan) {
+                            parent?.requestDisallowInterceptTouchEvent(true)
+                            scaleDetector.onTouchEvent(event)
+                            return handlePanOnlyEvent(event)
+                        }
+                        parent?.requestDisallowInterceptTouchEvent(false)
+                        return false
+                    }
+                    // Otherwise (stylus is drawing and palm landed): keep stylus locked & ignore palm!
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    return true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (activeIdx < 0) return true
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    motionPredictor?.record(event)
+                    isHovering = false
+                    consumeMoveForPointer(event, activeIdx)
+                    invalidate()
+                    return true
+                }
+                MotionEvent.ACTION_POINTER_UP -> {
+                    val liftedId = event.getPointerId(event.actionIndex)
+                    if (liftedId == activePointerId) {
+                        commitActiveGesture()
+                    }
+                    return true
+                }
+                MotionEvent.ACTION_UP -> {
+                    commitActiveGesture()
+                    return true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    // Never silently discard accumulated stylus/pen strokes when a parent steals the gesture!
+                    val isMultiTouchFingerZoom = !stylusOnlyMode && activeToolKind == PointerToolKind.FINGER && event.pointerCount >= 2
+                    if (!isMultiTouchFingerZoom && activeDecision == StylusInputDecision.DRAW && activePoints.size >= 2) {
+                        commitActiveGesture()
+                    } else {
+                        cancelActiveGesture()
+                    }
+                    return true
+                }
+            }
+        }
+
+        // No active ink pointer yet: prioritize any stylus/eraser pointer even if palm touched first!
+        val stylusIdx = findStylusPointerIndex(event)
+        val candidateIdx = when {
+            stylusIdx >= 0 -> stylusIdx
+            action == MotionEvent.ACTION_POINTER_DOWN -> event.actionIndex
+            else -> 0
+        }.coerceIn(0, (event.pointerCount - 1).coerceAtLeast(0))
+
+        val toolKind = PointerToolKind.fromMotionEventToolType(event.getToolType(candidateIdx))
         val decision = StylusInputFilter.evaluate(
             PointerFilterInput(
                 toolKind = toolKind,
@@ -263,12 +358,6 @@ class LowLatencyInkView(context: Context) : View(context) {
         // - In embedded Mode B (`!allowZoomAndPan`): NEVER intercept! Return false so parent LazyColumn scrolls!
         // - In fullscreen Mode A (`allowZoomAndPan`): run smooth pinch-zoom & pan, ZERO ink strokes created!
         if (decision == StylusInputDecision.PASS_THROUGH_SCROLL_OR_UI || decision == StylusInputDecision.IGNORE) {
-            if (activeStroke != null && action == MotionEvent.ACTION_POINTER_DOWN) {
-                // Cancel accidental palm touch if a 2nd finger hits while drawing with finger
-                if (!stylusOnlyMode) {
-                    cancelActiveGesture()
-                }
-            }
             if (allowZoomAndPan && decision == StylusInputDecision.PASS_THROUGH_SCROLL_OR_UI) {
                 parent?.requestDisallowInterceptTouchEvent(true)
                 scaleDetector.onTouchEvent(event)
@@ -278,20 +367,28 @@ class LowLatencyInkView(context: Context) : View(context) {
             return false
         }
 
-        // Valid ink/erase/lasso input accepted -> claim touch stream cleanly
+        // Valid ink/erase/lasso input accepted -> claim touch stream cleanly before parent LazyColumn can intercept!
         parent?.requestDisallowInterceptTouchEvent(true)
         motionPredictor?.record(event)
         isHovering = false
 
         when (action) {
-            MotionEvent.ACTION_DOWN -> {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 if (toolKind == PointerToolKind.STYLUS && strokes.isEmpty()) {
                     onSmartStylusStart?.invoke()
                 }
+                activePointerId = event.getPointerId(candidateIdx)
+                activeToolKind = toolKind
                 activeDecision = decision
-                val cx = screenToCanvasX(event.x)
-                val cy = screenToCanvasY(event.y)
-                val pt = buildPoint(cx, cy, event.pressure, event.getAxisValue(MotionEvent.AXIS_TILT), event.eventTime)
+                val cx = screenToCanvasX(event.getX(candidateIdx))
+                val cy = screenToCanvasY(event.getY(candidateIdx))
+                val pt = buildPoint(
+                    cx,
+                    cy,
+                    event.getPressure(candidateIdx),
+                    event.getAxisValue(MotionEvent.AXIS_TILT, candidateIdx),
+                    event.eventTime
+                )
 
                 when (decision) {
                     StylusInputDecision.DRAW -> {
@@ -334,117 +431,128 @@ class LowLatencyInkView(context: Context) : View(context) {
                             invalidate()
                         }
                     }
-                    else -> return false
+                    else -> {
+                        activePointerId = MotionEvent.INVALID_POINTER_ID
+                        activeToolKind = PointerToolKind.UNKNOWN
+                        return false
+                    }
                 }
                 return true
             }
 
-            MotionEvent.ACTION_MOVE -> {
-                // Consume ALL historical hardware samples for silky S Pen fidelity!
-                val histCount = event.historySize
-                for (h in 0 until histCount) {
-                    val hx = screenToCanvasX(event.getHistoricalX(0, h))
-                    val hy = screenToCanvasY(event.getHistoricalY(0, h))
-                    val hp = event.getHistoricalPressure(0, h)
-                    val ht = event.getHistoricalAxisValue(MotionEvent.AXIS_TILT, 0, h)
-                    val hts = event.getHistoricalEventTime(h)
-                    processMoveSample(buildPoint(hx, hy, hp, ht, hts))
-                }
-                val cx = screenToCanvasX(event.x)
-                val cy = screenToCanvasY(event.y)
-                processMoveSample(buildPoint(cx, cy, event.pressure, event.getAxisValue(MotionEvent.AXIS_TILT), event.eventTime))
-
-                // Predict future tip trajectory with MotionEventPredictor for lowest possible latency
-                if (activeDecision == StylusInputDecision.DRAW && !holdSnapped) {
-                    predictedPoints.clear()
-                    val pred = motionPredictor?.predict()
-                    if (pred != null) {
-                        try {
-                            for (i in 0 until pred.historySize) {
-                                predictedPoints.add(
-                                    buildPoint(
-                                        screenToCanvasX(pred.getHistoricalX(0, i)),
-                                        screenToCanvasY(pred.getHistoricalY(0, i)),
-                                        pred.getHistoricalPressure(0, i),
-                                        pred.getHistoricalAxisValue(MotionEvent.AXIS_TILT, 0, i),
-                                        pred.getHistoricalEventTime(i)
-                                    )
-                                )
-                            }
-                            predictedPoints.add(
-                                buildPoint(
-                                    screenToCanvasX(pred.x),
-                                    screenToCanvasY(pred.y),
-                                    pred.pressure,
-                                    pred.getAxisValue(MotionEvent.AXIS_TILT),
-                                    pred.eventTime
-                                )
-                            )
-                        } finally {
-                            pred.recycle()
-                        }
-                    }
-                }
-                invalidate()
-                return true
-            }
-
-            MotionEvent.ACTION_UP -> {
-                uiHandler.removeCallbacks(holdToSnapRunnable)
-                predictedPoints.clear()
-                when (activeDecision) {
-                    StylusInputDecision.DRAW -> {
-                        val finished = activeStroke?.copy(points = activePoints.toList())
-                        activeStroke = null
-                        activePoints = mutableListOf()
-                        if (finished != null && finished.points.isNotEmpty()) {
-                            // Check Scratch-Out gesture before committing!
-                            val scratchTargets = if (scratchOutEnabled && !holdSnapped && finished.tool != InkTool.HIGHLIGHTER) {
-                                InkGeometryEngine.detectScratchOutTargets(finished, strokes)
-                            } else emptySet()
-
-                            if (scratchTargets.isNotEmpty()) {
-                                strokes.removeAll { it.id in scratchTargets }
-                                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                            } else {
-                                strokes.add(finished)
-                                checkAutoExpand(finished)
-                            }
-                            val snapshot = strokes.toList()
-                            onStrokesCommitted?.invoke(snapshot)
-                            onStrokeLiftForLiveRecognition?.invoke(snapshot)
-                        }
-                    }
-                    StylusInputDecision.ERASE -> {
-                        onStrokesCommitted?.invoke(strokes.toList())
-                    }
-                    StylusInputDecision.LASSO -> {
-                        if (draggingSelection) {
-                            draggingSelection = false
-                            onStrokesCommitted?.invoke(strokes.toList())
-                        } else if (lassoPathPoints.size >= 3) {
-                            val hits = InkGeometryEngine.selectStrokesInLasso(strokes, lassoPathPoints)
-                            selectedStrokeIds.clear()
-                            selectedStrokeIds.addAll(hits)
-                            lassoPathPoints.clear()
-                            onSelectionChanged?.invoke(selectedStrokeIds.toSet())
-                        } else {
-                            lassoPathPoints.clear()
-                        }
-                    }
-                    else -> Unit
-                }
-                activeDecision = StylusInputDecision.IGNORE
-                invalidate()
-                return true
-            }
-
-            MotionEvent.ACTION_CANCEL -> {
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 cancelActiveGesture()
                 return true
             }
         }
         return super.onTouchEvent(event)
+    }
+
+    private fun consumeMoveForPointer(event: MotionEvent, pointerIndex: Int) {
+        val histCount = event.historySize
+        for (h in 0 until histCount) {
+            val hx = screenToCanvasX(event.getHistoricalX(pointerIndex, h))
+            val hy = screenToCanvasY(event.getHistoricalY(pointerIndex, h))
+            val hp = event.getHistoricalPressure(pointerIndex, h)
+            val ht = event.getHistoricalAxisValue(MotionEvent.AXIS_TILT, pointerIndex, h)
+            val hts = event.getHistoricalEventTime(h)
+            processMoveSample(buildPoint(hx, hy, hp, ht, hts))
+        }
+        val cx = screenToCanvasX(event.getX(pointerIndex))
+        val cy = screenToCanvasY(event.getY(pointerIndex))
+        processMoveSample(
+            buildPoint(
+                cx,
+                cy,
+                event.getPressure(pointerIndex),
+                event.getAxisValue(MotionEvent.AXIS_TILT, pointerIndex),
+                event.eventTime
+            )
+        )
+
+        if (activeDecision == StylusInputDecision.DRAW && !holdSnapped && pointerIndex == 0) {
+            predictedPoints.clear()
+            val pred = motionPredictor?.predict()
+            if (pred != null) {
+                try {
+                    val pIdx = pred.findPointerIndex(activePointerId).takeIf { it >= 0 } ?: 0
+                    if (pIdx < pred.pointerCount) {
+                        for (i in 0 until pred.historySize) {
+                            predictedPoints.add(
+                                buildPoint(
+                                    screenToCanvasX(pred.getHistoricalX(pIdx, i)),
+                                    screenToCanvasY(pred.getHistoricalY(pIdx, i)),
+                                    pred.getHistoricalPressure(pIdx, i),
+                                    pred.getHistoricalAxisValue(MotionEvent.AXIS_TILT, pIdx, i),
+                                    pred.getHistoricalEventTime(i)
+                                )
+                            )
+                        }
+                        predictedPoints.add(
+                            buildPoint(
+                                screenToCanvasX(pred.getX(pIdx)),
+                                screenToCanvasY(pred.getY(pIdx)),
+                                pred.getPressure(pIdx),
+                                pred.getAxisValue(MotionEvent.AXIS_TILT, pIdx),
+                                pred.eventTime
+                            )
+                        )
+                    }
+                } finally {
+                    pred.recycle()
+                }
+            }
+        }
+    }
+
+    private fun commitActiveGesture() {
+        uiHandler.removeCallbacks(holdToSnapRunnable)
+        predictedPoints.clear()
+        when (activeDecision) {
+            StylusInputDecision.DRAW -> {
+                val finished = activeStroke?.copy(points = activePoints.toList())
+                activeStroke = null
+                activePoints = mutableListOf()
+                if (finished != null && finished.points.isNotEmpty()) {
+                    val scratchTargets = if (scratchOutEnabled && !holdSnapped && finished.tool != InkTool.HIGHLIGHTER) {
+                        InkGeometryEngine.detectScratchOutTargets(finished, strokes)
+                    } else emptySet()
+
+                    if (scratchTargets.isNotEmpty()) {
+                        strokes.removeAll { it.id in scratchTargets }
+                        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    } else {
+                        strokes.add(finished)
+                        checkAutoExpand(finished)
+                    }
+                    val snapshot = strokes.toList()
+                    onStrokesCommitted?.invoke(snapshot)
+                    onStrokeLiftForLiveRecognition?.invoke(snapshot)
+                }
+            }
+            StylusInputDecision.ERASE -> {
+                onStrokesCommitted?.invoke(strokes.toList())
+            }
+            StylusInputDecision.LASSO -> {
+                if (draggingSelection) {
+                    draggingSelection = false
+                    onStrokesCommitted?.invoke(strokes.toList())
+                } else if (lassoPathPoints.size >= 3) {
+                    val hits = InkGeometryEngine.selectStrokesInLasso(strokes, lassoPathPoints)
+                    selectedStrokeIds.clear()
+                    selectedStrokeIds.addAll(hits)
+                    lassoPathPoints.clear()
+                    onSelectionChanged?.invoke(selectedStrokeIds.toSet())
+                } else {
+                    lassoPathPoints.clear()
+                }
+            }
+            else -> Unit
+        }
+        activeDecision = StylusInputDecision.IGNORE
+        activePointerId = MotionEvent.INVALID_POINTER_ID
+        activeToolKind = PointerToolKind.UNKNOWN
+        invalidate()
     }
 
     private fun handlePanOnlyEvent(event: MotionEvent): Boolean {
@@ -552,6 +660,8 @@ class LowLatencyInkView(context: Context) : View(context) {
         lassoPathPoints.clear()
         draggingSelection = false
         activeDecision = StylusInputDecision.IGNORE
+        activePointerId = MotionEvent.INVALID_POINTER_ID
+        activeToolKind = PointerToolKind.UNKNOWN
         invalidate()
     }
 

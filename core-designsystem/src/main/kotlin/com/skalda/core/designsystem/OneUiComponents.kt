@@ -828,7 +828,8 @@ fun Modifier.skaldaAmbientShadow(
     cornerRadius: Dp,
     offsetY: Dp = TabletIndexCardGeometry.shadowOffsetY,
     blurRadius: Dp = TabletIndexCardGeometry.shadowBlurRadius,
-    horizontalInset: Dp = TabletIndexCardGeometry.shadowHorizontalInset
+    horizontalInset: Dp = TabletIndexCardGeometry.shadowHorizontalInset,
+    topStartCornerRadius: Dp = cornerRadius
 ): Modifier = this.drawBehind {
     val alpha = if (isDark) {
         TabletIndexCardGeometry.SHADOW_ALPHA_DARK
@@ -839,6 +840,7 @@ fun Modifier.skaldaAmbientShadow(
     val dy = offsetY.toPx()
     val insetPx = horizontalInset.toPx()
     val cornerPx = cornerRadius.toPx()
+    val topStartPx = topStartCornerRadius.toPx()
 
     drawIntoCanvas { canvas ->
         val paint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
@@ -852,7 +854,18 @@ fun Modifier.skaldaAmbientShadow(
             (size.width - insetPx).coerceAtLeast(insetPx + 1f),
             size.height + dy
         )
-        canvas.nativeCanvas.drawRoundRect(rect, cornerPx, cornerPx, paint)
+        if (topStartPx == cornerPx) {
+            canvas.nativeCanvas.drawRoundRect(rect, cornerPx, cornerPx, paint)
+        } else {
+            val path = android.graphics.Path().apply {
+                addRoundRect(
+                    rect,
+                    floatArrayOf(topStartPx, topStartPx, cornerPx, cornerPx, cornerPx, cornerPx, cornerPx, cornerPx),
+                    android.graphics.Path.Direction.CW
+                )
+            }
+            canvas.nativeCanvas.drawPath(path, paint)
+        }
     }
 }
 

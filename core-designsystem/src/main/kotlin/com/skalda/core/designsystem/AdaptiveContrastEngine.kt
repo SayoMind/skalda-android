@@ -413,9 +413,15 @@ object AdaptiveContrastEngine {
                 if (hasUploadedPhotoCover) resolveCoverGradientStops(tokens.themeHue, tokens.isDark).first else baseSheet
             }
             spec.startsWith("color:", ignoreCase = true) -> Rgb.fromHex(spec.removePrefix("color:")) ?: baseSheet
+            spec.startsWith(ConceptACovers.PREFIX, ignoreCase = true) -> {
+                ConceptACovers.tryGet(spec)?.top ?: baseSheet
+            }
             spec.startsWith("gradient:", ignoreCase = true) -> {
-                val hue = resolveCoverGradientHue(spec, tokens.themeHue)
-                resolveCoverGradientStops(hue, tokens.isDark).first
+                val mapped = ConceptACovers.resolveOrFallback(spec)
+                mapped?.top ?: resolveCoverGradientStops(resolveCoverGradientHue(spec, tokens.themeHue), tokens.isDark).first
+            }
+            spec.startsWith("pattern:", ignoreCase = true) -> {
+                ConceptACovers.resolveOrFallback(spec)?.top ?: baseSheet
             }
             else -> resolveCoverGradientStops(tokens.themeHue, tokens.isDark).first
         }

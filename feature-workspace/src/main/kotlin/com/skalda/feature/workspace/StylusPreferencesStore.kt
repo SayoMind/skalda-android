@@ -66,7 +66,7 @@ class StylusPreferencesStore(private val context: Context) {
         primaryButtonAction = StylusButtonAction.fromWire(prefs[Keys.PRIMARY_BUTTON]),
         eraserMode = InkEraserMode.fromWire(prefs[Keys.ERASER_MODE]),
         holdToSnapEnabled = prefs[Keys.HOLD_TO_SNAP] ?: true,
-        scratchOutEnabled = prefs[Keys.SCRATCH_OUT] ?: true,
+        scratchOutEnabled = prefs[Keys.SCRATCH_OUT] ?: false,
         hoverCursorEnabled = prefs[Keys.HOVER_CURSOR] ?: true,
         liveInkToTextEnabled = prefs[Keys.LIVE_INK_TO_TEXT] ?: false,
         defaultPaperTemplate = InkPaperTemplate.fromWire(prefs[Keys.DEFAULT_TEMPLATE] ?: InkPaperTemplate.RULED.wireName),

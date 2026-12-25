@@ -5,7 +5,7 @@
     <string name="profile_default_name">Skalda ユーザー</string>
     <string name="starter_page_title">はじめに</string>
     <string name="starter_callout_welcome">Skalda へようこそ — ノートはすべて端末内にローカル保存され、完全オフラインで動作します。</string>
-    <string name="starter_todo_slash">行をタップするか「/」を入力して、ブロック・ToDo・コード・Sペン手書きを追加できます。</string>
+    <string name="starter_todo_slash">任意の行をタップするか / を入力して、ブロック、チェックリスト、コード、スタイラスメモを追加できます。</string>
     <string name="starter_todo_p2p">「近くのデバイス」を開くと、同じ Wi-Fi 上の PC やスマホと 2 タップで共同編集できます。</string>
     <string name="shared_note_title">共有メモ</string>
     <string name="imported_note_title">インポートしたノート</string>
@@ -86,7 +86,7 @@
     <string name="block_callout">コールアウト</string>
     <string name="block_quote">引用</string>
     <string name="block_code">コード</string>
-    <string name="block_sketch">Sペン手書き</string>
+    <string name="block_sketch">スタイラススケッチ</string>
     <string name="block_equation">数式</string>
     <string name="block_divider">区切り線</string>
     <string name="rev_action_created">作成</string>
@@ -330,4 +330,16 @@
     <string name="settings_default_template_title">既定の用紙テンプレート</string>
     <string name="settings_ink_models_title">オフライン認識言語</string>
     <string name="settings_ink_models_desc">一度取得すれば端末内で完全にオフライン認識されます</string>
+    <string name="ink_recognition_empty_canvas">キャンバスに手書きがまだありません。</string>
+    <string name="ink_recognition_error_fmt">認識エラー: %1$s</string>
+    <string name="ink_model_download_lang_fmt">モデルをダウンロード (%1$s・約%2$d MB)</string>
+    <string name="ink_model_ready_badge">オフラインモデル準備完了</string>
+    <string name="ink_action_retry">再試行</string>
+    <string name="ink_recognizing_progress">手書きを認識中…</string>
+    <string name="ink_tool_color_width">色と太さ</string>
+    <string name="cover_cat_landscapes">風景</string>
+    <string name="cover_cat_paper">紙とリネン</string>
+    <string name="cover_cat_forest_berry">森とベリー</string>
+    <string name="cover_cat_geometry">幾何学</string>
+    <string name="editor_cover_art_gallery">カバーコレクション</string>
 </resources>

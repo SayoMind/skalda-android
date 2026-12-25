@@ -3,6 +3,7 @@ package com.skalda.feature.editor.ink
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.util.Log
 import com.google.android.gms.tasks.Task
 import com.google.mlkit.common.model.DownloadConditions
 import com.google.mlkit.common.model.RemoteModelManager
@@ -34,9 +35,23 @@ class MlKitHandwritingRecognizer(
     private val appContext: Context
 ) : HandwritingRecognizer, RawInkBackend {
 
+    companion object {
+        private const val TAG = "SkaldaInk"
+    }
+
+    private val logger = object : InkDiagnosticsLogger {
+        override fun d(message: String) { Log.d(TAG, message) }
+        override fun w(message: String, throwable: Throwable?) {
+            if (throwable != null) Log.w(TAG, message, throwable) else Log.w(TAG, message)
+        }
+        override fun e(message: String, throwable: Throwable?) {
+            if (throwable != null) Log.e(TAG, message, throwable) else Log.e(TAG, message)
+        }
+    }
+
     private val modelManager: RemoteModelManager by lazy { RemoteModelManager.getInstance() }
     private val recognizerCache = ConcurrentHashMap<String, DigitalInkRecognizer>()
-    private val pipeline = InkSegmentationPipeline(this)
+    private val pipeline = InkSegmentationPipeline(this, logger)
 
     private val _modelsState = MutableStateFlow(
         InkLanguageRegistry.ALL.map { lang ->
@@ -81,7 +96,14 @@ class MlKitHandwritingRecognizer(
 
     override suspend fun isModelDownloaded(bcp47Tag: String): Boolean = withContext(Dispatchers.IO) {
         val model = buildModel(bcp47Tag) ?: return@withContext false
-        runCatching { modelManager.isModelDownloaded(model).awaitResult() }.getOrDefault(false)
+        val downloaded = try {
+            modelManager.isModelDownloaded(model).awaitResult()
+        } catch (exc: Throwable) {
+            Log.e(TAG, "isModelDownloaded('$bcp47Tag') failed", exc)
+            throw exc
+        }
+        Log.d(TAG, "isModelDownloaded('$bcp47Tag') -> $downloaded")
+        downloaded
     }
 
     override suspend fun downloadModel(bcp47Tag: String): Result<Unit> = withContext(Dispatchers.IO) {
@@ -89,21 +111,26 @@ class MlKitHandwritingRecognizer(
             ?: return@withContext Result.failure(IllegalArgumentException("Unsupported language tag: $bcp47Tag"))
 
         if (!isNetworkAvailable()) {
+            Log.w(TAG, "downloadModel('$bcp47Tag') aborted: device is offline")
             updateSingleModelState(bcp47Tag, LanguageModelState.ERROR, "offline")
             return@withContext Result.failure(IllegalStateException("OFFLINE"))
         }
 
+        Log.d(TAG, "Starting ML Kit Digital Ink model download for '$bcp47Tag'")
         updateSingleModelState(bcp47Tag, LanguageModelState.DOWNLOADING, null)
         val result = runCatching {
             modelManager.download(model, DownloadConditions.Builder().build()).awaitResult()
         }
         if (result.isSuccess) {
+            Log.d(TAG, "ML Kit Digital Ink model '$bcp47Tag' downloaded successfully")
             updateSingleModelState(bcp47Tag, LanguageModelState.DOWNLOADED, null)
             Result.success(Unit)
         } else {
-            val err = result.exceptionOrNull()?.message ?: "Download failed"
+            val exc = result.exceptionOrNull()
+            val err = exc?.message ?: "Download failed"
+            Log.e(TAG, "ML Kit Digital Ink model '$bcp47Tag' download failed: $err", exc)
             updateSingleModelState(bcp47Tag, LanguageModelState.ERROR, err)
-            Result.failure(result.exceptionOrNull() ?: IllegalStateException(err))
+            Result.failure(exc ?: IllegalStateException(err))
         }
     }
 
@@ -139,30 +166,53 @@ class MlKitHandwritingRecognizer(
         writingAreaHeight: Float,
         preContext: String
     ): List<RecognitionCandidate> = withContext(Dispatchers.IO) {
-        val recognizer = getOrCreateRecognizer(bcp47Tag) ?: return@withContext emptyList()
+        val recognizer = getOrCreateRecognizer(bcp47Tag)
+            ?: throw IllegalStateException("Unsupported ML Kit language model: $bcp47Tag")
+
         val inkBuilder = Ink.builder()
+        var totalPts = 0
         for (s in strokes) {
             if (s.points.isEmpty()) continue
             val sb = Ink.Stroke.builder()
             for (pt in s.points) {
-                sb.addPoint(Ink.Point.create(pt.x, pt.y, pt.timestampMs))
+                if (pt.x.isFinite() && pt.y.isFinite()) {
+                    sb.addPoint(Ink.Point.create(pt.x, pt.y, pt.timestampMs))
+                    totalPts++
+                }
             }
-            inkBuilder.addStroke(sb.build())
+            val builtStroke = sb.build()
+            if (builtStroke.points.isNotEmpty()) {
+                inkBuilder.addStroke(builtStroke)
+            }
         }
         val ink = inkBuilder.build()
-        if (ink.strokes.isEmpty()) return@withContext emptyList()
+        if (ink.strokes.isEmpty()) {
+            Log.w(TAG, "recognizeSegment('$bcp47Tag'): built Ink has 0 strokes (input=${strokes.size})")
+            return@withContext emptyList()
+        }
 
+        val safeW = writingAreaWidth.takeIf { it.isFinite() && it > 1f } ?: 400f
+        val safeH = writingAreaHeight.takeIf { it.isFinite() && it > 1f } ?: 120f
         val recContext = RecognitionContext.builder()
-            .setWritingArea(WritingArea(writingAreaWidth, writingAreaHeight))
+            .setWritingArea(WritingArea(safeW, safeH))
             .setPreContext(preContext)
             .build()
 
-        runCatching {
+        Log.d(
+            TAG,
+            "ML Kit recognizeSegment(lang=$bcp47Tag, strokes=${ink.strokes.size}, pts=$totalPts, area=${safeW.toInt()}x${safeH.toInt()}, preCtx='${preContext.take(16)}')"
+        )
+        try {
             val result = recognizer.recognize(ink, recContext).awaitResult()
-            result.candidates.map { c ->
+            val mapped = result.candidates.map { c ->
                 RecognitionCandidate(text = c.text, score = c.score)
             }
-        }.getOrDefault(emptyList())
+            Log.d(TAG, "ML Kit raw candidates($bcp47Tag): ${mapped.take(5).map { "${it.text}(${it.score})" }}")
+            mapped
+        } catch (exc: Throwable) {
+            Log.e(TAG, "ML Kit recognize() threw for '$bcp47Tag': ${exc.message}", exc)
+            throw exc
+        }
     }
 
     fun close() {
@@ -181,8 +231,14 @@ class MlKitHandwritingRecognizer(
     }
 
     private fun buildModel(bcp47Tag: String): DigitalInkRecognitionModel? = runCatching {
-        val id = DigitalInkRecognitionModelIdentifier.fromLanguageTag(bcp47Tag) ?: return null
+        val id = DigitalInkRecognitionModelIdentifier.fromLanguageTag(bcp47Tag)
+            ?: run {
+                Log.w(TAG, "DigitalInkRecognitionModelIdentifier.fromLanguageTag('$bcp47Tag') returned null")
+                return null
+            }
         DigitalInkRecognitionModel.builder(id).build()
+    }.onFailure { exc ->
+        Log.e(TAG, "buildModel('$bcp47Tag') failed", exc)
     }.getOrNull()
 
     private fun updateSingleModelState(bcp47Tag: String, state: LanguageModelState, error: String?) {

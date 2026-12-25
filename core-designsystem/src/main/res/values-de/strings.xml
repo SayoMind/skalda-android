@@ -5,7 +5,7 @@
     <string name="profile_default_name">Skalda-Nutzer</string>
     <string name="starter_page_title">Erste Schritte</string>
     <string name="starter_callout_welcome">Willkommen bei Skalda — Ihre Notizen liegen lokal auf Ihrem Gerät, 100 % offline.</string>
-    <string name="starter_todo_slash">Tippen Sie auf eine Zeile oder / ein, um Blöcke, Aufgaben, Code oder S Pen-Skizzen einzufügen.</string>
+    <string name="starter_todo_slash">Tippen Sie auf eine Zeile oder / ein, um Blöcke, Aufgaben, Code oder Stift-Skizzen hinzuzufügen.</string>
     <string name="starter_todo_p2p">Öffnen Sie „In der Nähe“, um per WLAN live mit PC oder Smartphone zusammenzuarbeiten.</string>
     <string name="shared_note_title">Geteilte Notiz</string>
     <string name="imported_note_title">Importierte Notiz</string>
@@ -86,7 +86,7 @@
     <string name="block_callout">Hinweisblock</string>
     <string name="block_quote">Zitat</string>
     <string name="block_code">Codeblock</string>
-    <string name="block_sketch">S Pen-Skizze</string>
+    <string name="block_sketch">Stift-Skizze</string>
     <string name="block_equation">Formel</string>
     <string name="block_divider">Trennlinie</string>
     <string name="rev_action_created">Erstellt</string>
@@ -330,4 +330,16 @@
     <string name="settings_default_template_title">Standard-Papiervorlage</string>
     <string name="settings_ink_models_title">Offline-Erkennungssprachen</string>
     <string name="settings_ink_models_desc">Einmal laden für 100 % private lokale Erkennung</string>
+    <string name="ink_recognition_empty_canvas">Noch keine Handschrift auf der Zeichenfläche.</string>
+    <string name="ink_recognition_error_fmt">Erkennungsfehler: %1$s</string>
+    <string name="ink_model_download_lang_fmt">Modell laden (%1$s, ~%2$d MB)</string>
+    <string name="ink_model_ready_badge">Offline-Modell bereit</string>
+    <string name="ink_action_retry">Erneut versuchen</string>
+    <string name="ink_recognizing_progress">Handschrift wird erkannt…</string>
+    <string name="ink_tool_color_width">Farbe &amp; Strichstärke</string>
+    <string name="cover_cat_landscapes">Landschaften</string>
+    <string name="cover_cat_paper">Papier &amp; Leinen</string>
+    <string name="cover_cat_forest_berry">Wald &amp; Beeren</string>
+    <string name="cover_cat_geometry">Geometrie</string>
+    <string name="editor_cover_art_gallery">Kuratierte Cover</string>
 </resources>

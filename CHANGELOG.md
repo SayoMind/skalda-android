@@ -4,6 +4,19 @@ All notable changes to **Skalda for Android** are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- **Handwriting Stroke Persistence (`LowLatencyInkView`, `InkDocumentStateGuard`, `InkGeometryEngine`):**
+  - Disabled Scratch-out by default and tightened detection (`>= 5` wide reversals, `>= 3` polyline crossings, `1200 ms` fresh-stroke guard) so Russian cursive loops never erase strokes.
+  - Eliminated Compose/SQLite state clobbering via monotonic `InkDocument.revision`, `InkDocumentStateGuard`, and `liveInkDocuments` metadata merging during background PNG/FTS jobs.
+  - Hardened `LowLatencyInkView` with `activePointerId` stylus priority over palm touches, `requestDisallowInterceptTouchEvent(true)`, and commit-on-`ACTION_CANCEL` for accumulated strokes.
+- **On-Device Handwriting Recognition & R8 Release Packaging (`MlKitHandwritingRecognizer`, `InkSegmentationPipeline`, `InkRecognitionPreviewSheet`):**
+  - Fixed `Aa` in embedded ink blocks to pass live canvas strokes directly instead of stale `block.propsJson`.
+  - Replaced silent failure fallbacks with explicit `RecognitionStatus` diagnostics, `SkaldaInk` logging, monotonic timestamp sanitization, whole-canvas segmentation fallback, and expanded R8 `-keep` rules for ML Kit Digital Ink.
+  - Added in-sheet language switching, live model download progress without dismissing the sheet, and automatic recognition upon model download completion.
+- **Tablet / Phone Polish & Concept A Cover Parity:**
+  - Ported all 30 Concept A procedural covers (`ConceptACovers`) with 4-category picker and `cover:fjord-mist` default starter cover, ensuring seamless `Tab 0` monolithic junction (`ΔX = 0`, `topStart = 0.dp`).
+  - Upgraded the embedded ink block header into a full concentric toolbar (`Stylus-Only`, `Pen`, `Eraser`, `Color & Width` popover, `Undo`/`Redo`, `Aa`, `Expand`), added `__title__` live Presence highlight, and replaced brand-specific stylus text across all 12 languages.
+
 ### Added
 - **Flagship Low-Latency Stylus Engine & Ironclad "Stylus Only" Mode:**
   - Implemented `LowLatencyInkView` + `StylusInputFilter` with full `MotionEvent` history (`getHistoricalX/Y/Pressure/Tilt/EventTime`), `androidx.input:input-motionprediction`, hardware `TOOL_TYPE_ERASER`, `BUTTON_STYLUS_PRIMARY` (Eraser / Lasso), `ACTION_HOVER_MOVE` cursor ring, Fountain Pen / Fine Liner / Pencil / Highlighter physics (highlighter layered under ink), Stroke & Point erasers, Lasso selection (move, recolor, duplicate, delete, convert to text), Hold-to-Snap geometric shapes, and optional Scratch-out erase.

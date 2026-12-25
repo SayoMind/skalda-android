@@ -5,7 +5,7 @@
     <string name="profile_default_name">Skalda User</string>
     <string name="starter_page_title">Getting Started</string>
     <string name="starter_callout_welcome">Welcome to Skalda — your notes live locally on your device, 100% offline.</string>
-    <string name="starter_todo_slash">Tap any line or type / to add blocks, checklists, code, or S Pen sketches.</string>
+    <string name="starter_todo_slash">Tap any line or type / to add blocks, checklists, code, or stylus notes.</string>
     <string name="starter_todo_p2p">Open Nearby to collaborate live over Wi-Fi with your PC or phone in two taps.</string>
     <string name="shared_note_title">Shared Note</string>
     <string name="imported_note_title">Imported Note</string>
@@ -86,7 +86,7 @@
     <string name="block_callout">Callout</string>
     <string name="block_quote">Quote</string>
     <string name="block_code">Code</string>
-    <string name="block_sketch">S Pen Sketch</string>
+    <string name="block_sketch">Stylus Sketch</string>
     <string name="block_equation">Equation</string>
     <string name="block_divider">Divider</string>
     <string name="rev_action_created">Created</string>
@@ -330,4 +330,16 @@
     <string name="settings_default_template_title">Default Paper Template</string>
     <string name="settings_ink_models_title">Offline Recognition Languages</string>
     <string name="settings_ink_models_desc">Downloaded once for 100% private on-device recognition</string>
+    <string name="ink_recognition_empty_canvas">No handwriting on the canvas yet.</string>
+    <string name="ink_recognition_error_fmt">Recognition error: %1$s</string>
+    <string name="ink_model_download_lang_fmt">Download model (%1$s, ~%2$d MB)</string>
+    <string name="ink_model_ready_badge">Offline model ready</string>
+    <string name="ink_action_retry">Retry</string>
+    <string name="ink_recognizing_progress">Recognizing handwriting…</string>
+    <string name="ink_tool_color_width">Color &amp; width</string>
+    <string name="cover_cat_landscapes">Landscapes</string>
+    <string name="cover_cat_paper">Paper &amp; Linen</string>
+    <string name="cover_cat_forest_berry">Forest &amp; Berry</string>
+    <string name="cover_cat_geometry">Geometry</string>
+    <string name="editor_cover_art_gallery">Curated Covers</string>
 </resources>

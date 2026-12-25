@@ -77,7 +77,7 @@ data class StylusSettings(
     val primaryButtonAction: StylusButtonAction = StylusButtonAction.ERASER,
     val eraserMode: InkEraserMode = InkEraserMode.STROKE,
     val holdToSnapEnabled: Boolean = true,
-    val scratchOutEnabled: Boolean = true,
+    val scratchOutEnabled: Boolean = false,
     val hoverCursorEnabled: Boolean = true,
     val liveInkToTextEnabled: Boolean = false,
     val defaultPaperTemplate: InkPaperTemplate = InkPaperTemplate.RULED,
@@ -122,7 +122,8 @@ data class InkDocument(
     val previewHash: String? = null,
     val recognizedText: String = "",
     val languageTag: String? = null,
-    val sourceRefBlockId: String? = null
+    val sourceRefBlockId: String? = null,
+    val revision: Long = 0L
 )
 
 @Serializable

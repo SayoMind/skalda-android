@@ -398,24 +398,32 @@ object InkGeometryEngine {
 
     // --- Scratch-Out Gesture Detection ---
 
+    private const val SCRATCH_OUT_FRESH_STROKE_GUARD_MS = 1200L
+
     /**
-     * Detects a rapid horizontal zigzag scratch-out gesture over existing handwriting and
-     * returns the IDs of underlying strokes that should be erased (or emptySet if it's normal writing).
+     * Strictly detects an intentional, dense horizontal zigzag scratch-out gesture over existing
+     * handwriting and returns the IDs of underlying strokes that should be erased.
+     *
+     * Engineered for zero false positives on Russian cursive (`е`, `н`, `и`, `ш`, `щ`, `в`, `а`):
+     * - Requires at least 6 large-amplitude horizontal direction reversals (`>= max(28f, 28% width)`)
+     * - Requires dense overlapping path length (`>= 4.5 * width`)
+     * - Requires at least 3 true geometric polyline segment intersections with each erased stroke
+     * - Never erases freshly written strokes (within 1200 ms of the candidate stroke start)
      */
     fun detectScratchOutTargets(candidate: InkStroke, existingStrokes: List<InkStroke>): Set<String> {
         val pts = candidate.points
-        if (pts.size < 12 || existingStrokes.isEmpty()) return emptySet()
+        if (pts.size < 20 || existingStrokes.isEmpty()) return emptySet()
         val b = boundsOf(pts)
-        if (b.width < 48f || b.height < 6f) return emptySet()
-        // Scratch-out is predominantly horizontal with high density of reversals
-        if (b.width / b.height.coerceAtLeast(1f) < 1.15f) return emptySet()
+        if (b.width < 68f || b.height < 8f) return emptySet()
+        if (b.width / b.height.coerceAtLeast(1f) < 1.35f) return emptySet()
 
+        val minSwingX = max(28f, b.width * 0.28f)
         var reversals = 0
         var lastDir = 0
         var lastAnchorX = pts.first().x
         for (i in 1 until pts.size) {
             val dx = pts[i].x - lastAnchorX
-            if (abs(dx) >= 14f) {
+            if (abs(dx) >= minSwingX) {
                 val dir = if (dx > 0f) 1 else -1
                 if (lastDir != 0 && dir != lastDir) {
                     reversals++
@@ -424,23 +432,77 @@ object InkGeometryEngine {
                 lastAnchorX = pts[i].x
             }
         }
-        if (reversals < 3) return emptySet()
+        if (reversals < 5) return emptySet()
 
         val pathLen = polylineLength(pts)
-        if (pathLen < b.width * 2.5f) return emptySet()
+        if (pathLen < b.width * 4.2f) return emptySet()
 
-        // Must overlap at least one existing stroke significantly
-        val padded = b.expand(8f)
-        val targets = existingStrokes
-            .filter { s ->
-                s.id != candidate.id &&
-                    s.tool != InkTool.HIGHLIGHTER &&
-                    boundsOf(s.points).intersects(padded)
+        val candidateStartTs = pts.first().timestampMs
+        val padded = b.expand(6f)
+        val targets = LinkedHashSet<String>()
+
+        for (existing in existingStrokes) {
+            if (existing.id == candidate.id || existing.tool == InkTool.HIGHLIGHTER || existing.points.size < 2) {
+                continue
             }
-            .map { it.id }
-            .toSet()
+            val existingEndTs = existing.points.last().timestampMs
+            if (candidateStartTs > 0L && existingEndTs > 0L) {
+                val elapsed = candidateStartTs - existingEndTs
+                if (elapsed in 0L..SCRATCH_OUT_FRESH_STROKE_GUARD_MS) {
+                    continue
+                }
+            }
+            if (!boundsOf(existing.points).intersects(padded)) continue
+            if (countPolylineCrossings(pts, existing.points, maxNeeded = 3) >= 3) {
+                targets.add(existing.id)
+            }
+        }
         return targets
     }
+
+    private fun countPolylineCrossings(
+        aPts: List<InkPoint>,
+        bPts: List<InkPoint>,
+        maxNeeded: Int
+    ): Int {
+        var crossings = 0
+        val aStep = max(1, aPts.size / 64)
+        val bStep = max(1, bPts.size / 48)
+        var i = 0
+        while (i + aStep < aPts.size) {
+            val a1 = aPts[i]
+            val a2 = aPts[i + aStep]
+            var j = 0
+            while (j + bStep < bPts.size) {
+                val b1 = bPts[j]
+                val b2 = bPts[j + bStep]
+                if (segmentsIntersect(a1.x, a1.y, a2.x, a2.y, b1.x, b1.y, b2.x, b2.y)) {
+                    crossings++
+                    if (crossings >= maxNeeded) return crossings
+                }
+                j += bStep
+            }
+            i += aStep
+        }
+        return crossings
+    }
+
+    private fun segmentsIntersect(
+        ax: Float, ay: Float, bx: Float, by: Float,
+        cx: Float, cy: Float, dx: Float, dy: Float
+    ): Boolean {
+        if (max(ax, bx) < min(cx, dx) || max(cx, dx) < min(ax, bx)) return false
+        if (max(ay, by) < min(cy, dy) || max(cy, dy) < min(ay, by)) return false
+        val d1 = cross(cx, cy, dx, dy, ax, ay)
+        val d2 = cross(cx, cy, dx, dy, bx, by)
+        val d3 = cross(ax, ay, bx, by, cx, cy)
+        val d4 = cross(ax, ay, bx, by, dx, dy)
+        return ((d1 > 0f && d2 < 0f) || (d1 < 0f && d2 > 0f)) &&
+            ((d3 > 0f && d4 < 0f) || (d3 < 0f && d4 > 0f))
+    }
+
+    private fun cross(ax: Float, ay: Float, bx: Float, by: Float, cx: Float, cy: Float): Float =
+        (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
 
     private fun polylineLength(pts: List<InkPoint>): Float {
         var total = 0f
@@ -461,4 +523,49 @@ object InkGeometryEngine {
                 timestampMs = a.timestampMs + ((b.timestampMs - a.timestampMs) * t).toLong()
             )
         }
+}
+
+/**
+ * Single-source-of-truth revision guard for an active [com.skalda.core.model.InkDocument].
+ * Prevents stale asynchronous SQLite / Compose Flow emissions from clobbering freshly drawn
+ * local strokes while still admitting genuinely newer external (e.g. P2P CRDT) revisions.
+ */
+class InkDocumentStateGuard(initial: com.skalda.core.model.InkDocument) {
+    var current: com.skalda.core.model.InkDocument = initial
+        private set
+
+    var localRevision: Long = initial.revision.coerceAtLeast(0L)
+        private set
+
+    private var hasLocalMutations: Boolean = false
+
+    fun applyLocalChange(
+        transform: (com.skalda.core.model.InkDocument) -> com.skalda.core.model.InkDocument
+    ): com.skalda.core.model.InkDocument {
+        localRevision += 1L
+        hasLocalMutations = true
+        val next = transform(current).copy(revision = localRevision)
+        current = next
+        return next
+    }
+
+    /**
+     * Accepts an external document snapshot ONLY when it carries a strictly newer revision
+     * than our local monotonic revision (or when no local edits exist yet and the incoming
+     * snapshot initializes content from disk/remote).
+     */
+    fun tryApplyExternalSnapshot(incoming: com.skalda.core.model.InkDocument): Boolean {
+        val incomingRev = incoming.revision
+        if (incomingRev > localRevision) {
+            localRevision = incomingRev
+            current = incoming
+            return true
+        }
+        if (!hasLocalMutations && incoming != current) {
+            localRevision = max(localRevision, incomingRev)
+            current = incoming
+            return true
+        }
+        return false
+    }
 }

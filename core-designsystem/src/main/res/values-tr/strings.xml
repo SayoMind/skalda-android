@@ -5,7 +5,7 @@
     <string name="profile_default_name">Skalda Kullanıcısı</string>
     <string name="starter_page_title">Başlarken</string>
     <string name="starter_callout_welcome">Skalda\'ya hoş geldiniz — notlarınız cihazınızda tamamen çevrimdışı olarak saklanır.</string>
-    <string name="starter_todo_slash">Blok, görev listesi, kod veya S Pen çizimi eklemek için bir satıra dokunun ya da / yazın.</string>
+    <string name="starter_todo_slash">Blok, görev listesi, kod veya kalem çizimi eklemek için bir satıra dokunun ya da / yazın.</string>
     <string name="starter_todo_p2p">Aynı Wi-Fi ağındaki bilgisayar veya telefonla iki dokunuşta canlı çalışmak için Yakında\'yı açın.</string>
     <string name="shared_note_title">Paylaşılan Not</string>
     <string name="imported_note_title">İçe Aktarılan Not</string>
@@ -86,7 +86,7 @@
     <string name="block_callout">Bilgi Kutusu</string>
     <string name="block_quote">Alıntı</string>
     <string name="block_code">Kod</string>
-    <string name="block_sketch">S Pen Çizimi</string>
+    <string name="block_sketch">Kalem Çizimi</string>
     <string name="block_equation">Denklem</string>
     <string name="block_divider">Ayırıcı</string>
     <string name="rev_action_created">Oluşturuldu</string>
@@ -330,4 +330,16 @@
     <string name="settings_default_template_title">Varsayılan Kağıt Şablonu</string>
     <string name="settings_ink_models_title">Çevrimdışı Tanıma Dilleri</string>
     <string name="settings_ink_models_desc">Tamamen yerel ve gizli tanıma için bir kez indirilir</string>
+    <string name="ink_recognition_empty_canvas">Tuvalde henüz el yazısı yok.</string>
+    <string name="ink_recognition_error_fmt">Tanıma hatası: %1$s</string>
+    <string name="ink_model_download_lang_fmt">Modeli indir (%1$s, ~%2$d MB)</string>
+    <string name="ink_model_ready_badge">Çevrimdışı model hazır</string>
+    <string name="ink_action_retry">Yeniden dene</string>
+    <string name="ink_recognizing_progress">El yazısı tanınıyor…</string>
+    <string name="ink_tool_color_width">Renk ve kalınlık</string>
+    <string name="cover_cat_landscapes">Manzaralar</string>
+    <string name="cover_cat_paper">Kağıt ve keten</string>
+    <string name="cover_cat_forest_berry">Orman ve meyveler</string>
+    <string name="cover_cat_geometry">Geometri</string>
+    <string name="editor_cover_art_gallery">Seçkin Kapaklar</string>
 </resources>

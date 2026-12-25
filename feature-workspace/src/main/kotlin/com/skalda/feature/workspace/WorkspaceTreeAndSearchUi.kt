@@ -523,6 +523,7 @@ fun ExpandedWorkspaceSidebar(
                         expanded = showCreateMenu,
                         onDismiss = { showCreateMenu = false },
                         onNewPage = { showCreateMenu = false; onCreatePage(null, false) },
+                        onNewInkPage = { showCreateMenu = false; onCreateInkPage(null) },
                         onNewDatabase = { showCreateMenu = false; onCreatePage(null, true) }
                     )
                 }

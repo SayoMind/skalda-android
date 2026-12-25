@@ -23,13 +23,37 @@ data class RecognizedLine(
     val strokeIds: List<String> = emptyList()
 )
 
+enum class RecognitionStatus {
+    SUCCESS,
+    EMPTY_CANVAS,
+    MODEL_NOT_DOWNLOADED,
+    MODEL_DOWNLOAD_FAILED,
+    NO_TEXT_RECOGNIZED,
+    RECOGNITION_ERROR
+}
+
 data class RecognitionOutput(
     val fullText: String,
     val lines: List<RecognizedLine>,
     val languageTag: String,
-    val modelMissing: Boolean = false,
+    val status: RecognitionStatus = when {
+        fullText.isNotBlank() -> RecognitionStatus.SUCCESS
+        else -> RecognitionStatus.NO_TEXT_RECOGNIZED
+    },
+    val inputStrokeCount: Int = 0,
+    val modelMissing: Boolean = status == RecognitionStatus.MODEL_NOT_DOWNLOADED,
     val errorMessage: String? = null
 )
+
+interface InkDiagnosticsLogger {
+    fun d(message: String) {}
+    fun w(message: String, throwable: Throwable? = null) {}
+    fun e(message: String, throwable: Throwable? = null) {}
+
+    companion object {
+        val NOOP: InkDiagnosticsLogger = object : InkDiagnosticsLogger {}
+    }
+}
 
 enum class LanguageModelState {
     NOT_DOWNLOADED,

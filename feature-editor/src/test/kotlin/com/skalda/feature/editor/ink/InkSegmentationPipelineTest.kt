@@ -159,6 +159,104 @@ class InkSegmentationPipelineTest {
         val secondWord = output.lines[0].words[1]
         assertEquals("мир!", secondWord.text)
         assertEquals(listOf("миг!", "мяч!"), secondWord.alternatives)
+        assertEquals(RecognitionStatus.SUCCESS, output.status)
+    }
+
+    @Test
+    fun recognize_distinguishesEmptyCanvas_missingModel_sdkError_andSuccess_withZeroFalseEmpty() = runTest {
+        val twoWords = listOf(
+            wordStroke("w1", 40f, 180f, 100f, 145f, 0L),   // intentionally zero/missing timestamps!
+            wordStroke("w2", 210f, 360f, 102f, 148f, 0L)
+        )
+
+        // 1. Empty canvas -> EMPTY_CANVAS
+        val emptyOut = InkSegmentationPipeline(FakeBackend()).recognize(emptyList(), "ru")
+        assertEquals(RecognitionStatus.EMPTY_CANVAS, emptyOut.status)
+        assertFalse(emptyOut.modelMissing)
+        assertEquals(0, emptyOut.inputStrokeCount)
+
+        // 2. Non-empty strokes + model NOT downloaded -> MODEL_NOT_DOWNLOADED (never false "no text found"!)
+        val missingModelBackend = object : RawInkBackend {
+            override suspend fun isModelDownloaded(bcp47Tag: String): Boolean = false
+            override suspend fun recognizeSegment(
+                strokes: List<InkStroke>,
+                bcp47Tag: String,
+                writingAreaWidth: Float,
+                writingAreaHeight: Float,
+                preContext: String
+            ): List<RecognitionCandidate> = error("Must not call recognizeSegment when model is missing")
+        }
+        val missingOut = InkSegmentationPipeline(missingModelBackend).recognize(twoWords, "ru")
+        assertEquals(RecognitionStatus.MODEL_NOT_DOWNLOADED, missingOut.status)
+        assertTrue(missingOut.modelMissing)
+        assertEquals(2, missingOut.inputStrokeCount)
+
+        // 3. SDK throws exception -> RECOGNITION_ERROR with real error message (zero silent swallowing!)
+        val failingBackend = object : RawInkBackend {
+            override suspend fun isModelDownloaded(bcp47Tag: String): Boolean = true
+            override suspend fun recognizeSegment(
+                strokes: List<InkStroke>,
+                bcp47Tag: String,
+                writingAreaWidth: Float,
+                writingAreaHeight: Float,
+                preContext: String
+            ): List<RecognitionCandidate> = throw IllegalStateException("MLKit native init error")
+        }
+        val errorOut = InkSegmentationPipeline(failingBackend).recognize(twoWords, "ru")
+        assertEquals(RecognitionStatus.RECOGNITION_ERROR, errorOut.status)
+        assertTrue(errorOut.errorMessage!!.contains("MLKit native init error"))
+
+        // 4. Synthetic two-word Russian strokes with zero timestamps -> monotonic positive timestamps + valid area
+        var capturedStrokes: List<InkStroke> = emptyList()
+        var capturedW = 0f
+        var capturedH = 0f
+        val okBackend = object : RawInkBackend {
+            override suspend fun isModelDownloaded(bcp47Tag: String): Boolean = true
+            override suspend fun recognizeSegment(
+                strokes: List<InkStroke>,
+                bcp47Tag: String,
+                writingAreaWidth: Float,
+                writingAreaHeight: Float,
+                preContext: String
+            ): List<RecognitionCandidate> {
+                capturedStrokes = strokes
+                capturedW = writingAreaWidth
+                capturedH = writingAreaHeight
+                return listOf(RecognitionCandidate("Привет мир", 0.2f))
+            }
+        }
+        val okOut = InkSegmentationPipeline(okBackend).recognize(twoWords, "ru")
+        assertEquals(RecognitionStatus.SUCCESS, okOut.status)
+        assertEquals("Привет мир", okOut.fullText)
+        assertEquals(2, capturedStrokes.size)
+        assertTrue("WritingArea width must be positive", capturedW >= 64f)
+        assertTrue("WritingArea height must be positive", capturedH >= 36f)
+        // Verify strictly monotonic positive timestamps across all points
+        var prevTs = 0L
+        for (s in capturedStrokes) {
+            for (p in s.points) {
+                assertTrue("Timestamps must be positive & monotonic (got ${p.timestampMs} after $prevTs)", p.timestampMs > prevTs)
+                assertTrue(p.x.isFinite() && p.y.isFinite())
+                prevTs = p.timestampMs
+            }
+        }
+    }
+
+    @Test
+    fun segmentLines_fallsBackToAllNonHighlighterStrokesWhenUnderlineFilterWouldEmptyResult() {
+        // Two very wide, flat strokes that look like underlines -> fallback MUST preserve them so user never gets empty!
+        val flat1 = InkStroke(
+            id = "flat_1",
+            points = listOf(InkPoint(10f, 100f, timestampMs = 100L), InkPoint(400f, 104f, timestampMs = 200L))
+        )
+        val flat2 = InkStroke(
+            id = "flat_2",
+            points = listOf(InkPoint(10f, 150f, timestampMs = 300L), InkPoint(420f, 154f, timestampMs = 400L))
+        )
+        val pipeline = InkSegmentationPipeline(FakeBackend())
+        val segs = pipeline.segmentLines(listOf(flat1, flat2))
+        assertTrue("Fallback must never return empty for non-empty pen strokes", segs.isNotEmpty())
+        assertEquals(2, segs.sumOf { it.deskewedStrokes.size })
     }
 
     private class FakeBackend : RawInkBackend {

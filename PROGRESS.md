@@ -1,5 +1,25 @@
 # Skalda Android — Progress Log (`PROGRESS.md`)
 
+## 2026-12-25 — P0 Stylus Ink Persistence, ML Kit Digital Ink Diagnostics & Concept A Polish
+
+- **P0 Fix #1 — Eliminated Disappearing Handwriting Strokes:**
+  - Disabled `scratchOutEnabled` by default (`StylusSettings`, `StylusPreferencesStore`, `LowLatencyInkView`) and tightened `InkGeometryEngine.detectScratchOutTargets` to require 5+ wide horizontal reversals (`>= max(28f, 28% width)`), dense path length (`>= 4.2x width`), `>= 3` true polyline segment crossings, and a `1200 ms` fresh-stroke guard so Russian cursive loops never erase text.
+  - Added monotonic `InkDocument.revision`, `InkDocumentStateGuard`, and `MainActivity`'s `liveInkDocuments` / `latestInkRevisions` cache so asynchronous SQLite / Compose Flow emissions and background PNG/FTS jobs never clobber freshly drawn strokes.
+  - Hardened `LowLatencyInkView` with `activePointerId` multi-touch tracking (stylus priority even when palm lands first, palm ignored while stylus draws, immediate `requestDisallowInterceptTouchEvent(true)`, commit-on-`ACTION_CANCEL` for accumulated strokes) and protected `LiveInkToTextStrip` from clearing strokes on error/missing model or clearing strokes drawn during recognition.
+- **P0 Fix #2 — Restored ML Kit Digital Ink Recognition, R8 Rules & Transparent Diagnostics:**
+  - Fixed `InlineInkBlockView` → `PageEditorScreen` so `Aa` always passes live `localDoc.strokes` directly instead of stale `block.propsJson`.
+  - Added explicit `RecognitionStatus` (`SUCCESS`, `EMPTY_CANVAS`, `MODEL_NOT_DOWNLOADED`, `MODEL_DOWNLOAD_FAILED`, `NO_TEXT_RECOGNIZED`, `RECOGNITION_ERROR`), `SkaldaInk` Logcat diagnostics, whole-canvas segmentation fallback, monotonic positive timestamp sanitization, and removed silent exception swallowing in `MlKitHandwritingRecognizer`.
+  - Expanded `app/proguard-rules.pro` keep rules for `com.google.mlkit.common.**`, `com.google.mlkit.vision.common.**`, `com.google.android.gms.tasks.**`, `com.google.firebase.components.**`, and `com.skalda.feature.editor.ink.**`.
+  - Upgraded `InkRecognitionPreviewSheet` with quick `Русский`/`English` language switcher, live in-sheet model download progress (without closing the sheet), automatic recognition immediately after download, and clear error/retry states.
+- **UI/UX Polish & Skalda-Windows Parity:**
+  - Ported all 30 curated Concept A procedural covers (`ConceptACovers.kt`, 4 categories, `cover:fjord-mist` default welcome cover) with seamless active `Tab 0` top-edge continuation and `topStart = 0.dp` shadow alignment.
+  - Upgraded `InlineInkBlockView` header into a full concentric toolbar (`Stylus-Only`, `Pen`, `Eraser`, `Color & Width` popover, `Undo`/`Redo`, `Aa`, `Expand`).
+  - Wired `__title__` live P2P Presence highlight & badge in `PageEditorScreen`, wired `onNewInkPage` in `ExpandedWorkspaceSidebar`, and replaced all brand-specific stylus mentions across all 12 `strings.xml` locales (plus starter-block migration).
+- **Verification (JDK 21 + Signed Release APK on `emulator-5554` Phone & Tablet):**
+  - `./gradlew testReleaseUnitTest testDebugUnitTest :app:assembleRelease`: **74 tests across 18 suites, 0 failures**.
+  - `apksigner verify --verbose` PASSED (v2), `zipalign -c -P 16` PASSED (16 KB aligned); saved to `dist/Skalda-v0.2.6-pre-alpha.1-stylus-android.apk`.
+  - Live Release APK verification on `emulator-5554` (Phone + `1600×2560` Tablet landscape, Dark & Light, `ru-RU` & `en-US`): cold start (`PID=3787`, 0 fatal logcat errors), Stylus-Only rejected finger input (0 marks), 8 drawn strokes survived 5+ seconds + theme/layout switches with 0 losses, `Aa` received `rawStrokes=8` in `SkaldaInk` logcat, downloaded Russian ML Kit model in-sheet (`3.2 s`), and auto-recognized `При` (`[При, при, ПРИ]`).
+
 ## 2026-12-25 — Low-Latency Stylus Engine, Stylus-Only Mode & On-Device Offline HTR
 
 - **Data Model, Two Full Modes & Windows/P2P Compatibility:**

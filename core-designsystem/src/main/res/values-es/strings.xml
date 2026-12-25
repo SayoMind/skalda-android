@@ -5,7 +5,7 @@
     <string name="profile_default_name">Usuario de Skalda</string>
     <string name="starter_page_title">Primeros pasos</string>
     <string name="starter_callout_welcome">Bienvenido a Skalda: tus notas viven localmente en tu dispositivo, 100 % sin conexión.</string>
-    <string name="starter_todo_slash">Toca cualquier línea o escribe / para añadir bloques, tareas, código o bocetos con S Pen.</string>
+    <string name="starter_todo_slash">Toca cualquier línea o escribe / para añadir bloques, tareas, código o bocetos con lápiz óptico.</string>
     <string name="starter_todo_p2p">Abre «Cerca» para colaborar en vivo por Wi-Fi con tu PC o teléfono en dos toques.</string>
     <string name="shared_note_title">Nota compartida</string>
     <string name="imported_note_title">Nota importada</string>
@@ -86,7 +86,7 @@
     <string name="block_callout">Destacado</string>
     <string name="block_quote">Cita</string>
     <string name="block_code">Código</string>
-    <string name="block_sketch">Boceto S Pen</string>
+    <string name="block_sketch">Boceto con lápiz</string>
     <string name="block_equation">Fórmula</string>
     <string name="block_divider">Divisor</string>
     <string name="rev_action_created">Creado</string>
@@ -330,4 +330,16 @@
     <string name="settings_default_template_title">Plantilla de papel predeterminada</string>
     <string name="settings_ink_models_title">Idiomas de reconocimiento sin conexión</string>
     <string name="settings_ink_models_desc">Descarga única para reconocimiento privado en el dispositivo</string>
+    <string name="ink_recognition_empty_canvas">Todavía no hay escritura a mano en el lienzo.</string>
+    <string name="ink_recognition_error_fmt">Error de reconocimiento: %1$s</string>
+    <string name="ink_model_download_lang_fmt">Descargar modelo (%1$s, ~%2$d MB)</string>
+    <string name="ink_model_ready_badge">Modelo sin conexión listo</string>
+    <string name="ink_action_retry">Reintentar</string>
+    <string name="ink_recognizing_progress">Reconociendo escritura…</string>
+    <string name="ink_tool_color_width">Color y grosor</string>
+    <string name="cover_cat_landscapes">Paisajes</string>
+    <string name="cover_cat_paper">Papel y lino</string>
+    <string name="cover_cat_forest_berry">Bosque y bayas</string>
+    <string name="cover_cat_geometry">Geometría</string>
+    <string name="editor_cover_art_gallery">Portadas seleccionadas</string>
 </resources>

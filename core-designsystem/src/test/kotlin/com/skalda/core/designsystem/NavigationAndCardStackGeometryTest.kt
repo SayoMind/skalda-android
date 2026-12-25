@@ -161,6 +161,26 @@ class NavigationAndCardStackGeometryTest {
         assertFalse(TabletIndexCardGeometry.shouldOverlapIconOnCover(hasRenderableCover = true, isRemotePage = true))
         assertFalse(TabletIndexCardGeometry.shouldOverlapIconOnCover(hasRenderableCover = false, isRemotePage = false))
         assertFalse(TabletIndexCardGeometry.shouldOverlapIconOnCover(hasRenderableCover = false, isRemotePage = true))
+
+        // 4. All 30 Concept A covers synced with Skalda Windows match top-edge tab spine seamlessly
+        assertEquals(30, ConceptACovers.All.size)
+        val welcomeDef = ConceptACovers.tryGet(ConceptACovers.DEFAULT_WELCOME_COVER_ID)
+        assertNotNull(welcomeDef)
+        assertEquals("fjord-mist", welcomeDef!!.slug)
+        assertTrue(TabletIndexCardGeometry.hasRenderableCover(ConceptACovers.DEFAULT_WELCOME_COVER_ID, false))
+        for (def in ConceptACovers.All) {
+            val spineTop = AdaptiveContrastEngine.resolvePageTopSurfaceRgb(
+                tokens = darkTokens,
+                customBackgroundHex = null,
+                coverSpec = def.id,
+                isDatabase = false,
+                hasUploadedPhotoCover = false
+            )
+            assertEquals("Active Tab 0 spine must match cover ${def.id} top edge", def.top, spineTop)
+        }
+        val rendered = ConceptACovers.renderArgb(welcomeDef, 64, 32)
+        assertEquals(64 * 32, rendered.size)
+        assertTrue("Rendered cover pixels must be opaque", rendered.all { (it ushr 24) == 0xFF })
     }
 
     @Test

@@ -196,6 +196,7 @@ fun PageEditorScreen(
     activeLanguageTag: String = "en-US",
     languageModels: List<InkLanguageModelInfo> = emptyList(),
     savedInkLibrary: List<SavedInkLibraryItem> = emptyList(),
+    liveInkDocuments: Map<String, InkDocument> = emptyMap(),
     recognizer: HandwritingRecognizer? = null,
     onUpdateStylusSettings: (StylusSettings) -> Unit = {},
     onUpdateInkDocument: (blockId: String, doc: InkDocument) -> Unit = { _, _ -> },
@@ -254,12 +255,42 @@ fun PageEditorScreen(
     var showMoreMenu by remember { mutableStateOf(false) }
     var showInkLibrarySheet by remember { mutableStateOf(false) }
     var fullscreenInkBlockId by remember { mutableStateOf<String?>(null) }
+    var fullscreenInkInitialDoc by remember { mutableStateOf<InkDocument?>(null) }
     var inlineRecognitionTargetBlockId by remember { mutableStateOf<String?>(null) }
+    var inlineRecognitionStrokes by remember { mutableStateOf<List<InkStroke>>(emptyList()) }
+    var isInlineRecognizing by remember { mutableStateOf(false) }
     var inlineRecognitionOutput by remember { mutableStateOf<RecognitionOutput?>(null) }
     var showLiveInkStrip by remember { mutableStateOf(stylusSettings.liveInkToTextEnabled) }
     var lastLiveBlockId by remember { mutableStateOf<String?>(null) }
     var focusedBlockId by remember { mutableStateOf<String?>(null) }
     var isEditorTextFocused by remember { mutableStateOf(false) }
+
+    val triggerInlineRecognition: (String, List<InkStroke>, String) -> Unit = { blkId, strokes, langBcp ->
+        if (recognizer != null) {
+            inlineRecognitionTargetBlockId = blkId
+            inlineRecognitionStrokes = strokes
+            isInlineRecognizing = true
+            // Open sheet immediately in loading state if not already shown
+            if (inlineRecognitionOutput == null) {
+                inlineRecognitionOutput = RecognitionOutput(
+                    fullText = "",
+                    lines = emptyList(),
+                    languageTag = langBcp,
+                    status = RecognitionStatus.NO_TEXT_RECOGNIZED,
+                    inputStrokeCount = strokes.size
+                )
+            }
+            scope.launch {
+                val res = recognizer.recognize(
+                    strokes = strokes,
+                    primaryLanguageTag = langBcp,
+                    secondaryLanguageTag = stylusSettings.secondaryLanguageTag
+                )
+                isInlineRecognizing = false
+                inlineRecognitionOutput = res
+            }
+        }
+    }
 
     // Clear active block presence cleanly only when a block on this page had focus (prevents overwriting a newly selected page)
     DisposableEffect(page.id) {
@@ -292,7 +323,10 @@ fun PageEditorScreen(
                     val rgb = Rgb.fromHex(page.cover!!.removePrefix("color:"))
                     if (rgb != null) AdaptiveContrastEngine.isDarkSurface(rgb) else true
                 }
-                // CoverBanner always applies a protective top status-bar gradient scrim on gradients/photos
+                ConceptACovers.resolveOrFallback(page.cover) != null -> {
+                    val cDef = ConceptACovers.resolveOrFallback(page.cover)!!
+                    AdaptiveContrastEngine.isDarkSurface(cDef.top)
+                }
                 else -> true
             }
         }
@@ -552,6 +586,36 @@ fun PageEditorScreen(
                         }
 
                         Spacer(Modifier.height(14.dp))
+                        val titlePresencePeers = presenceByBlock["__title__"].orEmpty()
+                        val titlePeerRgb = titlePresencePeers.firstOrNull()?.let {
+                            ConceptATokens.resolvePresenceColor(it.baseColorHex, effectiveSheetRgb, isDark)
+                        }
+                        if (titlePresencePeers.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier.padding(bottom = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                titlePresencePeers.forEach { p ->
+                                    val bg = ConceptATokens.resolvePresenceColor(p.baseColorHex, effectiveSheetRgb, isDark)
+                                    val fg = AdaptiveContrastEngine.selectBestInk(bg, AdaptiveContrastEngine.TEXT_RATIO)
+                                    val badgeLabel = if (p.deviceName.isNotBlank()) "${p.displayName} · ${p.deviceName}" else p.displayName
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = Color(bg.toComposeInt())
+                                    ) {
+                                        Text(
+                                            text = badgeLabel,
+                                            color = Color(fg.toComposeInt()),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         val normalizedPageTitle = if (page.title.trim().equals("Untitled", ignoreCase = true)) {
                             ""
                         } else {
@@ -576,7 +640,9 @@ fun PageEditorScreen(
                                 if (!isReadOnly) {
                                     titleState = it
                                     lastSentTitle = it
+                                    focusedBlockId = "__title__"
                                     onTitleChange(it)
+                                    onBlockPresenceChanged("__title__", it.length)
                                 }
                             },
                             readOnly = isReadOnly,
@@ -590,9 +656,21 @@ fun PageEditorScreen(
                             cursorBrush = SolidColor(pageAccentColor),
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .then(
+                                    if (titlePeerRgb != null) {
+                                        Modifier
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(Color(titlePeerRgb.toComposeInt()).copy(alpha = 0.11f))
+                                            .border(1.5.dp, Color(titlePeerRgb.toComposeInt()).copy(alpha = 0.78f), RoundedCornerShape(14.dp))
+                                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                                    } else Modifier
+                                )
                                 .onFocusChanged {
                                     isEditorTextFocused = it.isFocused
                                     if (it.isFocused) {
+                                        focusedBlockId = "__title__"
+                                        onBlockPresenceChanged("__title__", titleState.length)
+                                    } else if (focusedBlockId == "__title__") {
                                         focusedBlockId = null
                                         onBlockPresenceChanged(null, 0)
                                     }
@@ -681,25 +759,19 @@ fun PageEditorScreen(
                         pagePalette = pagePalette,
                         stylusSettings = stylusSettings,
                         activeLanguageTag = activeLanguageTag,
+                        liveInkDoc = liveInkDocuments[block.id],
                         onUpdateStylusSettings = onUpdateStylusSettings,
                         onUpdateInkDocument = { doc -> if (!isReadOnly) onUpdateInkDocument(block.id, doc) },
-                        onExpandInkFullscreen = { fullscreenInkBlockId = block.id },
-                        onRecognizeInkBlock = {
-                            if (recognizer != null) {
-                                val doc = InkDocumentSerializer.decode(block.propsJson)
-                                val bcp = InkLanguageRegistry.resolveBcp47(
-                                    stylusSettings.recognitionLanguageTag,
-                                    activeLanguageTag
-                                )
-                                inlineRecognitionTargetBlockId = block.id
-                                scope.launch {
-                                    inlineRecognitionOutput = recognizer.recognize(
-                                        strokes = doc.strokes,
-                                        primaryLanguageTag = bcp,
-                                        secondaryLanguageTag = stylusSettings.secondaryLanguageTag
-                                    )
-                                }
-                            }
+                        onExpandInkFullscreen = { liveDoc ->
+                            fullscreenInkInitialDoc = liveDoc
+                            fullscreenInkBlockId = block.id
+                        },
+                        onRecognizeInkBlock = { liveStrokes ->
+                            val bcp = InkLanguageRegistry.resolveBcp47(
+                                stylusSettings.recognitionLanguageTag,
+                                activeLanguageTag
+                            )
+                            triggerInlineRecognition(block.id, liveStrokes, bcp)
                         }
                     )
                 }
@@ -927,23 +999,37 @@ fun PageEditorScreen(
         val targetBlockId = inlineRecognitionTargetBlockId
         InkRecognitionPreviewSheet(
             output = out,
+            languageModels = languageModels,
+            isRecognizing = isInlineRecognizing,
+            onSelectLanguage = { bcp ->
+                onUpdateStylusSettings(stylusSettings.copy(recognitionLanguageTag = bcp))
+            },
             onDownloadLanguage = { tag ->
                 onDownloadLanguageModel(tag)
-                inlineRecognitionOutput = null
+            },
+            onRetryRecognize = { langBcp ->
+                if (targetBlockId != null) {
+                    val liveStrokes = liveInkDocuments[targetBlockId]?.strokes?.takeIf { it.isNotEmpty() }
+                        ?: inlineRecognitionStrokes
+                    triggerInlineRecognition(targetBlockId, liveStrokes, langBcp)
+                }
             },
             onReplaceWithBlocks = { lines ->
                 if (targetBlockId != null) onConvertInkToTextBlocks(targetBlockId, lines, true)
                 inlineRecognitionOutput = null
                 inlineRecognitionTargetBlockId = null
+                inlineRecognitionStrokes = emptyList()
             },
             onInsertBelow = { lines ->
                 if (targetBlockId != null) onConvertInkToTextBlocks(targetBlockId, lines, false)
                 inlineRecognitionOutput = null
                 inlineRecognitionTargetBlockId = null
+                inlineRecognitionStrokes = emptyList()
             },
             onDismiss = {
                 inlineRecognitionOutput = null
                 inlineRecognitionTargetBlockId = null
+                inlineRecognitionStrokes = emptyList()
             }
         )
     }
@@ -952,9 +1038,12 @@ fun PageEditorScreen(
     fullscreenInkBlockId?.let { targetId ->
         val targetBlock = blocks.firstOrNull { it.id == targetId }
         if (targetBlock != null) {
-            val doc = remember(targetBlock.id, targetBlock.propsJson) {
+            val decoded = remember(targetBlock.id, targetBlock.propsJson) {
                 InkDocumentSerializer.decode(targetBlock.propsJson)
             }
+            val liveFromMain = liveInkDocuments[targetId]
+            val doc = listOfNotNull(fullscreenInkInitialDoc, liveFromMain, decoded)
+                .maxByOrNull { it.revision } ?: decoded
             Surface(
                 modifier = Modifier.fillMaxSize(),
                 color = sheetBgColor
@@ -970,17 +1059,26 @@ fun PageEditorScreen(
                     hasFloatingBottomBar = false,
                     recognizer = recognizer,
                     onTitleChange = onTitleChange,
-                    onDocumentChanged = { updated -> onUpdateInkDocument(targetId, updated) },
+                    onDocumentChanged = { updated ->
+                        fullscreenInkInitialDoc = updated
+                        onUpdateInkDocument(targetId, updated)
+                    },
                     onUpdateStylusSettings = onUpdateStylusSettings,
                     onDownloadLanguageModel = onDownloadLanguageModel,
                     onDeleteLanguageModel = onDeleteLanguageModel,
                     onConvertToTextBlocks = { lines, replace ->
                         onConvertInkToTextBlocks(targetId, lines, replace)
-                        if (replace) fullscreenInkBlockId = null
+                        if (replace) {
+                            fullscreenInkBlockId = null
+                            fullscreenInkInitialDoc = null
+                        }
                     },
                     onOpenShareP2P = onOpenShareP2P,
                     onToggleFavorite = onToggleFavorite,
-                    onCloseFullscreen = { fullscreenInkBlockId = null }
+                    onCloseFullscreen = {
+                        fullscreenInkBlockId = null
+                        fullscreenInkInitialDoc = null
+                    }
                 )
             }
         }
@@ -1147,8 +1245,9 @@ fun PageEditorScreen(
                         )
                     }
                 }
+                var selectedCoverCategory by remember { mutableStateOf(ConceptACoverCategory.LANDSCAPES) }
                 Text(
-                    text = stringResource(DsR.string.editor_cover_gradients),
+                    text = stringResource(DsR.string.editor_cover_art_gallery),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = palette.inkSecondary
@@ -1157,34 +1256,78 @@ fun PageEditorScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val cats = listOf(
+                        ConceptACoverCategory.LANDSCAPES to stringResource(DsR.string.cover_cat_landscapes),
+                        ConceptACoverCategory.PAPER to stringResource(DsR.string.cover_cat_paper),
+                        ConceptACoverCategory.FOREST_BERRY to stringResource(DsR.string.cover_cat_forest_berry),
+                        ConceptACoverCategory.GEOMETRY to stringResource(DsR.string.cover_cat_geometry)
+                    )
+                    cats.forEach { (cat, label) ->
+                        SkaldaSelectablePill(
+                            text = label,
+                            selected = selectedCoverCategory == cat,
+                            cornerRadius = 14.dp,
+                            onClick = { selectedCoverCategory = cat }
+                        )
+                    }
+                }
+                val categoryCovers = remember(selectedCoverCategory) {
+                    ConceptACovers.byCategory(selectedCoverCategory)
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    COVER_GRADIENT_IDS.forEach { (gradId, hue) ->
-                        val (c1, c2, c3) = AdaptiveContrastEngine.resolveCoverGradientStops(hue, isDark)
-                        val isSelected = page.cover == gradId
+                    categoryCovers.forEach { def ->
+                        val isSelected = page.cover.equals(def.id, ignoreCase = true)
+                        val thumbBmp = rememberConceptACoverBitmap(def, width = 176, height = 104)
                         Box(
                             modifier = Modifier
-                                .size(width = 88.dp, height = 52.dp)
+                                .size(width = 96.dp, height = 58.dp)
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(
                                     Brush.verticalGradient(
                                         listOf(
-                                            Color(c1.toComposeInt()),
-                                            Color(c2.toComposeInt()),
-                                            Color(c3.toComposeInt())
+                                            Color(def.top.toComposeInt()),
+                                            Color(def.mid.toComposeInt()),
+                                            Color(def.bottom.toComposeInt())
                                         )
                                     )
                                 )
                                 .border(
                                     width = if (isSelected) 2.5.dp else 1.dp,
-                                    color = if (isSelected) palette.inkPrimary else palette.borderSubtle,
+                                    color = if (isSelected) palette.accentFill else palette.borderSubtle,
                                     shape = RoundedCornerShape(14.dp)
                                 )
                                 .clickable {
-                                    onUpdatePageCover(gradId)
+                                    onUpdatePageCover(def.id)
                                     showCoverSheet = false
                                 }
-                        )
+                        ) {
+                            if (thumbBmp != null) {
+                                Image(
+                                    bitmap = thumbBmp.asImageBitmap(),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            if (isSelected) {
+                                val checkInk = AdaptiveContrastEngine.selectBestInk(def.mid)
+                                Icon(
+                                    Icons.Outlined.Check,
+                                    contentDescription = null,
+                                    tint = Color(checkInk.toComposeInt()),
+                                    modifier = Modifier
+                                        .align(Alignment.Center)
+                                        .size(20.dp)
+                                )
+                            }
+                        }
                     }
                 }
                 Text(
@@ -1509,6 +1652,32 @@ private fun FormattingBarIcon(
  * - Rounded-top Skalda sheet cap (`24.dp` top corners, zero hard border stroke) smoothly transitioning into the page
  * - Support for uploaded photo covers (`coverFile`), solid colors, and OKLCH theme-harmonized gradients.
  */
+private val conceptACoverBitmapCache = java.util.concurrent.ConcurrentHashMap<String, Bitmap>()
+
+@Composable
+private fun rememberConceptACoverBitmap(def: ConceptACoverDef?, width: Int, height: Int): Bitmap? {
+    val cacheKey = def?.let { "${it.slug}_${width}x${height}" }
+    val cached = cacheKey?.let { conceptACoverBitmapCache[it] }
+    val state by produceState<Bitmap?>(initialValue = cached, cacheKey) {
+        if (def == null || cacheKey == null) {
+            value = null
+            return@produceState
+        }
+        conceptACoverBitmapCache[cacheKey]?.let {
+            value = it
+            return@produceState
+        }
+        val rendered = withContext(Dispatchers.Default) {
+            val pixels = ConceptACovers.renderArgb(def, width, height)
+            Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
+        }
+        if (conceptACoverBitmapCache.size > 48) conceptACoverBitmapCache.clear()
+        conceptACoverBitmapCache[cacheKey] = rendered
+        value = rendered
+    }
+    return state
+}
+
 @Composable
 private fun CoverWithSheetCap(
     cover: String?,
@@ -1521,21 +1690,24 @@ private fun CoverWithSheetCap(
     onPickCover: () -> Unit
 ) {
     val coverBitmap = rememberSampledBitmap(coverFile, assetVersion, reqWidth = 1440, reqHeight = 540)
+    val conceptACoverDef = remember(cover) {
+        if (cover?.startsWith("color:") == true || cover?.startsWith("asset:") == true) null
+        else ConceptACovers.resolveOrFallback(cover)
+    }
+    val proceduralCoverBitmap = rememberConceptACoverBitmap(conceptACoverDef, width = 720, height = 220)
 
-    val brush = remember(cover, themeHue, isDark) {
+    val brush = remember(cover, conceptACoverDef, themeHue, isDark) {
         when {
             cover?.startsWith("color:") == true -> {
                 val rgb = Rgb.fromHex(cover.removePrefix("color:")) ?: Rgb(59, 130, 246)
                 SolidColor(Color(rgb.toComposeInt()))
             }
-            cover?.startsWith("gradient:") == true -> {
-                val gradHue = COVER_GRADIENT_IDS.firstOrNull { it.first == cover }?.second ?: themeHue
-                val (c1, c2, c3) = AdaptiveContrastEngine.resolveCoverGradientStops(gradHue, isDark)
+            conceptACoverDef != null -> {
                 Brush.verticalGradient(
                     listOf(
-                        Color(c1.toComposeInt()),
-                        Color(c2.toComposeInt()),
-                        Color(c3.toComposeInt())
+                        Color(conceptACoverDef.top.toComposeInt()),
+                        Color(conceptACoverDef.mid.toComposeInt()),
+                        Color(conceptACoverDef.bottom.toComposeInt())
                     )
                 )
             }
@@ -1561,9 +1733,10 @@ private fun CoverWithSheetCap(
             .fillMaxWidth()
             .height(162.dp)
     ) {
-        if (coverBitmap != null) {
+        val displayBmp = coverBitmap ?: proceduralCoverBitmap
+        if (displayBmp != null) {
             Image(
-                bitmap = coverBitmap.asImageBitmap(),
+                bitmap = displayBmp.asImageBitmap(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
@@ -1571,17 +1744,19 @@ private fun CoverWithSheetCap(
                     .then(if (!readOnly) Modifier.clickable(onClick = onPickCover) else Modifier)
             )
             // Protective bottom gradient scrim on photos so action pill always clears >= 4.5:1
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(74.dp)
-                    .align(Alignment.BottomCenter)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color.Transparent, Color(pillBg.toComposeInt()).copy(alpha = 0.42f))
+            if (coverBitmap != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(74.dp)
+                        .align(Alignment.BottomCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.Transparent, Color(pillBg.toComposeInt()).copy(alpha = 0.42f))
+                            )
                         )
-                    )
-            )
+                )
+            }
         } else {
             Box(
                 modifier = Modifier
@@ -1819,10 +1994,11 @@ private fun BlockRowItem(
     pagePalette: PagePalette = PageColors.defaultPalette(false),
     stylusSettings: StylusSettings = StylusSettings(),
     activeLanguageTag: String = "en-US",
+    liveInkDoc: InkDocument? = null,
     onUpdateStylusSettings: (StylusSettings) -> Unit = {},
     onUpdateInkDocument: (InkDocument) -> Unit = {},
-    onExpandInkFullscreen: () -> Unit = {},
-    onRecognizeInkBlock: () -> Unit = {}
+    onExpandInkFullscreen: (InkDocument) -> Unit = {},
+    onRecognizeInkBlock: (List<InkStroke>) -> Unit = {}
 ) {
     val palette = LocalSkaldaPalette.current
     val haptics = LocalHapticFeedback.current
@@ -2028,9 +2204,14 @@ private fun BlockRowItem(
                             val parsedDoc = remember(block.id, block.propsJson) {
                                 InkDocumentSerializer.decode(block.propsJson)
                             }
+                            val effectiveDoc = if (liveInkDoc != null && liveInkDoc.revision >= parsedDoc.revision) {
+                                liveInkDoc
+                            } else {
+                                parsedDoc
+                            }
                             InlineInkBlockView(
                                 blockId = block.id,
-                                inkDocument = parsedDoc,
+                                inkDocument = effectiveDoc,
                                 pagePalette = pagePalette,
                                 stylusSettings = stylusSettings,
                                 activeLanguageTag = activeLanguageTag,

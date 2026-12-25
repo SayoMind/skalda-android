@@ -39,7 +39,8 @@ data class SegmentedInkLine(
  *    with optional secondary-language assist for mixed RU+EN/numeric lines and Top-3 interactive word chips.
  */
 class InkSegmentationPipeline(
-    private val backend: RawInkBackend
+    private val backend: RawInkBackend,
+    private val logger: InkDiagnosticsLogger = InkDiagnosticsLogger.NOOP
 ) {
     companion object {
         private const val MAX_DESKEW_DEG = 12.0f
@@ -54,7 +55,7 @@ class InkSegmentationPipeline(
      * diacritics by spatial proximity, and detects leading Skalda structural markers.
      */
     fun segmentLines(rawStrokes: List<InkStroke>): List<SegmentedInkLine> {
-        val nonEmpty = rawStrokes.filter { it.points.isNotEmpty() && it.tool != InkTool.HIGHLIGHTER }
+        val nonEmpty = sanitizeNonHighlighterStrokes(rawStrokes)
         if (nonEmpty.isEmpty()) return emptyList()
 
         val boundsMap = nonEmpty.associate { it.id to InkGeometryEngine.boundsOf(it.points) }
@@ -68,9 +69,13 @@ class InkSegmentationPipeline(
             28f
         }
 
-        // Step 1: Filter out long underlines and enclosing frames/borders
-        val textStrokes = filterOutUnderlinesAndFrames(nonEmpty, boundsMap, medianHeight)
-        if (textStrokes.isEmpty()) return emptyList()
+        // Step 1: Filter out long underlines and enclosing frames/borders;
+        // NEVER discard all strokes if the heuristic over-filters!
+        val filtered = filterOutUnderlinesAndFrames(nonEmpty, boundsMap, medianHeight)
+        val textStrokes = if (filtered.isNotEmpty()) filtered else {
+            logger.w("Underline/frame filter removed all ${nonEmpty.size} strokes; falling back to all ink strokes")
+            nonEmpty
+        }
 
         // Step 2: Separate primary body strokes from small diacritic/punctuation marks
         // (so late-written dots on `ё`, breve on `й`, or `t`-crossbars don't skew line clustering!)
@@ -213,7 +218,7 @@ class InkSegmentationPipeline(
             result.add(
                 SegmentedInkLine(
                     strokes = finalRaw,
-                    deskewedStrokes = normalizedDeskewed,
+                    deskewedStrokes = enforceMonotonicTimestamps(normalizedDeskewed),
                     deskewAngleDeg = (lineSkewRad * 180.0 / PI).toFloat(),
                     writingAreaWidth = (finalBounds.width + margin * 2f).coerceAtLeast(64f),
                     writingAreaHeight = (finalBounds.height + margin * 2f).coerceAtLeast(36f),
@@ -224,65 +229,184 @@ class InkSegmentationPipeline(
             )
         }
 
-        return result
+        return result.ifEmpty {
+            logger.w("Line segmentation produced 0 lines for ${nonEmpty.size} strokes; using whole-canvas fallback")
+            listOf(buildWholeCanvasFallbackSegment(nonEmpty))
+        }
+    }
+
+    /**
+     * Builds a safe fallback single-line segment containing all non-highlighter strokes
+     * normalized to positive `(16f, 16f)` coordinates with monotonic timestamps.
+     */
+    internal fun buildWholeCanvasFallbackSegment(nonEmptyStrokes: List<InkStroke>): SegmentedInkLine {
+        val margin = 16f
+        val bounds = InkGeometryEngine.boundsOfStrokes(nonEmptyStrokes)
+        val normalized = nonEmptyStrokes.map { s ->
+            s.copy(
+                points = s.points.map { p ->
+                    p.copy(
+                        x = p.x - bounds.minX + margin,
+                        y = p.y - bounds.minY + margin
+                    )
+                }
+            )
+        }
+        return SegmentedInkLine(
+            strokes = nonEmptyStrokes,
+            deskewedStrokes = enforceMonotonicTimestamps(normalized),
+            deskewAngleDeg = 0f,
+            writingAreaWidth = (bounds.width + margin * 2f).coerceAtLeast(64f),
+            writingAreaHeight = (bounds.height + margin * 2f).coerceAtLeast(36f),
+            suggestedBlockType = BlockType.PARAGRAPH,
+            checkboxChecked = null,
+            startsNewParagraph = false
+        )
+    }
+
+    private fun sanitizeNonHighlighterStrokes(rawStrokes: List<InkStroke>): List<InkStroke> =
+        rawStrokes.mapNotNull { stroke ->
+            if (stroke.tool == InkTool.HIGHLIGHTER) return@mapNotNull null
+            val cleanPts = stroke.points.filter { it.x.isFinite() && it.y.isFinite() }
+            if (cleanPts.isEmpty()) null else stroke.copy(points = cleanPts)
+        }
+
+    /**
+     * Guarantees strictly positive, monotonically non-decreasing `timestampMs` across all points
+     * and strokes sent to ML Kit Digital Ink (synthesizing `+16 ms` steps if timestamps are zero
+     * or inverted, which would otherwise cause ML Kit to reject or misrecognize cursive strokes).
+     */
+    internal fun enforceMonotonicTimestamps(strokes: List<InkStroke>): List<InkStroke> {
+        var cursorTs = 1_000L
+        return strokes.mapIndexed { sIdx, stroke ->
+            val firstRaw = stroke.points.firstOrNull()?.timestampMs ?: 0L
+            val useRawBase = firstRaw > 0L && firstRaw >= cursorTs
+            if (useRawBase) {
+                cursorTs = firstRaw
+            } else if (sIdx > 0) {
+                cursorTs += 40L
+            }
+            var prevRawTs = firstRaw
+            val fixedPts = stroke.points.mapIndexed { pIdx, pt ->
+                val nextTs = when {
+                    pIdx == 0 -> cursorTs
+                    pt.timestampMs > prevRawTs && prevRawTs > 0L -> {
+                        val delta = (pt.timestampMs - prevRawTs).coerceIn(1L, 5_000L)
+                        cursorTs + delta
+                    }
+                    else -> cursorTs + 16L
+                }
+                prevRawTs = pt.timestampMs
+                cursorTs = nextTs
+                pt.copy(timestampMs = nextTs)
+            }
+            stroke.copy(points = fixedPts)
+        }
     }
 
     /**
      * Full end-to-end recognition with `WritingArea`, rolling `preContext`, mixed-language assist,
-     * punctuation cleanup, and Top-3 interactive word chips.
+     * punctuation cleanup, transparent error reporting, and Top-3 interactive word chips.
      */
     suspend fun recognize(
         rawStrokes: List<InkStroke>,
         primaryBcp47: String,
         secondaryBcp47: String? = null
     ): RecognitionOutput {
-        val segmented = segmentLines(rawStrokes)
-        if (segmented.isEmpty()) {
-            return RecognitionOutput(fullText = "", lines = emptyList(), languageTag = primaryBcp47)
-        }
-        if (!backend.isModelDownloaded(primaryBcp47)) {
+        val nonEmpty = sanitizeNonHighlighterStrokes(rawStrokes)
+        logger.d("recognize() called: rawStrokes=${rawStrokes.size}, usableStrokes=${nonEmpty.size}, lang=$primaryBcp47")
+
+        if (nonEmpty.isEmpty()) {
+            logger.d("recognize() -> EMPTY_CANVAS (0 usable strokes)")
             return RecognitionOutput(
                 fullText = "",
                 lines = emptyList(),
                 languageTag = primaryBcp47,
+                status = RecognitionStatus.EMPTY_CANVAS,
+                inputStrokeCount = 0,
+                modelMissing = false
+            )
+        }
+
+        val primaryDownloaded = try {
+            backend.isModelDownloaded(primaryBcp47)
+        } catch (exc: Throwable) {
+            logger.e("Failed to query model status for '$primaryBcp47'", exc)
+            return RecognitionOutput(
+                fullText = "",
+                lines = emptyList(),
+                languageTag = primaryBcp47,
+                status = RecognitionStatus.RECOGNITION_ERROR,
+                inputStrokeCount = nonEmpty.size,
+                modelMissing = false,
+                errorMessage = exc.message ?: exc::class.java.simpleName
+            )
+        }
+
+        logger.d("Model '$primaryBcp47' downloaded=$primaryDownloaded")
+        if (!primaryDownloaded) {
+            return RecognitionOutput(
+                fullText = "",
+                lines = emptyList(),
+                languageTag = primaryBcp47,
+                status = RecognitionStatus.MODEL_NOT_DOWNLOADED,
+                inputStrokeCount = nonEmpty.size,
                 modelMissing = true
             )
         }
 
+        val segmented = segmentLines(nonEmpty).ifEmpty {
+            listOf(buildWholeCanvasFallbackSegment(nonEmpty))
+        }
+        logger.d("Segmented into ${segmented.size} line(s); strokes per line=${segmented.map { it.deskewedStrokes.size }}")
+
         val secondaryReady = !secondaryBcp47.isNullOrBlank() &&
             !secondaryBcp47.equals(primaryBcp47, ignoreCase = true) &&
-            backend.isModelDownloaded(secondaryBcp47)
+            runCatching { backend.isModelDownloaded(secondaryBcp47) }.getOrDefault(false)
 
         val recognizedLines = mutableListOf<RecognizedLine>()
         val preContextBuffer = StringBuilder()
+        var lastError: Throwable? = null
 
-        for (seg in segmented) {
+        for ((segIdx, seg) in segmented.withIndex()) {
             val preContext = if (seg.startsNewParagraph) {
                 ""
             } else {
                 preContextBuffer.toString().takeLast(28)
             }
 
-            val primaryCandidates = backend.recognizeSegment(
-                strokes = seg.deskewedStrokes,
-                bcp47Tag = primaryBcp47,
-                writingAreaWidth = seg.writingAreaWidth,
-                writingAreaHeight = seg.writingAreaHeight,
-                preContext = preContext
-            )
+            val primaryCandidates = try {
+                backend.recognizeSegment(
+                    strokes = seg.deskewedStrokes,
+                    bcp47Tag = primaryBcp47,
+                    writingAreaWidth = seg.writingAreaWidth,
+                    writingAreaHeight = seg.writingAreaHeight,
+                    preContext = preContext
+                )
+            } catch (exc: Throwable) {
+                logger.e("Segment #$segIdx recognition error ($primaryBcp47)", exc)
+                lastError = exc
+                emptyList()
+            }
+            logger.d("Segment #$segIdx ($primaryBcp47) candidates=${primaryCandidates.take(3).map { it.text }}")
 
             val topPrimary = cleanText(primaryCandidates.firstOrNull()?.text.orEmpty())
             val primaryScore = primaryCandidates.firstOrNull()?.score
 
             // Mixed RU + EN / numeric assist when primary score is weak or Latin/digit tokens appear
             val secondaryCandidates = if (secondaryReady && shouldConsultSecondaryLanguage(topPrimary, primaryScore)) {
-                backend.recognizeSegment(
-                    strokes = seg.deskewedStrokes,
-                    bcp47Tag = secondaryBcp47!!,
-                    writingAreaWidth = seg.writingAreaWidth,
-                    writingAreaHeight = seg.writingAreaHeight,
-                    preContext = ""
-                )
+                try {
+                    backend.recognizeSegment(
+                        strokes = seg.deskewedStrokes,
+                        bcp47Tag = secondaryBcp47!!,
+                        writingAreaWidth = seg.writingAreaWidth,
+                        writingAreaHeight = seg.writingAreaHeight,
+                        preContext = ""
+                    )
+                } catch (exc: Throwable) {
+                    logger.w("Secondary recognition error ($secondaryBcp47)", exc)
+                    emptyList()
+                }
             } else {
                 emptyList()
             }
@@ -318,6 +442,63 @@ class InkSegmentationPipeline(
             preContextBuffer.append(bestText)
         }
 
+        // Whole-canvas fallback if multi-line segmentation yielded blank candidates despite non-empty strokes
+        if (recognizedLines.isEmpty() && lastError == null && (segmented.size > 1 || segmented.first().deskewedStrokes.size < nonEmpty.size)) {
+            logger.w("Segmented recognition returned empty; retrying whole-canvas fallback with all ${nonEmpty.size} strokes")
+            val fallbackSeg = buildWholeCanvasFallbackSegment(nonEmpty)
+            val fallbackCandidates = try {
+                backend.recognizeSegment(
+                    strokes = fallbackSeg.deskewedStrokes,
+                    bcp47Tag = primaryBcp47,
+                    writingAreaWidth = fallbackSeg.writingAreaWidth,
+                    writingAreaHeight = fallbackSeg.writingAreaHeight,
+                    preContext = ""
+                )
+            } catch (exc: Throwable) {
+                logger.e("Whole-canvas fallback recognition error ($primaryBcp47)", exc)
+                lastError = exc
+                emptyList()
+            }
+            val cleanedFallback = fallbackCandidates.take(3).mapNotNull { c ->
+                val cleaned = cleanText(c.text)
+                if (cleaned.isNotBlank()) c.copy(text = cleaned) else null
+            }
+            val best = cleanedFallback.firstOrNull()?.text.orEmpty()
+            if (best.isNotBlank()) {
+                recognizedLines.add(
+                    RecognizedLine(
+                        text = best,
+                        words = buildWordChips(cleanedFallback),
+                        suggestedBlockType = BlockType.PARAGRAPH,
+                        checked = null,
+                        strokeIds = nonEmpty.map { it.id }
+                    )
+                )
+            }
+        }
+
+        if (recognizedLines.isEmpty()) {
+            if (lastError != null) {
+                return RecognitionOutput(
+                    fullText = "",
+                    lines = emptyList(),
+                    languageTag = primaryBcp47,
+                    status = RecognitionStatus.RECOGNITION_ERROR,
+                    inputStrokeCount = nonEmpty.size,
+                    modelMissing = false,
+                    errorMessage = lastError.message ?: lastError::class.java.simpleName
+                )
+            }
+            return RecognitionOutput(
+                fullText = "",
+                lines = emptyList(),
+                languageTag = primaryBcp47,
+                status = RecognitionStatus.NO_TEXT_RECOGNIZED,
+                inputStrokeCount = nonEmpty.size,
+                modelMissing = false
+            )
+        }
+
         val fullText = recognizedLines.joinToString("\n") { line ->
             when (line.suggestedBlockType) {
                 BlockType.TODO -> if (line.checked == true) "[x] ${line.text}" else "[ ] ${line.text}"
@@ -326,10 +507,14 @@ class InkSegmentationPipeline(
             }
         }
 
+        logger.d("recognize() -> SUCCESS: lines=${recognizedLines.size}, text='$fullText'")
         return RecognitionOutput(
             fullText = fullText,
             lines = recognizedLines,
-            languageTag = primaryBcp47
+            languageTag = primaryBcp47,
+            status = RecognitionStatus.SUCCESS,
+            inputStrokeCount = nonEmpty.size,
+            modelMissing = false
         )
     }
 

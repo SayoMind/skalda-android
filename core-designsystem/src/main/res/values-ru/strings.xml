@@ -5,7 +5,7 @@
     <string name="profile_default_name">Пользователь Skalda</string>
     <string name="starter_page_title">Начало работы</string>
     <string name="starter_callout_welcome">Добро пожаловать в Skalda — ваши заметки хранятся локально на устройстве, полностью офлайн.</string>
-    <string name="starter_todo_slash">Нажмите на строку или введите «/», чтобы добавить блоки, задачи, код или набросок S Pen.</string>
+    <string name="starter_todo_slash">Нажмите на строку или введите «/», чтобы добавить блоки, задачи, код или набросок стилусом.</string>
     <string name="starter_todo_p2p">Откройте «Рядом», чтобы работать вместе по Wi-Fi с ПК или смартфоном в два касания.</string>
     <string name="shared_note_title">Полученная заметка</string>
     <string name="imported_note_title">Импортированная заметка</string>
@@ -86,7 +86,7 @@
     <string name="block_callout">Выноска</string>
     <string name="block_quote">Цитата</string>
     <string name="block_code">Код</string>
-    <string name="block_sketch">Набросок S Pen</string>
+    <string name="block_sketch">Набросок стилусом</string>
     <string name="block_equation">Формула</string>
     <string name="block_divider">Разделитель</string>
     <string name="rev_action_created">Создано</string>
@@ -330,4 +330,16 @@
     <string name="settings_default_template_title">Шаблон бумаги по умолчанию</string>
     <string name="settings_ink_models_title">Оффлайн-языки распознавания</string>
     <string name="settings_ink_models_desc">Загружаются один раз для полностью локального распознавания на устройстве</string>
+    <string name="ink_recognition_empty_canvas">На холсте пока нет рукописи.</string>
+    <string name="ink_recognition_error_fmt">Ошибка распознавания: %1$s</string>
+    <string name="ink_model_download_lang_fmt">Скачать модель (%1$s, ~%2$d МБ)</string>
+    <string name="ink_model_ready_badge">Оффлайн-модель готова</string>
+    <string name="ink_action_retry">Повторить</string>
+    <string name="ink_recognizing_progress">Распознавание рукописи…</string>
+    <string name="ink_tool_color_width">Цвет и толщина</string>
+    <string name="cover_cat_landscapes">Пейзажи</string>
+    <string name="cover_cat_paper">Бумага и лён</string>
+    <string name="cover_cat_forest_berry">Лес и ягоды</string>
+    <string name="cover_cat_geometry">Геометрия</string>
+    <string name="editor_cover_art_gallery">Коллекция обложек</string>
 </resources>

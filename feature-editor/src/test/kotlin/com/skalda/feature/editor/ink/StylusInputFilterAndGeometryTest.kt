@@ -175,24 +175,53 @@ class StylusInputFilterAndGeometryTest {
     }
 
     @Test
-    fun scratchOutGesture_detectsHorizontalZigzagOverWord() {
+    fun scratchOutGesture_disabledByDefault_andOnlyTriggersOnIntentionalDenseCrossingOverOlderStroke() {
+        // 1. Default StylusSettings MUST have scratchOutEnabled = false for Russian cursive safety
+        assertFalse(
+            "scratchOutEnabled MUST be disabled by default",
+            com.skalda.core.model.StylusSettings().scratchOutEnabled
+        )
+
         val wordStroke = InkStroke(
             id = "word_1",
             tool = InkTool.FOUNTAIN_PEN,
-            points = listOf(InkPoint(100f, 100f), InkPoint(140f, 85f), InkPoint(180f, 105f), InkPoint(210f, 95f))
+            points = listOf(
+                InkPoint(100f, 100f, timestampMs = 1000L),
+                InkPoint(140f, 82f, timestampMs = 1040L),
+                InkPoint(180f, 112f, timestampMs = 1080L),
+                InkPoint(220f, 92f, timestampMs = 1120L)
+            )
         )
-        // Rapid back-and-forth horizontal zigzag across x=90..220
+
+        // 2. Normal Russian cursive stroke (3-4 tight loops like 'ш/е/и') right next to/touching wordStroke MUST NOT erase!
+        val cursivePoints = (0..18).map { i ->
+            InkPoint(
+                x = 120f + i * 5f + (if (i % 3 == 0) -10f else 10f),
+                y = 95f + (if (i % 2 == 0) -8f else 8f),
+                timestampMs = 3000L + i * 15L
+            )
+        }
+        val cursiveStroke = InkStroke(id = "cursive_word", tool = InkTool.FOUNTAIN_PEN, points = cursivePoints)
+        assertTrue(
+            "Normal Russian cursive loops must NEVER trigger scratch-out",
+            InkGeometryEngine.detectScratchOutTargets(cursiveStroke, listOf(wordStroke)).isEmpty()
+        )
+
+        // 3. Intentional dense 6+ wide overlapping zigzag crossing word_1 >= 3 times (after 1200ms guard) DOES detect it
         val zigzagPoints = mutableListOf<InkPoint>()
-        val xs = listOf(90f, 220f, 95f, 225f, 92f, 218f, 98f, 220f)
+        val xs = listOf(80f, 240f, 82f, 238f, 85f, 236f, 84f, 242f, 86f, 238f)
+        val ys = listOf(78f, 118f, 80f, 116f, 82f, 115f, 84f, 118f, 80f, 116f)
         xs.forEachIndexed { idx, x ->
             val prevX = if (idx == 0) x else xs[idx - 1]
+            val prevY = if (idx == 0) ys[0] else ys[idx - 1]
+            val y = ys[idx]
             for (s in 0..3) {
                 val t = s / 3f
                 zigzagPoints.add(
                     InkPoint(
                         x = prevX + (x - prevX) * t,
-                        y = 92f + (idx % 2) * 14f,
-                        timestampMs = (idx * 4 + s) * 10L
+                        y = prevY + (y - prevY) * t,
+                        timestampMs = 3500L + (idx * 4 + s) * 12L
                     )
                 )
             }
@@ -200,5 +229,57 @@ class StylusInputFilterAndGeometryTest {
         val scratchStroke = InkStroke(id = "scratch", tool = InkTool.FOUNTAIN_PEN, points = zigzagPoints)
         val targets = InkGeometryEngine.detectScratchOutTargets(scratchStroke, listOf(wordStroke))
         assertEquals(setOf("word_1"), targets)
+
+        // 4. Fresh-stroke protection: even a heavy zigzag drawn within 1200ms of word_1 must NOT erase freshly written ink
+        val freshScratch = scratchStroke.copy(
+            points = zigzagPoints.mapIndexed { i, p -> p.copy(timestampMs = 1500L + i * 10L) }
+        )
+        assertTrue(
+            "Freshly written strokes (<1200ms old) must be protected from accidental scratch-out",
+            InkGeometryEngine.detectScratchOutTargets(freshScratch, listOf(wordStroke)).isEmpty()
+        )
+    }
+
+    @Test
+    fun inkDocumentStateGuard_preservesAll20RussianCursiveStrokesAgainstStaleDbSnapshots() {
+        val guard = InkDocumentStateGuard(com.skalda.core.model.InkDocument())
+        val emittedSnapshots = mutableListOf<com.skalda.core.model.InkDocument>()
+
+        for (i in 1..20) {
+            val cursiveStroke = InkStroke(
+                id = "ru_stroke_$i",
+                tool = InkTool.FOUNTAIN_PEN,
+                points = (0..14).map { p ->
+                    InkPoint(
+                        x = 40f + i * 18f + (if (p % 2 == 0) -12f else 14f),
+                        y = 100f + (if (p % 3 == 0) -14f else 14f),
+                        pressure = 0.6f,
+                        timestampMs = i * 500L + p * 16L
+                    )
+                }
+            )
+            // Verify scratch-out doesn't eat previous cursive strokes even if enabled
+            val accidentalScratch = InkGeometryEngine.detectScratchOutTargets(cursiveStroke, guard.current.strokes)
+            assertTrue("Cursive stroke #$i must not erase existing strokes", accidentalScratch.isEmpty())
+
+            val updated = guard.applyLocalChange { doc -> doc.copy(strokes = doc.strokes + cursiveStroke) }
+            emittedSnapshots.add(updated)
+
+            // Simulate stale asynchronous SQLite / Compose Flow emissions of older snapshots (rev 0, rev i-2, rev i-1)
+            assertFalse(guard.tryApplyExternalSnapshot(com.skalda.core.model.InkDocument(revision = 0L)))
+            if (emittedSnapshots.size >= 2) {
+                assertFalse(guard.tryApplyExternalSnapshot(emittedSnapshots[emittedSnapshots.size - 2]))
+            }
+            assertEquals("All $i strokes must survive stale snapshot emissions", i, guard.current.strokes.size)
+        }
+
+        assertEquals(20, guard.current.strokes.size)
+        assertEquals(20L, guard.localRevision)
+
+        // Genuinely newer external P2P revision (rev 25 > 20) IS accepted
+        val remoteDoc = guard.current.copy(revision = 25L, recognizedText = "Привет мир")
+        assertTrue(guard.tryApplyExternalSnapshot(remoteDoc))
+        assertEquals(25L, guard.localRevision)
+        assertEquals("Привет мир", guard.current.recognizedText)
     }
 }

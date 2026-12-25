@@ -5,7 +5,7 @@
     <string name="profile_default_name">Usuário Skalda</string>
     <string name="starter_page_title">Primeiros passos</string>
     <string name="starter_callout_welcome">Bem-vindo ao Skalda — suas notas ficam salvas localmente no dispositivo, 100% offline.</string>
-    <string name="starter_todo_slash">Toque em qualquer linha ou digite / para adicionar blocos, tarefas, código ou esboços S Pen.</string>
+    <string name="starter_todo_slash">Toque em qualquer linha ou digite / para adicionar blocos, tarefas, código ou esboços com caneta.</string>
     <string name="starter_todo_p2p">Abra «Por perto» para colaborar ao vivo via Wi-Fi com seu PC ou celular em dois toques.</string>
     <string name="shared_note_title">Nota compartilhada</string>
     <string name="imported_note_title">Nota importada</string>
@@ -86,7 +86,7 @@
     <string name="block_callout">Destaque</string>
     <string name="block_quote">Citação</string>
     <string name="block_code">Código</string>
-    <string name="block_sketch">Esboço S Pen</string>
+    <string name="block_sketch">Esboço com caneta</string>
     <string name="block_equation">Equação</string>
     <string name="block_divider">Divisor</string>
     <string name="rev_action_created">Criado</string>
@@ -330,4 +330,16 @@
     <string name="settings_default_template_title">Modelo de papel padrão</string>
     <string name="settings_ink_models_title">Idiomas de reconhecimento offline</string>
     <string name="settings_ink_models_desc">Baixados uma vez para reconhecimento local e privado</string>
+    <string name="ink_recognition_empty_canvas">Ainda não há escrita à mão na tela.</string>
+    <string name="ink_recognition_error_fmt">Erro de reconhecimento: %1$s</string>
+    <string name="ink_model_download_lang_fmt">Baixar modelo (%1$s, ~%2$d MB)</string>
+    <string name="ink_model_ready_badge">Modelo offline pronto</string>
+    <string name="ink_action_retry">Tentar novamente</string>
+    <string name="ink_recognizing_progress">Reconhecendo escrita…</string>
+    <string name="ink_tool_color_width">Cor e espessura</string>
+    <string name="cover_cat_landscapes">Paisagens</string>
+    <string name="cover_cat_paper">Papel e linho</string>
+    <string name="cover_cat_forest_berry">Floresta e frutos</string>
+    <string name="cover_cat_geometry">Geometria</string>
+    <string name="editor_cover_art_gallery">Capas selecionadas</string>
 </resources>
