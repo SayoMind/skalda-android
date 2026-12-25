@@ -62,7 +62,8 @@ fun SettingsScreen(
         }
     }
 
-    val currentAccentHex = settings.activeTheme.colors.firstOrNull() ?: "#4F8CFF"
+    val currentAccentHex = settings.activeTheme.colors.firstOrNull()
+        ?: ConceptATokens.DefaultAccent.lightFill.toHex()
     val systemLangLabel = stringResource(DsR.string.settings_language_system)
     val currentLanguageName = remember(settings.languageTag, systemLangLabel) {
         if (settings.languageTag.isBlank() || settings.languageTag.equals("system", ignoreCase = true)) {
@@ -173,6 +174,10 @@ fun SettingsScreen(
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        val curPreset = ConceptATokens.findAccentPreset(currentAccentHex)
+                        val curRgb = curPreset?.fillForTheme(palette.isDark)
+                            ?: Rgb.fromHex(currentAccentHex)
+                            ?: ConceptATokens.DefaultAccent.fillForTheme(palette.isDark)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -186,12 +191,11 @@ fun SettingsScreen(
                                     color = palette.inkPrimary
                                 )
                                 Text(
-                                    text = currentAccentHex,
+                                    text = curRgb.toHex(),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = palette.inkSecondary
                                 )
                             }
-                            val curRgb = Rgb.fromHex(currentAccentHex) ?: Rgb(79, 140, 255)
                             Box(
                                 modifier = Modifier
                                     .size(32.dp)
@@ -201,17 +205,19 @@ fun SettingsScreen(
                             )
                         }
                         Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
-                            AdaptiveContrastEngine.BUILTIN_PRESETS.forEach { preset ->
-                                val pRgb = Rgb.fromHex(preset.hex) ?: Rgb(79, 140, 255)
-                                val isSelected = !settings.useDynamicColor &&
-                                    currentAccentHex.equals(preset.hex, ignoreCase = true)
-                                val checkInk = AdaptiveContrastEngine.selectBestInk(pRgb)
+                            val activePresetId = ConceptATokens.findAccentPreset(currentAccentHex)?.id
+                            ConceptATokens.Accents.forEach { preset ->
+                                val pRgb = preset.fillForTheme(palette.isDark)
+                                val isSelected = !settings.useDynamicColor && activePresetId == preset.id
+                                val checkInk = preset.onAccentForTheme(palette.isDark)
                                 Box(
                                     modifier = Modifier
-                                        .size(38.dp)
+                                        .size(36.dp)
                                         .clip(CircleShape)
                                         .background(Color(pRgb.toComposeInt()))
                                         .border(
@@ -223,7 +229,7 @@ fun SettingsScreen(
                                             onUpdateSettings(
                                                 settings.copy(
                                                     useDynamicColor = false,
-                                                    activeTheme = settings.activeTheme.copy(colors = listOf(preset.hex))
+                                                    activeTheme = settings.activeTheme.copy(colors = listOf(preset.lightFill.toHex()))
                                                 )
                                             )
                                         },
@@ -234,7 +240,7 @@ fun SettingsScreen(
                                             Icons.Outlined.Check,
                                             contentDescription = null,
                                             tint = Color(checkInk.toComposeInt()),
-                                            modifier = Modifier.size(18.dp)
+                                            modifier = Modifier.size(17.dp)
                                         )
                                     }
                                 }
@@ -421,7 +427,8 @@ fun SettingsScreen(
                         visualTransformation = PasswordVisualTransformation(),
                         placeholder = { Text(stringResource(DsR.string.settings_pin_min_chars)) },
                         isError = showMinErr,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(concentricInnerRadius(28.dp, 14.dp)),
+                        colors = skaldaOutlinedTextFieldColors(),
                         singleLine = true
                     )
                     if (showMinErr) {
@@ -476,28 +483,32 @@ fun SettingsScreen(
                         onValueChange = { host = it },
                         label = { Text(stringResource(DsR.string.settings_smb_host)) },
                         singleLine = true,
-                        shape = RoundedCornerShape(14.dp)
+                        shape = RoundedCornerShape(14.dp),
+                        colors = skaldaOutlinedTextFieldColors()
                     )
                     OutlinedTextField(
                         value = share,
                         onValueChange = { share = it },
                         label = { Text(stringResource(DsR.string.settings_smb_share)) },
                         singleLine = true,
-                        shape = RoundedCornerShape(14.dp)
+                        shape = RoundedCornerShape(14.dp),
+                        colors = skaldaOutlinedTextFieldColors()
                     )
                     OutlinedTextField(
                         value = domain,
                         onValueChange = { domain = it },
                         label = { Text(stringResource(DsR.string.settings_smb_domain)) },
                         singleLine = true,
-                        shape = RoundedCornerShape(14.dp)
+                        shape = RoundedCornerShape(14.dp),
+                        colors = skaldaOutlinedTextFieldColors()
                     )
                     OutlinedTextField(
                         value = user,
                         onValueChange = { user = it },
                         label = { Text(stringResource(DsR.string.settings_smb_user)) },
                         singleLine = true,
-                        shape = RoundedCornerShape(14.dp)
+                        shape = RoundedCornerShape(14.dp),
+                        colors = skaldaOutlinedTextFieldColors()
                     )
                     OutlinedTextField(
                         value = pass,
@@ -505,7 +516,8 @@ fun SettingsScreen(
                         label = { Text(stringResource(DsR.string.settings_smb_password)) },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
-                        shape = RoundedCornerShape(14.dp)
+                        shape = RoundedCornerShape(14.dp),
+                        colors = skaldaOutlinedTextFieldColors()
                     )
                     if (smbConnected == true) {
                         Text(
@@ -718,7 +730,7 @@ private fun SettingsToggleRow(
                 )
             }
         }
-        Switch(
+        SkaldaSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange
         )
@@ -732,7 +744,7 @@ private fun ManualColorPickerDialog(
     onConfirm: (String) -> Unit
 ) {
     val palette = LocalSkaldaPalette.current
-    val initRgb = Rgb.fromHex(initialHex) ?: Rgb(79, 140, 255)
+    val initRgb = Rgb.fromHex(initialHex) ?: ConceptATokens.DefaultAccent.lightFill
     var r by remember { mutableIntStateOf(initRgb.r) }
     var g by remember { mutableIntStateOf(initRgb.g) }
     var b by remember { mutableIntStateOf(initRgb.b) }
@@ -750,8 +762,8 @@ private fun ManualColorPickerDialog(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    AdaptiveContrastEngine.BUILTIN_PRESETS.forEach { p ->
-                        val pRgb = Rgb.fromHex(p.hex)!!
+                    ConceptATokens.Accents.forEach { p ->
+                        val pRgb = p.fillForTheme(palette.isDark)
                         Box(
                             modifier = Modifier
                                 .size(34.dp)
@@ -759,7 +771,8 @@ private fun ManualColorPickerDialog(
                                 .background(Color(pRgb.toComposeInt()))
                                 .border(1.dp, palette.borderSubtle, CircleShape)
                                 .clickable {
-                                    r = pRgb.r; g = pRgb.g; b = pRgb.b; hexInput = p.hex
+                                    r = p.lightFill.r; g = p.lightFill.g; b = p.lightFill.b
+                                    hexInput = p.lightFill.toHex()
                                 }
                         )
                     }
@@ -772,22 +785,23 @@ private fun ManualColorPickerDialog(
                     },
                     label = { Text(stringResource(DsR.string.settings_hex_label)) },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp)
+                    shape = RoundedCornerShape(14.dp),
+                    colors = skaldaOutlinedTextFieldColors()
                 )
                 Text(stringResource(DsR.string.settings_channel_r_fmt, r), color = palette.inkPrimary)
-                Slider(
+                SkaldaSlider(
                     value = r.toFloat(),
                     onValueChange = { r = it.toInt(); hexInput = Rgb(r, g, b).toHex() },
                     valueRange = 0f..255f
                 )
                 Text(stringResource(DsR.string.settings_channel_g_fmt, g), color = palette.inkPrimary)
-                Slider(
+                SkaldaSlider(
                     value = g.toFloat(),
                     onValueChange = { g = it.toInt(); hexInput = Rgb(r, g, b).toHex() },
                     valueRange = 0f..255f
                 )
                 Text(stringResource(DsR.string.settings_channel_b_fmt, b), color = palette.inkPrimary)
-                Slider(
+                SkaldaSlider(
                     value = b.toFloat(),
                     onValueChange = { b = it.toInt(); hexInput = Rgb(r, g, b).toHex() },
                     valueRange = 0f..255f

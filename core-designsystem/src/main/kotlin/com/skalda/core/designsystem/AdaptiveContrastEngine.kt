@@ -33,6 +33,27 @@ object ColorSpace {
     private fun linearToSrgb(c: Double): Double =
         if (c <= 0.0031308) 12.92 * c else 1.055 * c.coerceAtLeast(0.0).pow(1.0 / 2.4) - 0.055
 
+    /** Signed shortest angular distance between two OKLCH hues in degrees (-180..180]. */
+    fun hueDelta(a: Double, b: Double): Double {
+        var d = (a - b) % 360.0
+        if (d > 180.0) d -= 360.0
+        if (d <= -180.0) d += 360.0
+        return d
+    }
+
+    fun maxChroma(okL: Double, hueDeg: Double): Double {
+        val clampedL = okL.coerceIn(0.0, 1.0)
+        if (clampedL <= 0.0001 || clampedL >= 0.9999) return 0.0
+        val hRad = Math.toRadians(hueDeg)
+        var lo = 0.0
+        var hi = 0.40
+        repeat(20) {
+            val mid = (lo + hi) * 0.5
+            if (inGamut(oklchToSrgbUnclamped(clampedL, mid, hRad))) lo = mid else hi = mid
+        }
+        return lo
+    }
+
     fun toOklch(rgb: Rgb): Oklch {
         val r = srgbToLinear(rgb.r / 255.0)
         val g = srgbToLinear(rgb.g / 255.0)
@@ -130,8 +151,9 @@ object ColorSpace {
 }
 
 /**
- * Pure, framework-agnostic token set computed in OKLCH space and guaranteed by `AdaptiveContrastEngine`
- * to satisfy WCAG 2.1 AA (`>= 4.5:1` text, `>= 3.0:1` icons/UI) across every surface in Dark & Light modes.
+ * Pure, framework-agnostic Concept A token set computed in OKLCH space and guaranteed by
+ * `AdaptiveContrastEngine` to satisfy WCAG 2.1 AA (`>= 4.5:1` text, `>= 3.0:1` icons/UI)
+ * across every surface in Dark & Light modes (100% parity with `docs/design/design-tokens.json`).
  */
 data class SkaldaThemeTokens(
     val isDark: Boolean,
@@ -140,15 +162,18 @@ data class SkaldaThemeTokens(
     val shellBackdrop: Rgb,
     val canvasBg: Rgb,
     val inactiveTabSpine: Rgb,
+    val inactiveTabHover: Rgb,
     val cardSurface: Rgb,
     val sheetSurface: Rgb,
     val elevatedMenuSurface: Rgb,
+    val recessedWell: Rgb,
     val inputSurface: Rgb,
     val tonalSurface: Rgb,
     val glassyPlateSurface: Rgb,
     val glassyPlateAlpha: Float,
     val inkPrimary: Rgb,
     val inkSecondary: Rgb,
+    val inkTertiary: Rgb,
     val inkOnSheet: Rgb,
     val inkSecondaryOnSheet: Rgb,
     val accentFill: Rgb,
@@ -158,37 +183,56 @@ data class SkaldaThemeTokens(
     val accentText: Rgb,
     val borderSubtleRgb: Rgb,
     val borderSubtleAlpha: Float,
+    val dividerAlpha: Float,
+    val hoverOverlayRgb: Rgb,
+    val hoverAlpha: Float,
+    val pressedAlpha: Float,
+    val paperGrainOpacity: Float,
     val dangerFill: Rgb,
     val onDangerFill: Rgb,
     val dangerText: Rgb,
     val successFill: Rgb,
     val onSuccessFill: Rgb,
     val warningFill: Rgb,
-    val onWarningFill: Rgb
+    val onWarningFill: Rgb,
+    val offlineFill: Rgb,
+    val onOfflineFill: Rgb,
+    val syncedFill: Rgb,
+    val onSyncedFill: Rgb
 )
 
 data class SkaldaPresetPalette(val id: String, val hex: String)
 
 /**
  * Pure algorithmic WCAG 2.1 + OKLCH dynamic contrast engine (zero hardcoded preset IDs).
- * Port of Skalda Windows `Core/Theming/AdaptiveContrastEngine.cs`.
+ * Port of Skalda Windows `Core/Theming/AdaptiveContrastEngine.cs` + Concept A (`ConceptATokens.cs`).
  */
 object AdaptiveContrastEngine {
     const val TEXT_RATIO = 4.5
     const val UI_RATIO = 3.0
-    val DARK_INK = Rgb(22, 24, 29)
-    val LIGHT_INK = Rgb(244, 245, 248)
+    val DARK_INK = ConceptATokens.Light.inkPrimary
+    val LIGHT_INK = ConceptATokens.Dark.inkPrimary
 
-    val BUILTIN_PRESETS = listOf(
-        SkaldaPresetPalette("aurora", "#7C5CFF"),
-        SkaldaPresetPalette("ocean", "#2B8CFF"),
-        SkaldaPresetPalette("forest", "#3FA66B"),
-        SkaldaPresetPalette("sunset", "#FF7A59"),
-        SkaldaPresetPalette("rose", "#EC4899"),
-        SkaldaPresetPalette("amber", "#F59E0B"),
-        SkaldaPresetPalette("teal", "#0D9488"),
-        SkaldaPresetPalette("graphite", "#64748B")
+    /** Eight curated Concept A autumn/forest accents (default: Cranberry `#B3434E`). */
+    val BUILTIN_PRESETS: List<SkaldaPresetPalette> = ConceptATokens.Accents.map {
+        SkaldaPresetPalette(it.id, it.lightFill.toHex())
+    }
+
+    /** Canonical cover gradient presets shared by `CoverWithSheetCap` and `TabletIndexCardStrip`. */
+    val COVER_GRADIENT_PRESETS: List<Pair<String, Double>> = listOf(
+        "gradient:0" to 18.0,   // Cranberry dusk
+        "gradient:1" to 38.0,   // Rowan autumn
+        "gradient:2" to 152.0,  // Pine moss
+        "gradient:3" to 196.0,  // Fjord teal
+        "gradient:4" to 252.0,  // Storm slate
+        "gradient:5" to 322.0   // Damson plum
     )
+
+    fun resolveCoverGradientHue(coverSpec: String?, fallbackHue: Double): Double {
+        val clean = coverSpec?.trim().orEmpty()
+        return COVER_GRADIENT_PRESETS.firstOrNull { it.first.equals(clean, ignoreCase = true) }?.second
+            ?: fallbackHue
+    }
 
     fun computeEffectiveBackground(baseColor: Rgb, vararg overlays: Pair<Rgb, Double>): Rgb {
         var cur = baseColor
@@ -260,6 +304,41 @@ object AdaptiveContrastEngine {
         }
     }
 
+    /**
+     * Harmonizes a user accent color for page-local elements (checkboxes, quote bars, accent tags)
+     * over a tinted paper:
+     * - Complementary clash (`135°..225°`): dampens chroma by 22% (`C * 0.78`) to prevent vibration.
+     * - Analogous (`<= 32°`): enforces clear lightness separation from the tinted sheet.
+     * - Always verifies WCAG AA (`>= minRatio`, default `4.8:1`) against `pageSheet`.
+     * Direct port of Windows `AdaptiveContrastEngine.HarmonizePageAccent`.
+     */
+    fun harmonizePageAccent(
+        rawAccent: Rgb,
+        pageSheet: Rgb,
+        pageHue: Double?,
+        isDark: Boolean,
+        minRatio: Double = 4.8
+    ): Rgb {
+        val accentLch = ColorSpace.toOklch(rawAccent)
+        var seed = rawAccent
+        if (pageHue != null && accentLch.c >= 0.025) {
+            val deltaH = abs(ColorSpace.hueDelta(accentLch.h, pageHue))
+            if (deltaH in 135.0..225.0) {
+                seed = ColorSpace.fromOklch(accentLch.copy(c = accentLch.c * 0.78))
+            } else if (deltaH <= 32.0) {
+                val sheetL = ColorSpace.toOklch(pageSheet).l
+                val minDeltaL = if (isDark) 0.42 else 0.40
+                val targetL = if (isDark) {
+                    max(accentLch.l, sheetL + minDeltaL).coerceIn(0.58, 0.86)
+                } else {
+                    min(accentLch.l, sheetL - minDeltaL).coerceIn(0.24, 0.56)
+                }
+                seed = ColorSpace.fromOklch(accentLch.copy(l = targetL))
+            }
+        }
+        return adaptAccentForContrast(seed, pageSheet, minRatio)
+    }
+
     private fun trySearchLightness(
         orig: Oklch,
         loBound: Double,
@@ -307,7 +386,7 @@ object AdaptiveContrastEngine {
     fun computeScrollbarThumb(background: Rgb): Rgb = selectBestInk(background, UI_RATIO)
 
     /**
-     * Resolves the top-edge RGB of a page cover (`color:#HEX` or theme-harmonized vertical gradient)
+     * Resolves the top-edge RGB of a page cover (`color:#HEX`, `gradient:<id>`, or theme-harmonized vertical gradient)
      * so both `CoverWithSheetCap` and the active Tablet Index Card spine share the exact same top color (`0 px` seam).
      */
     fun resolveCoverGradientStops(themeHue: Double, isDark: Boolean): Triple<Rgb, Rgb, Rgb> {
@@ -324,8 +403,8 @@ object AdaptiveContrastEngine {
         isDatabase: Boolean,
         hasUploadedPhotoCover: Boolean = false
     ): Rgb {
-        val customBg = customBackgroundHex?.let { Rgb.fromHex(it) }
-        val baseSheet = customBg ?: tokens.sheetSurface
+        val adaptedPage = PageColors.adapt(customBackgroundHex, tokens.isDark)
+        val baseSheet = adaptedPage?.background ?: tokens.sheetSurface
         if (isDatabase) return tokens.sheetSurface
         val spec = coverSpec?.trim().orEmpty()
         return when {
@@ -334,162 +413,144 @@ object AdaptiveContrastEngine {
                 if (hasUploadedPhotoCover) resolveCoverGradientStops(tokens.themeHue, tokens.isDark).first else baseSheet
             }
             spec.startsWith("color:", ignoreCase = true) -> Rgb.fromHex(spec.removePrefix("color:")) ?: baseSheet
+            spec.startsWith("gradient:", ignoreCase = true) -> {
+                val hue = resolveCoverGradientHue(spec, tokens.themeHue)
+                resolveCoverGradientStops(hue, tokens.isDark).first
+            }
             else -> resolveCoverGradientStops(tokens.themeHue, tokens.isDark).first
         }
     }
 
     /**
-     * Computes a calm recessed OKLCH fill for an inactive tab spine in `TabletIndexCardStrip`,
-     * optionally harmonized with the page's custom background/cover hue, plus WCAG AA (`>= 4.5:1`) text ink.
+     * Computes the calm recessed OKLCH fill, hover fill, and WCAG AA (`>= 4.5:1`) ink for an
+     * inactive tab spine in `TabletIndexCardStrip`, honoring Concept A's 12 paper tones.
+     */
+    fun computeInactiveTabSpineWithHover(
+        tokens: SkaldaThemeTokens,
+        pageBackgroundSpec: String? = null,
+        coverSpec: String? = null
+    ): Triple<Rgb, Rgb, Rgb> {
+        val pagePalette = PageColors.adapt(pageBackgroundSpec, tokens.isDark)
+        if (pagePalette != null) {
+            val ink = selectBestInk(pagePalette.inactiveTab, TEXT_RATIO)
+            return Triple(pagePalette.inactiveTab, pagePalette.inactiveTabHover, ink)
+        }
+        val coverColorTint = if (coverSpec?.startsWith("color:", ignoreCase = true) == true) {
+            Rgb.fromHex(coverSpec.removePrefix("color:"))
+        } else null
+        if (coverColorTint != null) {
+            val adaptedCover = PageColors.adapt(coverColorTint.toHex(), tokens.isDark)
+            if (adaptedCover != null) {
+                val ink = selectBestInk(adaptedCover.inactiveTab, TEXT_RATIO)
+                return Triple(adaptedCover.inactiveTab, adaptedCover.inactiveTabHover, ink)
+            }
+        }
+        val ink = selectBestInk(tokens.inactiveTabSpine, TEXT_RATIO)
+        return Triple(tokens.inactiveTabSpine, tokens.inactiveTabHover, ink)
+    }
+
+    /**
+     * Backward-compatible 2-arg overload returning `(inactiveSpineRgb, inkRgb)`.
      */
     fun computeInactiveTabSpine(
         tokens: SkaldaThemeTokens,
         pageTintRgb: Rgb? = null
     ): Pair<Rgb, Rgb> {
-        val baseLch = ColorSpace.toOklch(tokens.inactiveTabSpine)
-        val spineRgb = if (pageTintRgb != null) {
-            val tintLch = ColorSpace.toOklch(pageTintRgb)
-            if (tintLch.c >= 0.015) {
-                ColorSpace.fromOklch(
-                    Oklch(
-                        l = baseLch.l,
-                        c = (tintLch.c * 0.22).coerceIn(baseLch.c, 0.032),
-                        h = tintLch.h
-                    )
-                )
-            } else {
-                tokens.inactiveTabSpine
-            }
-        } else {
-            tokens.inactiveTabSpine
-        }
-        val ink = selectBestInk(spineRgb, TEXT_RATIO)
-        return spineRgb to ink
+        val (spine, _, ink) = computeInactiveTabSpineWithHover(
+            tokens = tokens,
+            pageBackgroundSpec = pageTintRgb?.toHex(),
+            coverSpec = null
+        )
+        return spine to ink
     }
 
     /**
-     * Builds the unified One UI 9 + Skalda OKLCH token palette for Light or Dark mode,
-     * guaranteeing WCAG AA (`>= 4.5:1`) for all text pairs on every surface layer
-     * and crisp depth separation between `shellBackdrop` and floating `sheetSurface`.
+     * Builds the canonical Concept A ("Warm Tactile Paper & Index Stack") token palette for Light or Dark mode,
+     * guaranteeing exact 6-level surface parity with `docs/design/design-tokens.json` and WCAG 2.1 AA (`>= 4.5:1`)
+     * for every text/accent/semantic pair on every surface layer.
      */
     fun buildThemeTokens(
-        accentHex: String,
+        accentHex: String = ConceptATokens.DefaultAccent.lightFill.toHex(),
         isDark: Boolean,
         disableTransparency: Boolean = false
     ): SkaldaThemeTokens {
-        val rawAccent = Rgb.fromHex(accentHex) ?: Rgb(79, 140, 255)
+        val ladder = ConceptATokens.forTheme(isDark)
+        val semantic = ConceptATokens.semanticForTheme(isDark)
+
+        val matchedPreset = ConceptATokens.findAccentPreset(accentHex)
+        val rawAccent = Rgb.fromHex(accentHex) ?: ConceptATokens.DefaultAccent.fillForTheme(isDark)
         val accentLch = ColorSpace.toOklch(rawAccent)
-        val hasChroma = accentLch.c >= 0.012
-        val hue = if (hasChroma) accentLch.h else 252.0
-        val surfaceChroma = if (hasChroma) (accentLch.c * 0.12).coerceIn(0.007, 0.016) else 0.008
+        val hue = matchedPreset?.hue ?: if (accentLch.c >= 0.008) accentLch.h else 55.0
 
-        val shellBackdrop: Rgb
-        val inactiveTabSpine: Rgb
-        val cardSurface: Rgb
-        val sheetSurface: Rgb
-        val elevatedMenuSurface: Rgb
-        val inputSurface: Rgb
-        val tonalSurface: Rgb
-        val glassyPlateSurface: Rgb
-        val glassyAlpha: Float
-
-        if (isDark) {
-            // Deep #07090D-class dark ShellBackdrop vs clearly elevated matte One UI 9.5 floating ContentSheet & tonal islands
-            shellBackdrop = ColorSpace.fromOklch(Oklch(0.136, surfaceChroma * 0.85, hue))
-            inactiveTabSpine = ColorSpace.fromOklch(Oklch(0.178, surfaceChroma * 0.95, hue))
-            sheetSurface = ColorSpace.fromOklch(Oklch(0.218, surfaceChroma * 1.05, hue))
-            cardSurface = ColorSpace.fromOklch(Oklch(0.246, surfaceChroma * 1.12, hue))
-            elevatedMenuSurface = ColorSpace.fromOklch(Oklch(0.270, surfaceChroma * 1.15, hue))
-            inputSurface = ColorSpace.fromOklch(Oklch(0.274, surfaceChroma * 1.15, hue))
-            tonalSurface = ColorSpace.fromOklch(Oklch(0.304, (surfaceChroma * 1.45).coerceAtMost(0.024), hue))
-            glassyPlateSurface = ColorSpace.fromOklch(Oklch(0.276, (surfaceChroma * 1.3).coerceAtMost(0.022), hue))
-            glassyAlpha = if (disableTransparency) 1.0f else 0.90f
-        } else {
-            // Soft hue-tinted Light ShellBackdrop (L ~ 93.2%) vs crisp pure white floating ContentSheet & soft tonal islands
-            shellBackdrop = ColorSpace.fromOklch(Oklch(0.930, surfaceChroma * 0.95, hue))
-            inactiveTabSpine = ColorSpace.fromOklch(Oklch(0.962, surfaceChroma * 0.65, hue))
-            sheetSurface = Rgb(255, 255, 255)
-            cardSurface = Rgb(255, 255, 255)
-            elevatedMenuSurface = ColorSpace.fromOklch(Oklch(0.988, surfaceChroma * 0.4, hue))
-            inputSurface = ColorSpace.fromOklch(Oklch(0.942, surfaceChroma * 1.0, hue))
-            tonalSurface = ColorSpace.fromOklch(Oklch(0.916, (surfaceChroma * 1.35).coerceAtMost(0.022), hue))
-            glassyPlateSurface = ColorSpace.fromOklch(Oklch(0.982, surfaceChroma * 0.55, hue))
-            glassyAlpha = if (disableTransparency) 1.0f else 0.90f
-        }
+        val shellBackdrop = ladder.windowBackdrop
+        val inactiveTabSpine = ladder.inactiveTabSpine
+        val inactiveTabHover = ladder.inactiveTabHover
+        val sheetSurface = ladder.sheet
+        val cardSurface = if (isDark) ladder.sheet else ladder.elevatedCard
+        val elevatedMenuSurface = if (isDark) ladder.elevatedCard else ladder.sheet
+        val recessedWell = ladder.recessedWell
+        val inputSurface = ladder.recessedWell
+        val tonalSurface = if (isDark) ladder.elevatedCard else ladder.railPlateMatte
+        val glassyPlateSurface = if (disableTransparency) ladder.railPlateMatte else ladder.railPlateGlass
+        val glassyAlpha = if (disableTransparency) 1.0f else ladder.railPlateGlassAlpha
 
         val allBaseSurfaces = listOf(
             shellBackdrop,
             inactiveTabSpine,
+            inactiveTabHover,
             cardSurface,
             sheetSurface,
             elevatedMenuSurface,
-            inputSurface,
+            recessedWell,
             tonalSurface,
             ColorSpace.compositeOver(glassyPlateSurface, glassyAlpha.toDouble(), shellBackdrop),
             ColorSpace.compositeOver(glassyPlateSurface, glassyAlpha.toDouble(), sheetSurface)
         )
 
-        val primarySeed = if (isDark) {
-            ColorSpace.fromOklch(Oklch(0.958, (surfaceChroma * 0.35).coerceAtMost(0.006), hue))
+        val inkPrimary = ladder.inkPrimary
+        val inkSecondary = if (ColorSpace.minContrast(ladder.inkSecondary, allBaseSurfaces) >= TEXT_RATIO) {
+            ladder.inkSecondary
         } else {
-            ColorSpace.fromOklch(Oklch(0.185, (surfaceChroma * 0.5).coerceAtMost(0.008), hue))
+            adaptAccentForContrast(ladder.inkSecondary, allBaseSurfaces, TEXT_RATIO)
         }
-        val inkPrimary = if (ColorSpace.minContrast(primarySeed, allBaseSurfaces) >= 7.0) {
-            primarySeed
+        val inkTertiary = ladder.inkTertiary
+        val inkOnSheet = ladder.inkPrimary
+        val inkSecondaryOnSheet = ladder.inkSecondary
+
+        val (accentFill, onAccentFill) = if (matchedPreset != null) {
+            matchedPreset.fillForTheme(isDark) to matchedPreset.onAccentForTheme(isDark)
         } else {
-            selectBestInk(allBaseSurfaces, 7.0)
+            ConceptATokens.adaptCustomAccent(rawAccent, sheetSurface, isDark, minRatio = 5.0)
         }
 
-        val secondarySeed = if (isDark) {
-            ColorSpace.fromOklch(Oklch(0.79, (surfaceChroma * 0.8).coerceAtMost(0.015), hue))
-        } else {
-            ColorSpace.fromOklch(Oklch(0.42, (surfaceChroma * 0.8).coerceAtMost(0.015), hue))
-        }
-        val inkSecondary = adaptAccentForContrast(secondarySeed, allBaseSurfaces, 4.75)
+        val softAlpha = if (isDark) 0.16 else 0.11
+        val accentContainer = ColorSpace.compositeOver(accentFill, softAlpha, sheetSurface)
+        val onAccentContainer = adaptAccentForContrast(
+            if (isDark) inkPrimary else accentFill,
+            accentContainer,
+            4.8
+        )
 
-        val inkOnSheet = selectBestInk(sheetSurface, 7.0)
-        val inkSecondaryOnSheet = adaptAccentForContrast(secondarySeed, sheetSurface, 4.75)
+        val accentText = adaptAccentForContrast(accentFill, allBaseSurfaces, 4.65)
 
-        val accentChroma = if (hasChroma) accentLch.c.coerceIn(0.09, 0.17) else 0.04
-        val accentFill = if (isDark) {
-            ColorSpace.fromOklch(Oklch(0.70, accentChroma, hue))
-        } else {
-            ColorSpace.fromOklch(Oklch(0.48, accentChroma, hue))
-        }
-        val onAccentFill = selectBestInk(accentFill, 4.8)
+        val borderRgb = ladder.borderBase
+        val borderAlpha = if (disableTransparency) ladder.borderAlphaMatte else ladder.borderAlphaGlass
 
-        val containerChroma = if (hasChroma) accentLch.c.coerceIn(0.035, 0.075) else 0.015
-        val accentContainer = if (isDark) {
-            ColorSpace.fromOklch(Oklch(0.325, containerChroma, hue))
-        } else {
-            ColorSpace.fromOklch(Oklch(0.878, containerChroma, hue))
-        }
-        val onContainerSeed = if (isDark) {
-            ColorSpace.fromOklch(Oklch(0.94, containerChroma * 0.5, hue))
-        } else {
-            ColorSpace.fromOklch(Oklch(0.24, accentChroma * 0.75, hue))
-        }
-        val onAccentContainer = adaptAccentForContrast(onContainerSeed, accentContainer, 4.8)
-
-        val accentText = adaptAccentForContrast(rawAccent, allBaseSurfaces, 4.65)
-
-        val borderRgb = if (isDark) {
-            ColorSpace.fromOklch(Oklch(0.92, surfaceChroma * 0.5, hue))
-        } else {
-            ColorSpace.fromOklch(Oklch(0.22, surfaceChroma * 0.5, hue))
-        }
-        val borderAlpha = if (isDark) 0.10f else 0.08f
-
-        val dangerSeed = Rgb(220, 38, 38)
-        val dangerFill = if (isDark) Rgb(239, 68, 68) else Rgb(185, 28, 28)
+        val dangerFill = semantic.error
         val onDangerFill = selectBestInk(dangerFill, 4.75)
-        val dangerText = adaptAccentForContrast(dangerSeed, allBaseSurfaces, 4.65)
+        val dangerText = adaptAccentForContrast(dangerFill, allBaseSurfaces, 4.65)
 
-        val successFill = if (isDark) Rgb(16, 185, 129) else Rgb(5, 150, 105)
+        val successFill = semantic.live
         val onSuccessFill = selectBestInk(successFill, 4.75)
 
-        val warningFill = if (isDark) Rgb(245, 158, 11) else Rgb(180, 83, 9)
+        val warningFill = semantic.reconnecting
         val onWarningFill = selectBestInk(warningFill, 4.75)
+
+        val offlineFill = semantic.offline
+        val onOfflineFill = selectBestInk(offlineFill, 4.75)
+
+        val syncedFill = semantic.synced
+        val onSyncedFill = selectBestInk(syncedFill, 4.75)
 
         return SkaldaThemeTokens(
             isDark = isDark,
@@ -498,15 +559,18 @@ object AdaptiveContrastEngine {
             shellBackdrop = shellBackdrop,
             canvasBg = shellBackdrop,
             inactiveTabSpine = inactiveTabSpine,
+            inactiveTabHover = inactiveTabHover,
             cardSurface = cardSurface,
             sheetSurface = sheetSurface,
             elevatedMenuSurface = elevatedMenuSurface,
+            recessedWell = recessedWell,
             inputSurface = inputSurface,
             tonalSurface = tonalSurface,
             glassyPlateSurface = glassyPlateSurface,
             glassyPlateAlpha = glassyAlpha,
             inkPrimary = inkPrimary,
             inkSecondary = inkSecondary,
+            inkTertiary = inkTertiary,
             inkOnSheet = inkOnSheet,
             inkSecondaryOnSheet = inkSecondaryOnSheet,
             accentFill = accentFill,
@@ -516,13 +580,22 @@ object AdaptiveContrastEngine {
             accentText = accentText,
             borderSubtleRgb = borderRgb,
             borderSubtleAlpha = borderAlpha,
+            dividerAlpha = ladder.dividerAlpha,
+            hoverOverlayRgb = ladder.hoverOverlay,
+            hoverAlpha = ladder.hoverAlpha,
+            pressedAlpha = ladder.pressedAlpha,
+            paperGrainOpacity = ladder.paperGrainOpacity,
             dangerFill = dangerFill,
             onDangerFill = onDangerFill,
             dangerText = dangerText,
             successFill = successFill,
             onSuccessFill = onSuccessFill,
             warningFill = warningFill,
-            onWarningFill = onWarningFill
+            onWarningFill = onWarningFill,
+            offlineFill = offlineFill,
+            onOfflineFill = onOfflineFill,
+            syncedFill = syncedFill,
+            onSyncedFill = onSyncedFill
         )
     }
 }

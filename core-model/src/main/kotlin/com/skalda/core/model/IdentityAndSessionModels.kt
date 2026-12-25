@@ -133,21 +133,21 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
 @Serializable
 data class ThemeSpec(
-    val colors: List<String> = listOf("#60A5FA", "#6366F1"),
+    val colors: List<String> = listOf("#B3434E"),
     val harmony: String = "analogous",
     val angle: Float = 135f,
     val spread: Float = 0.6f,
     val intensity: Float = 0.7f,
-    val grain: Float = 0.04f,
+    val grain: Float = 0.022f,
     val zone: String = "frame"
 )
 
 @Serializable
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val useDynamicColor: Boolean = true,
+    val useDynamicColor: Boolean = false,
     val disableTransparency: Boolean = false,
-    val paperTextureEnabled: Boolean = true,
+    val paperTextureEnabled: Boolean = false,
     val restoreSession: Boolean = true,
     val animationMultiplier: Float = 1.0f,
     val languageTag: String = "system",

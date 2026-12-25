@@ -109,12 +109,12 @@
 
 | ID | Feature | Windows Reference | Status | Notes / Mobile Adaptation |
 |---|---|---|---|---|
-| THM-01 | OKLCH color space (`sRGB ⇄ OKLab ⇄ OKLCH`), `GradientEngine`, presets | `Skalda.Core/Theming/` | `[x]` | `ColorSpace` in `:core-designsystem` |
-| THM-02 | Light & Dark themes + Floating `ContentSheet` depth & ambient shadow | `App.xaml` / `ThemeResolver` | `[x]` | Deep `ShellBackdrop` vs floating borderless `ContentSheet` (`24 dp` phone / `20 dp` tablet) + `skaldaAmbientShadow`, verified by `AdaptiveContrastEngineTest` |
-| THM-03 | `AdaptiveContrastEngine` (WCAG AA `>= 4.5:1` text, `>= 3.0:1` UI, hue-preserving OKLCH adaptation) | `AdaptiveContrastEngine.cs` | `[x]` | Verified by `AdaptiveContrastEngineTest` |
-| THM-04 | Procedural `PaperTexture` overlay across full scroll height | `PaperTexture.cs` | `[x]` | `PaperTextureOverlay` |
-| THM-05 | Per-page background color (`pages.background`) & covers (16 gradients, solid colors, procedural patterns, photo + `cover_offset`) | `PageColors.cs`, `CoverPattern.cs` | `[x]` | `CoverBanner` & `PageEditorScreen` |
-| THM-06 | Manual color picker (Palette + HEX + RGB) & `DisableTransparency` toggle | `ColorWheelView`, `AppearanceSettings` | `[x]` | `ManualColorPickerDialog` & `OneUiGlassyBottomBar` |
+| THM-01 | OKLCH color space (`sRGB ⇄ OKLab ⇄ OKLCH`), Concept A tokens (`design-tokens.json`), 8 curated accents | `Skalda.Core/Theming/ConceptATokens.cs` | `[x]` | `ColorSpace` & `ConceptATokens` in `:core-designsystem`, verified by `ConceptATokensTest` |
+| THM-02 | Light & Dark 6-level surface ladder + Floating `ContentSheet` depth, concentric radii & ambient shadow | `App.xaml` / `ThemeResolver` | `[x]` | Warm linen/espresso `ShellBackdrop` vs floating `ContentSheet` (`24 dp` phone / `20 dp` tablet) + `concentricInnerRadius` + `skaldaAmbientShadow`, verified by `AdaptiveContrastEngineTest` |
+| THM-03 | `AdaptiveContrastEngine` (WCAG AA `>= 4.5:1` text, `>= 3.0:1` UI, `adaptCustomAccent`, `harmonizePageAccent`) | `AdaptiveContrastEngine.cs` | `[x]` | Verified by `AdaptiveContrastEngineTest` & `ConceptATokensTest` |
+| THM-04 | Procedural `PaperTexture` overlay (off by default, `2.2%` Light / `1.8%` Dark cap) | `PaperTexture.cs` | `[x]` | `PaperTextureOverlay` |
+| THM-05 | 12 Concept A paper tones (`pages.background` + `PageColors.adapt`) & covers (gradients, solid colors, photo + scrim) | `PageColors.cs`, `CoverPattern.cs` | `[x]` | `CoverWithSheetCap` & `PageEditorScreen` |
+| THM-06 | Manual color picker (8 Concept A presets + HEX + RGB), full M3 control overrides & `DisableTransparency` matte mode | `ColorWheelView`, `AppearanceSettings` | `[x]` | `ManualColorPickerDialog`, `SkaldaSwitch`/`SkaldaCheckbox`/`SkaldaSlider`, & `OneUiGlassyBottomBar` |
 
 ---
 

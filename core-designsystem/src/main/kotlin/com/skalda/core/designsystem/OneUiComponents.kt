@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
@@ -74,14 +76,17 @@ data class SkaldaComposePalette(
     val shellBackdrop: Color,
     val canvasBg: Color,
     val inactiveTabSpine: Color,
+    val inactiveTabHover: Color,
     val cardSurface: Color,
     val sheetSurface: Color,
     val elevatedMenuSurface: Color,
+    val recessedWell: Color,
     val inputSurface: Color,
     val tonalSurface: Color,
     val glassyPlateColor: Color,
     val inkPrimary: Color,
     val inkSecondary: Color,
+    val inkTertiary: Color,
     val inkOnSheet: Color,
     val inkSecondaryOnSheet: Color,
     val accentFill: Color,
@@ -90,13 +95,20 @@ data class SkaldaComposePalette(
     val onAccentContainer: Color,
     val accentText: Color,
     val borderSubtle: Color,
+    val divider: Color,
+    val hoverOverlay: Color,
+    val pressedOverlay: Color,
     val dangerFill: Color,
     val onDangerFill: Color,
     val dangerText: Color,
     val successFill: Color,
     val onSuccessFill: Color,
     val warningFill: Color,
-    val onWarningFill: Color
+    val onWarningFill: Color,
+    val offlineFill: Color,
+    val onOfflineFill: Color,
+    val syncedFill: Color,
+    val onSyncedFill: Color
 ) {
     companion object {
         fun fromTokens(t: SkaldaThemeTokens): SkaldaComposePalette = SkaldaComposePalette(
@@ -106,14 +118,17 @@ data class SkaldaComposePalette(
             shellBackdrop = Color(t.shellBackdrop.toComposeInt()),
             canvasBg = Color(t.canvasBg.toComposeInt()),
             inactiveTabSpine = Color(t.inactiveTabSpine.toComposeInt()),
+            inactiveTabHover = Color(t.inactiveTabHover.toComposeInt()),
             cardSurface = Color(t.cardSurface.toComposeInt()),
             sheetSurface = Color(t.sheetSurface.toComposeInt()),
             elevatedMenuSurface = Color(t.elevatedMenuSurface.toComposeInt()),
+            recessedWell = Color(t.recessedWell.toComposeInt()),
             inputSurface = Color(t.inputSurface.toComposeInt()),
             tonalSurface = Color(t.tonalSurface.toComposeInt()),
             glassyPlateColor = Color(t.glassyPlateSurface.toComposeInt()).copy(alpha = t.glassyPlateAlpha),
             inkPrimary = Color(t.inkPrimary.toComposeInt()),
             inkSecondary = Color(t.inkSecondary.toComposeInt()),
+            inkTertiary = Color(t.inkTertiary.toComposeInt()),
             inkOnSheet = Color(t.inkOnSheet.toComposeInt()),
             inkSecondaryOnSheet = Color(t.inkSecondaryOnSheet.toComposeInt()),
             accentFill = Color(t.accentFill.toComposeInt()),
@@ -122,29 +137,41 @@ data class SkaldaComposePalette(
             onAccentContainer = Color(t.onAccentContainer.toComposeInt()),
             accentText = Color(t.accentText.toComposeInt()),
             borderSubtle = Color(t.borderSubtleRgb.toComposeInt()).copy(alpha = t.borderSubtleAlpha),
+            divider = Color(t.borderSubtleRgb.toComposeInt()).copy(alpha = t.dividerAlpha),
+            hoverOverlay = Color(t.hoverOverlayRgb.toComposeInt()).copy(alpha = t.hoverAlpha),
+            pressedOverlay = Color(t.hoverOverlayRgb.toComposeInt()).copy(alpha = t.pressedAlpha),
             dangerFill = Color(t.dangerFill.toComposeInt()),
             onDangerFill = Color(t.onDangerFill.toComposeInt()),
             dangerText = Color(t.dangerText.toComposeInt()),
             successFill = Color(t.successFill.toComposeInt()),
             onSuccessFill = Color(t.onSuccessFill.toComposeInt()),
             warningFill = Color(t.warningFill.toComposeInt()),
-            onWarningFill = Color(t.onWarningFill.toComposeInt())
+            onWarningFill = Color(t.onWarningFill.toComposeInt()),
+            offlineFill = Color(t.offlineFill.toComposeInt()),
+            onOfflineFill = Color(t.onOfflineFill.toComposeInt()),
+            syncedFill = Color(t.syncedFill.toComposeInt()),
+            onSyncedFill = Color(t.onSyncedFill.toComposeInt())
         )
     }
 }
 
 val LocalSkaldaPalette = staticCompositionLocalOf {
     SkaldaComposePalette.fromTokens(
-        AdaptiveContrastEngine.buildThemeTokens("#4F8CFF", isDark = false, disableTransparency = false)
+        AdaptiveContrastEngine.buildThemeTokens(
+            accentHex = ConceptATokens.DefaultAccent.lightFill.toHex(),
+            isDark = false,
+            disableTransparency = false
+        )
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SkaldaTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
-    useDynamicColor: Boolean = true,
+    useDynamicColor: Boolean = false,
     disableTransparency: Boolean = false,
-    accentHex: String = "#4F8CFF",
+    accentHex: String = ConceptATokens.DefaultAccent.lightFill.toHex(),
     content: @Composable () -> Unit
 ) {
     val systemDark = isSystemInDarkTheme()
@@ -179,38 +206,45 @@ fun SkaldaTheme(
         val borderOpaque = Color(
             ColorSpace.compositeOver(
                 palette.tokens.borderSubtleRgb,
-                (palette.tokens.borderSubtleAlpha * 2.4).coerceAtMost(0.35),
+                (palette.tokens.borderSubtleAlpha * 2.2).coerceAtMost(0.35),
                 palette.tokens.cardSurface
             ).toComposeInt()
         )
+        val scrimColor = Color(ConceptATokens.Dark.windowBackdrop.toComposeInt()).copy(alpha = 0.56f)
         if (palette.isDark) {
             darkColorScheme(
                 primary = palette.accentFill,
                 onPrimary = palette.onAccentFill,
                 primaryContainer = palette.accentContainer,
                 onPrimaryContainer = palette.onAccentContainer,
+                inversePrimary = ConceptATokens.findAccentPreset(effectiveSeedHex)?.lightFill
+                    ?.let { Color(it.toComposeInt()) } ?: palette.accentFill,
                 secondary = palette.accentText,
-                onSecondary = palette.canvasBg,
+                onSecondary = palette.onAccentFill,
                 secondaryContainer = palette.tonalSurface,
                 onSecondaryContainer = palette.inkPrimary,
                 tertiary = palette.accentText,
-                onTertiary = palette.canvasBg,
+                onTertiary = palette.onAccentFill,
                 tertiaryContainer = palette.tonalSurface,
                 onTertiaryContainer = palette.inkPrimary,
                 background = palette.canvasBg,
                 onBackground = palette.inkPrimary,
                 surface = palette.cardSurface,
                 onSurface = palette.inkPrimary,
-                surfaceVariant = palette.tonalSurface,
+                surfaceVariant = palette.recessedWell,
                 onSurfaceVariant = palette.inkSecondary,
+                surfaceTint = Color.Transparent,
+                inverseSurface = Color(ConceptATokens.Light.sheet.toComposeInt()),
+                inverseOnSurface = Color(ConceptATokens.Light.inkPrimary.toComposeInt()),
                 surfaceContainerLowest = palette.canvasBg,
                 surfaceContainerLow = palette.sheetSurface,
                 surfaceContainer = palette.cardSurface,
                 surfaceContainerHigh = palette.elevatedMenuSurface,
                 surfaceContainerHighest = palette.tonalSurface,
-                outline = palette.inkSecondary,
+                outline = palette.inkTertiary,
                 outlineVariant = borderOpaque,
-                error = palette.dangerText,
+                scrim = scrimColor,
+                error = palette.dangerFill,
                 onError = palette.onDangerFill,
                 errorContainer = palette.dangerFill,
                 onErrorContainer = palette.onDangerFill
@@ -221,28 +255,34 @@ fun SkaldaTheme(
                 onPrimary = palette.onAccentFill,
                 primaryContainer = palette.accentContainer,
                 onPrimaryContainer = palette.onAccentContainer,
+                inversePrimary = ConceptATokens.findAccentPreset(effectiveSeedHex)?.darkFill
+                    ?.let { Color(it.toComposeInt()) } ?: palette.accentFill,
                 secondary = palette.accentText,
-                onSecondary = palette.cardSurface,
+                onSecondary = palette.onAccentFill,
                 secondaryContainer = palette.tonalSurface,
                 onSecondaryContainer = palette.inkPrimary,
                 tertiary = palette.accentText,
-                onTertiary = palette.cardSurface,
+                onTertiary = palette.onAccentFill,
                 tertiaryContainer = palette.tonalSurface,
                 onTertiaryContainer = palette.inkPrimary,
                 background = palette.canvasBg,
                 onBackground = palette.inkPrimary,
                 surface = palette.cardSurface,
                 onSurface = palette.inkPrimary,
-                surfaceVariant = palette.tonalSurface,
+                surfaceVariant = palette.recessedWell,
                 onSurfaceVariant = palette.inkSecondary,
-                surfaceContainerLowest = palette.cardSurface,
+                surfaceTint = Color.Transparent,
+                inverseSurface = Color(ConceptATokens.Dark.sheet.toComposeInt()),
+                inverseOnSurface = Color(ConceptATokens.Dark.inkPrimary.toComposeInt()),
+                surfaceContainerLowest = palette.sheetSurface,
                 surfaceContainerLow = palette.canvasBg,
                 surfaceContainer = palette.cardSurface,
                 surfaceContainerHigh = palette.elevatedMenuSurface,
                 surfaceContainerHighest = palette.tonalSurface,
-                outline = palette.inkSecondary,
+                outline = palette.inkTertiary,
                 outlineVariant = borderOpaque,
-                error = palette.dangerText,
+                scrim = scrimColor,
+                error = palette.dangerFill,
                 onError = palette.onDangerFill,
                 errorContainer = palette.dangerFill,
                 onErrorContainer = palette.onDangerFill
@@ -250,7 +290,22 @@ fun SkaldaTheme(
         }
     }
 
-    CompositionLocalProvider(LocalSkaldaPalette provides palette) {
+    val textSelectionColors = remember(palette) {
+        TextSelectionColors(
+            handleColor = palette.accentFill,
+            backgroundColor = palette.accentFill.copy(alpha = if (palette.isDark) 0.30f else 0.22f)
+        )
+    }
+
+    val rippleConfig = remember(palette) {
+        RippleConfiguration(color = palette.accentFill)
+    }
+
+    CompositionLocalProvider(
+        LocalSkaldaPalette provides palette,
+        LocalTextSelectionColors provides textSelectionColors,
+        LocalRippleConfiguration provides rippleConfig
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             content = content
@@ -259,20 +314,171 @@ fun SkaldaTheme(
 }
 
 /**
- * One UI 9.5 squircle grouped island card (26dp soft squircle corners, pure tonal layer separation
- * with zero harsh 1dp perimeter border).
+ * Concept A calibrated Material 3 Switch (zero default Material purple/blue bleed).
+ */
+@Composable
+fun SkaldaSwitch(
+    checked: Boolean,
+    onCheckedChange: ((Boolean) -> Unit)?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    val palette = LocalSkaldaPalette.current
+    Switch(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        enabled = enabled,
+        modifier = modifier,
+        colors = SwitchDefaults.colors(
+            checkedThumbColor = palette.onAccentFill,
+            checkedTrackColor = palette.accentFill,
+            checkedBorderColor = Color.Transparent,
+            uncheckedThumbColor = palette.inkSecondary,
+            uncheckedTrackColor = palette.recessedWell,
+            uncheckedBorderColor = palette.inkTertiary.copy(alpha = 0.55f),
+            disabledCheckedThumbColor = palette.onAccentFill.copy(alpha = 0.5f),
+            disabledCheckedTrackColor = palette.accentFill.copy(alpha = 0.4f),
+            disabledUncheckedThumbColor = palette.inkTertiary.copy(alpha = 0.45f),
+            disabledUncheckedTrackColor = palette.recessedWell.copy(alpha = 0.5f)
+        )
+    )
+}
+
+/**
+ * Concept A calibrated Material 3 Checkbox (supports page-harmonized accents on colored papers).
+ */
+@Composable
+fun SkaldaCheckbox(
+    checked: Boolean,
+    onCheckedChange: ((Boolean) -> Unit)?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    accentColor: Color = LocalSkaldaPalette.current.accentFill,
+    checkmarkColor: Color = LocalSkaldaPalette.current.onAccentFill,
+    uncheckedColor: Color = LocalSkaldaPalette.current.inkSecondary
+) {
+    Checkbox(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        enabled = enabled,
+        modifier = modifier,
+        colors = CheckboxDefaults.colors(
+            checkedColor = accentColor,
+            checkmarkColor = checkmarkColor,
+            uncheckedColor = uncheckedColor,
+            disabledCheckedColor = accentColor.copy(alpha = 0.45f),
+            disabledUncheckedColor = uncheckedColor.copy(alpha = 0.45f)
+        )
+    )
+}
+
+/**
+ * Concept A calibrated Material 3 RadioButton.
+ */
+@Composable
+fun SkaldaRadioButton(
+    selected: Boolean,
+    onClick: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    val palette = LocalSkaldaPalette.current
+    RadioButton(
+        selected = selected,
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier,
+        colors = RadioButtonDefaults.colors(
+            selectedColor = palette.accentFill,
+            unselectedColor = palette.inkSecondary,
+            disabledSelectedColor = palette.accentFill.copy(alpha = 0.45f),
+            disabledUnselectedColor = palette.inkTertiary.copy(alpha = 0.45f)
+        )
+    )
+}
+
+/**
+ * Concept A calibrated Material 3 Slider.
+ */
+@Composable
+fun SkaldaSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    valueRange: ClosedFloatingPointRange<Float> = 0f..1f
+) {
+    val palette = LocalSkaldaPalette.current
+    Slider(
+        value = value,
+        onValueChange = onValueChange,
+        enabled = enabled,
+        valueRange = valueRange,
+        modifier = modifier,
+        colors = SliderDefaults.colors(
+            thumbColor = palette.accentFill,
+            activeTrackColor = palette.accentFill,
+            inactiveTrackColor = palette.recessedWell,
+            activeTickColor = palette.onAccentFill,
+            inactiveTickColor = palette.inkTertiary
+        )
+    )
+}
+
+/**
+ * Concept A calibrated Material 3 OutlinedTextField colors (warm recessed well + active accent focus ring).
+ */
+@Composable
+fun skaldaOutlinedTextFieldColors(): TextFieldColors {
+    val palette = LocalSkaldaPalette.current
+    return OutlinedTextFieldDefaults.colors(
+        focusedTextColor = palette.inkPrimary,
+        unfocusedTextColor = palette.inkPrimary,
+        disabledTextColor = palette.inkTertiary,
+        cursorColor = palette.accentFill,
+        errorCursorColor = palette.dangerFill,
+        focusedBorderColor = palette.accentFill,
+        unfocusedBorderColor = palette.borderSubtle,
+        errorBorderColor = palette.dangerFill,
+        focusedLabelColor = palette.accentText,
+        unfocusedLabelColor = palette.inkSecondary,
+        errorLabelColor = palette.dangerText,
+        focusedPlaceholderColor = palette.inkTertiary,
+        unfocusedPlaceholderColor = palette.inkTertiary,
+        focusedLeadingIconColor = palette.accentText,
+        unfocusedLeadingIconColor = palette.inkSecondary,
+        focusedTrailingIconColor = palette.accentText,
+        unfocusedTrailingIconColor = palette.inkSecondary,
+        focusedContainerColor = palette.recessedWell,
+        unfocusedContainerColor = palette.recessedWell,
+        errorContainerColor = palette.recessedWell
+    )
+}
+
+/**
+ * One UI 9.5 squircle grouped island card (26dp soft squircle corners; clean matte border when
+ * `DisableTransparency` is enabled for crisp layer separation).
  */
 @Composable
 fun OneUiSquircleIsland(
     modifier: Modifier = Modifier,
     containerColor: Color = LocalSkaldaPalette.current.cardSurface,
+    cornerRadius: Dp = 26.dp,
+    border: BorderStroke? = null,
     contentPadding: PaddingValues = PaddingValues(vertical = 8.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val palette = LocalSkaldaPalette.current
+    val resolvedBorder = border ?: if (palette.disableTransparency) {
+        BorderStroke(1.dp, palette.borderSubtle)
+    } else {
+        null
+    }
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(26.dp),
+        shape = RoundedCornerShape(cornerRadius),
         color = containerColor,
+        border = resolvedBorder,
         tonalElevation = 0.dp
     ) {
         Column(
@@ -283,7 +489,7 @@ fun OneUiSquircleIsland(
 }
 
 /**
- * One UI 9 Collapsible Expanded Header (occupies upper viewing area, smoothly collapses on scroll).
+ * One UI 9.5 Collapsible Expanded Header (occupies upper viewing area, smoothly collapses on scroll).
  */
 @Composable
 fun OneUiCollapsibleHeader(
@@ -340,7 +546,7 @@ fun OneUiCollapsibleHeader(
 }
 
 /**
- * One UI 9 section title above a squircle island.
+ * One UI 9.5 section title above a squircle island.
  */
 @Composable
 fun OneUiSectionHeader(
@@ -360,7 +566,7 @@ fun OneUiSectionHeader(
 }
 
 /**
- * One UI 9 circular 48dp tonal icon button with guaranteed contrast.
+ * One UI 9.5 48dp tonal icon button with concentric corner option and guaranteed contrast.
  */
 @Composable
 fun OneUiTonalIconButton(
@@ -369,23 +575,29 @@ fun OneUiTonalIconButton(
     onClick: () -> Unit,
     enabled: Boolean = true,
     active: Boolean = false,
+    cornerRadius: Dp? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalSkaldaPalette.current
+    val shape = if (cornerRadius != null) RoundedCornerShape(cornerRadius) else CircleShape
     val bg = when {
         active -> palette.accentContainer
         else -> palette.tonalSurface
     }
     val fg = when {
-        !enabled -> palette.inkSecondary.copy(alpha = 0.45f)
+        !enabled -> palette.inkTertiary.copy(alpha = 0.55f)
         active -> palette.onAccentContainer
         else -> palette.inkPrimary
     }
     Box(
         modifier = modifier
             .size(48.dp)
-            .clip(CircleShape)
+            .clip(shape)
             .background(bg)
+            .then(
+                if (palette.disableTransparency) Modifier.border(1.dp, palette.borderSubtle, shape)
+                else Modifier
+            )
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -408,7 +620,8 @@ fun SkaldaPrimaryButton(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
     enabled: Boolean = true,
-    isDanger: Boolean = false
+    isDanger: Boolean = false,
+    cornerRadius: Dp = 14.dp
 ) {
     val palette = LocalSkaldaPalette.current
     val container = if (isDanger) palette.dangerFill else palette.accentFill
@@ -416,12 +629,12 @@ fun SkaldaPrimaryButton(
     Button(
         onClick = onClick,
         enabled = enabled,
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(cornerRadius),
         colors = ButtonDefaults.buttonColors(
             containerColor = container,
             contentColor = contentColor,
             disabledContainerColor = palette.tonalSurface,
-            disabledContentColor = palette.inkSecondary.copy(alpha = 0.55f)
+            disabledContentColor = palette.inkTertiary
         ),
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
         modifier = modifier.defaultMinSize(minHeight = 48.dp)
@@ -450,16 +663,19 @@ fun SkaldaTonalButton(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
     enabled: Boolean = true,
-    isDangerText: Boolean = false
+    isDangerText: Boolean = false,
+    containerColor: Color = LocalSkaldaPalette.current.tonalSurface,
+    cornerRadius: Dp = 14.dp
 ) {
     val palette = LocalSkaldaPalette.current
     val fg = if (isDangerText) palette.dangerText else palette.inkPrimary
     Surface(
         onClick = onClick,
         enabled = enabled,
-        shape = RoundedCornerShape(20.dp),
-        color = palette.tonalSurface,
-        contentColor = if (enabled) fg else palette.inkSecondary.copy(alpha = 0.55f),
+        shape = RoundedCornerShape(cornerRadius),
+        color = containerColor,
+        contentColor = if (enabled) fg else palette.inkTertiary,
+        border = if (palette.disableTransparency) BorderStroke(1.dp, palette.borderSubtle) else null,
         modifier = modifier.defaultMinSize(minHeight = 48.dp)
     ) {
         Row(
@@ -493,20 +709,21 @@ fun SkaldaSelectablePill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    cornerRadius: Dp = 14.dp
 ) {
     val palette = LocalSkaldaPalette.current
     val bg = if (selected) palette.accentContainer else palette.tonalSurface
     val fg = if (selected) palette.onAccentContainer else palette.inkPrimary
-    val stroke = if (selected) palette.accentText.copy(alpha = 0.45f) else palette.borderSubtle
+    val stroke = if (selected) palette.accentFill.copy(alpha = 0.55f) else palette.borderSubtle
 
     Surface(
         onClick = onClick,
         enabled = enabled,
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(cornerRadius),
         color = bg,
-        contentColor = if (enabled) fg else palette.inkSecondary.copy(alpha = 0.5f),
-        border = if (selected) BorderStroke(1.2.dp, stroke) else null,
+        contentColor = if (enabled) fg else palette.inkTertiary,
+        border = if (selected || palette.disableTransparency) BorderStroke(1.dp, stroke) else null,
         modifier = modifier.defaultMinSize(minHeight = 48.dp)
     ) {
         Row(
@@ -531,7 +748,7 @@ fun SkaldaSelectablePill(
 }
 
 /**
- * Subtle horizontal divider inside One UI 9 squircle islands.
+ * Subtle horizontal divider inside One UI 9.5 squircle islands.
  */
 @Composable
 fun OneUiIslandDivider(startIndent: Dp = 16.dp) {
@@ -539,12 +756,14 @@ fun OneUiIslandDivider(startIndent: Dp = 16.dp) {
     HorizontalDivider(
         modifier = Modifier.padding(start = startIndent, end = 16.dp),
         thickness = 0.8.dp,
-        color = palette.borderSubtle
+        color = palette.divider
     )
 }
 
 /**
- * One UI 9 Glassy Bottom Navigation Capsule Bar with safe `navigationBarsPadding()` + `12.dp` clearance.
+ * One UI 9.5 Glassy Bottom Navigation Capsule Bar with Concept A warm rail plate (`#E1D8CB` 84% Light /
+ * `#2A241F` 84% Dark, 100% opaque matte `#DFD6C9` / `#241F1B` when `DisableTransparency` is active),
+ * 1dp tonal rim, concentric inner spacing, and safe `navigationBarsPadding()` + `12.dp` clearance.
  */
 @Composable
 fun OneUiGlassyBottomBar(
@@ -553,18 +772,25 @@ fun OneUiGlassyBottomBar(
     content: @Composable RowScope.() -> Unit
 ) {
     val palette = LocalSkaldaPalette.current
-    val shape = RoundedCornerShape(30.dp)
-    val bgColor = if (disableTransparency) {
-        palette.tonalSurface
+    val outerRadius = 30.dp
+    val shape = RoundedCornerShape(outerRadius)
+    val bgColor = if (palette.isDark) {
+        palette.elevatedMenuSurface.copy(alpha = if (disableTransparency) 1.0f else 0.88f)
     } else {
         palette.glassyPlateColor
+    }
+    val rimColor = if (disableTransparency && palette.isDark) {
+        palette.borderSubtle.copy(alpha = 0.18f)
+    } else {
+        palette.borderSubtle
     }
     Box(
         modifier = modifier
             .navigationBarsPadding()
             .padding(horizontal = 18.dp, vertical = 12.dp)
-            .skaldaAmbientShadow(isDark = palette.isDark, cornerRadius = 30.dp, offsetY = 5.dp, blurRadius = 18.dp)
+            .skaldaAmbientShadow(isDark = palette.isDark, cornerRadius = outerRadius, offsetY = 5.dp, blurRadius = 18.dp)
             .clip(shape)
+            .border(1.dp, rimColor, shape)
     ) {
         Box(
             modifier = Modifier
@@ -572,7 +798,7 @@ fun OneUiGlassyBottomBar(
                 .then(
                     if (!disableTransparency && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                         Modifier.graphicsLayer {
-                            renderEffect = RenderEffect.createBlurEffect(28f, 28f, Shader.TileMode.CLAMP)
+                            renderEffect = RenderEffect.createBlurEffect(18f, 18f, Shader.TileMode.CLAMP)
                                 .asComposeRenderEffect()
                         }
                     } else {
@@ -631,7 +857,7 @@ fun Modifier.skaldaAmbientShadow(
 }
 
 /**
- * Compact 8dp green status dot overlaid on P2P / Nearby icons whenever a live session or shared section is active.
+ * Compact 8dp Concept A semantic Live status dot overlaid on P2P / Nearby icons whenever a live session is active.
  */
 @Composable
 fun BoxScope.P2PActiveStatusDot(
@@ -661,19 +887,19 @@ data class TabletIndexTabModel(
     val isRemote: Boolean = false,
     val isSelected: Boolean,
     val spineColor: Color,
+    val hoverSpineColor: Color = spineColor,
     val inkColor: Color,
     val secondaryInkColor: Color
 )
 
 /**
- * One UI 9.5 + Skalda Desktop Index Card Stack («Картотека») for Tablet / Fold / Samsung DeX,
- * incorporating Windows commit `5776b3e` refinements:
- * - Shared X-bounds (`ΔX = 0.dp`) with `ContentSheet` inside `WorkArea`
- * - Overlapping card stack (`-6.dp` horizontal overlap) with soft lateral overlap shadows between adjacent
- *   uncolored inactive spines and a downward contact occlusion shadow above `ContentSheet`
- * - Cleanly scaled `14.dp` remote network badge alongside the emoji without clipping or squeezing
- * - Close button (`×`) uses its own dedicated `MutableInteractionSource` so hovering/pressing the tab spine
- *   never highlights the `×` button unless the user interacts directly with `×`.
+ * Concept A + One UI 9.5 Index Card Stack («Картотека») for Tablet / Fold / Samsung DeX:
+ * - Invariant 1: Shared X-bounds (`ΔX = 0.dp`) with `ContentSheet` inside `WorkArea`; Tab 0 flush when active.
+ * - Invariant 2: Active coverless spine is byte-identical to `ContentSheet` with zero bottom line/shadow/border.
+ * - Invariant 3: Isolated single-tab hover/press using per-tab `hoverSpineColor` (`#F6F1E9`/`#241E1A` or tinted
+ *   paper hover) and dedicated `MutableInteractionSource` on `×` close button with concentric inner pill radius.
+ * - Adjacent inactive spines separate via soft lateral overlap shadow (`0.09` Light / `0.26` Dark) and
+ *   bottom contact occlusion shadow (`0.12` Light / `0.24` Dark), zero flat `1dp` dividers.
  */
 @Composable
 fun TabletIndexCardStrip(
@@ -689,6 +915,8 @@ fun TabletIndexCardStrip(
 ) {
     val palette = LocalSkaldaPalette.current
     val spineShape = remember { TabletIndexCardGeometry.spineShape() }
+    val closeBtnRadius = remember { concentricInnerRadius(TabletIndexCardGeometry.spineTopCornerRadius, 5.dp) }
+    val newTabBtnRadius = remember { concentricInnerRadius(TabletIndexCardGeometry.spineTopCornerRadius, 4.dp) }
     val selectedIdx = remember(tabs) { tabs.indexOfFirst { it.isSelected } }
 
     Box(
@@ -733,17 +961,23 @@ fun TabletIndexCardStrip(
                 }
                 val effectiveSpineBg = when {
                     tab.isSelected -> tab.spineColor
-                    isTabHovered || isTabPressed -> palette.cardSurface
+                    isTabHovered || isTabPressed -> tab.hoverSpineColor
                     else -> tab.spineColor
                 }
 
                 val drawLeftEdgeShadow = isRightNeighborOfActive || isInactiveOverlap
-                val leftEdgeAlpha = when {
-                    isRightNeighborOfActive -> if (palette.isDark) 0.30f else 0.14f
-                    else -> if (palette.isDark) 0.18f else 0.09f
+                val baseSideAlpha = if (palette.isDark) {
+                    TabletIndexCardGeometry.OVERLAP_SIDE_ALPHA_DARK
+                } else {
+                    TabletIndexCardGeometry.OVERLAP_SIDE_ALPHA_LIGHT
                 }
-                val rightEdgeAlpha = if (palette.isDark) 0.28f else 0.13f
-                val bottomContactAlpha = if (palette.isDark) 0.28f else 0.12f
+                val leftEdgeAlpha = if (isRightNeighborOfActive) (baseSideAlpha * 1.2f).coerceAtMost(0.32f) else baseSideAlpha
+                val rightEdgeAlpha = (baseSideAlpha * 1.15f).coerceAtMost(0.30f)
+                val bottomContactAlpha = if (palette.isDark) {
+                    TabletIndexCardGeometry.OVERLAP_BOTTOM_CONTACT_DARK
+                } else {
+                    TabletIndexCardGeometry.OVERLAP_BOTTOM_CONTACT_LIGHT
+                }
 
                 Box(
                     modifier = Modifier
@@ -790,7 +1024,7 @@ fun TabletIndexCardStrip(
                                 )
                             }
 
-                            // Full-width bottom contact occlusion shadow where `ContentSheet` sits over inactive spines
+                            // Full-width bottom contact occlusion shadow ONLY on inactive spines (zero seam on active spine!)
                             if (!tab.isSelected) {
                                 val shadowHeightPx = 8.dp.toPx()
                                 val bottomY = TabletIndexCardGeometry.visibleTabHeight.toPx()
@@ -869,7 +1103,7 @@ fun TabletIndexCardStrip(
                             Box(
                                 modifier = Modifier
                                     .size(32.dp)
-                                    .clip(CircleShape)
+                                    .clip(RoundedCornerShape(closeBtnRadius))
                                     .background(closeBg)
                                     .clickable(
                                         interactionSource = closeInteraction,
@@ -889,18 +1123,23 @@ fun TabletIndexCardStrip(
                 }
             }
 
-            // Compact One UI 9.5 tonal `+` button inside the upper 42.dp strip (40dp target inside 42dp strip)
+            // Concentric One UI 9.5 tonal `+` button inside the upper 42.dp strip
             Box(
                 modifier = Modifier
                     .height(TabletIndexCardGeometry.visibleTabHeight)
                     .padding(start = 10.dp, end = 6.dp),
                 contentAlignment = Alignment.Center
             ) {
+                val addShape = RoundedCornerShape(newTabBtnRadius)
                 Box(
                     modifier = Modifier
                         .size(36.dp)
-                        .clip(CircleShape)
+                        .clip(addShape)
                         .background(palette.tonalSurface)
+                        .then(
+                            if (palette.disableTransparency) Modifier.border(1.dp, palette.borderSubtle, addShape)
+                            else Modifier
+                        )
                         .clickable(onClick = onNewTab),
                     contentAlignment = Alignment.Center
                 ) {
@@ -917,18 +1156,18 @@ fun TabletIndexCardStrip(
 }
 
 /**
- * Procedural paper grain overlay across page surface (uses theme-adaptive ink, zero hardcoded White/Black).
+ * Procedural paper grain overlay across page surface (Concept A default off; capped at 2.2% Light / 1.8% Dark).
  */
 @Composable
 fun PaperTextureOverlay(
     enabled: Boolean,
     isDark: Boolean,
-    intensity: Float = 0.04f,
+    intensity: Float = LocalSkaldaPalette.current.tokens.paperGrainOpacity,
     modifier: Modifier = Modifier
 ) {
     if (!enabled) return
     val palette = LocalSkaldaPalette.current
-    val dotColor = palette.inkPrimary.copy(alpha = if (isDark) intensity * 0.85f else intensity)
+    val dotColor = palette.inkPrimary.copy(alpha = intensity.coerceIn(0.008f, 0.030f))
     Canvas(modifier = modifier.fillMaxSize()) {
         val rng = Random(42)
         val step = 20f

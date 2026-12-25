@@ -42,6 +42,8 @@ import com.skalda.core.designsystem.OneUiSquircleIsland
 import com.skalda.core.designsystem.OneUiTonalIconButton
 import com.skalda.core.designsystem.SkaldaPrimaryButton
 import com.skalda.core.designsystem.SkaldaSelectablePill
+import com.skalda.core.designsystem.concentricInnerRadius
+import com.skalda.core.designsystem.skaldaOutlinedTextFieldColors
 import com.skalda.core.designsystem.R as DsR
 import com.skalda.core.p2p.P2PConnectUri
 import com.skalda.core.p2p.P2PQrPayload
@@ -247,7 +249,8 @@ fun QrPairingBottomSheet(
                     label = { Text(stringResource(DsR.string.p2p_paste_link_label)) },
                     singleLine = true,
                     isError = parseError,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(concentricInnerRadius(28.dp, 14.dp)),
+                    colors = skaldaOutlinedTextFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
                 if (parseError) {

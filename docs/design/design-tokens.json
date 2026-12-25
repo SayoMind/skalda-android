@@ -1,0 +1,225 @@
+{
+  "$schema": "https://skalda.local/schemas/design-tokens.v1.json",
+  "format": "skalda-design-tokens",
+  "version": 1,
+  "concept": {
+    "id": "concept-a",
+    "name": "Warm Tactile Paper & Index Stack",
+    "nameRu": "Тактильная картотека",
+    "platforms": ["windows-winui3", "android-compose-oneui95"]
+  },
+  "surfaces": {
+    "light": {
+      "windowBackdrop": { "hex": "#E9E2D7", "oklch": [0.916, 0.015, 78] },
+      "windowBackdropGradient": ["#ECE5DA", "#E2D9CB"],
+      "activityRailPlate": {
+        "glass": { "hex": "#E1D8CB", "alpha": 0.84, "blurPx": 18, "oklch": [0.882, 0.017, 76] },
+        "matte": { "hex": "#DFD6C9", "alpha": 1.0, "blurPx": 0, "oklch": [0.876, 0.017, 76] }
+      },
+      "inactiveTabSpine": { "hex": "#F1EBE1", "oklch": [0.942, 0.013, 80] },
+      "inactiveTabHover": { "hex": "#F6F1E9", "oklch": [0.959, 0.010, 82] },
+      "activeContentSheet": { "hex": "#FAF7F1", "oklch": [0.976, 0.008, 84] },
+      "elevatedCard": { "hex": "#F3EDE3", "oklch": [0.948, 0.012, 80] },
+      "recessedWell": { "hex": "#EFE8DC", "oklch": [0.933, 0.014, 79] },
+      "inkPrimary": { "hex": "#241E1A", "oklch": [0.235, 0.016, 55], "contrastOnSheet": 15.4 },
+      "inkSecondary": { "hex": "#635A52", "oklch": [0.475, 0.016, 60], "contrastOnSheet": 6.3 },
+      "inkTertiary": { "hex": "#7B7066", "oklch": [0.555, 0.016, 60], "contrastOnSheet": 4.6 },
+      "railBorder": { "hex": "#362A20", "alphaGlass": 0.10, "alphaMatte": 0.14 },
+      "divider": { "hex": "#362A20", "alpha": 0.10 },
+      "hoverFill": { "hex": "#362A20", "alpha": 0.088 },
+      "pressedFill": { "hex": "#362A20", "alpha": 0.135 },
+      "blockHover": { "hex": "#362A20", "alpha": 0.052 },
+      "paperGrainOpacity": 0.022
+    },
+    "dark": {
+      "windowBackdrop": { "hex": "#14110F", "oklch": [0.178, 0.008, 52] },
+      "windowBackdropGradient": ["#201A16", "#14110F"],
+      "activityRailPlate": {
+        "glass": { "hex": "#2A241F", "alpha": 0.84, "blurPx": 18, "oklch": [0.242, 0.011, 55] },
+        "matte": { "hex": "#241F1B", "alpha": 1.0, "blurPx": 0, "oklch": [0.240, 0.011, 55] }
+      },
+      "inactiveTabSpine": { "hex": "#1D1815", "oklch": [0.214, 0.010, 54] },
+      "inactiveTabHover": { "hex": "#241E1A", "oklch": [0.238, 0.011, 55] },
+      "activeContentSheet": { "hex": "#25201C", "oklch": [0.249, 0.011, 56] },
+      "elevatedCard": { "hex": "#2F2924", "oklch": [0.286, 0.012, 58] },
+      "recessedWell": { "hex": "#1B1714", "oklch": [0.206, 0.009, 53] },
+      "inkPrimary": { "hex": "#EDE6DC", "oklch": [0.915, 0.010, 78], "contrastOnSheet": 13.0 },
+      "inkSecondary": { "hex": "#B2A89C", "oklch": [0.715, 0.012, 72], "contrastOnSheet": 6.9 },
+      "inkTertiary": { "hex": "#968C81", "oklch": [0.635, 0.013, 68], "contrastOnSheet": 4.9 },
+      "railBorder": { "hex": "#F5E7D4", "alphaGlass": 0.10, "alphaMatte": 0.13 },
+      "divider": { "hex": "#F5E7D4", "alpha": 0.09 },
+      "hoverFill": { "hex": "#F5E7D4", "alpha": 0.105 },
+      "pressedFill": { "hex": "#F5E7D4", "alpha": 0.155 },
+      "blockHover": { "hex": "#F5E7D4", "alpha": 0.06 },
+      "paperGrainOpacity": 0.018
+    }
+  },
+  "accents": {
+    "defaultId": "cranberry",
+    "customSeedRule": {
+      "neutralChromaThreshold": 0.008,
+      "neutralFallbackHue": 55,
+      "neutralFallbackChroma": 0.022,
+      "maxChromaLight": 0.148,
+      "maxChromaDark": 0.138,
+      "minContrastOnSheet": 5.1,
+      "minContrastOnFill": 4.8,
+      "softAlphaLight": 0.11,
+      "softAlphaDark": 0.16
+    },
+    "usageRules": {
+      "do": ["primaryCta", "checkedCheckbox", "toggleSwitch", "sliderTrack", "focusRing", "activeTreeRow", "quoteAccentBar", "slashSelectedItem"],
+      "dont": ["fullSheetBackground", "bodyProseText", "inactiveRailIcons", "p2pSemanticStatuses", "allCardBorders"]
+    },
+    "presets": [
+      { "id": "cranberry", "name": "Cranberry", "nameRu": "Клюква", "hue": 18, "light": { "hex": "#B3434E", "oklch": [0.540, 0.145, 18], "onAccent": "#FAF7F1", "contrast": 5.1 }, "dark": { "hex": "#DB7177", "oklch": [0.671, 0.132, 18], "onAccent": "#1A1412", "contrast": 5.1 } },
+      { "id": "rowan", "name": "Rowan", "nameRu": "Калина", "hue": 38, "light": { "hex": "#AE4B2B", "oklch": [0.537, 0.138, 38], "onAccent": "#FAF7F1", "contrast": 5.1 }, "dark": { "hex": "#D77759", "oklch": [0.669, 0.128, 38], "onAccent": "#1A1412", "contrast": 5.1 } },
+      { "id": "ochre", "name": "Ochre", "nameRu": "Охра", "hue": 74, "light": { "hex": "#915F00", "oklch": [0.528, 0.115, 74], "onAccent": "#FAF7F1", "contrast": 5.1 }, "dark": { "hex": "#BD8734", "oklch": [0.661, 0.118, 74], "onAccent": "#1A1412", "contrast": 5.1 } },
+      { "id": "moss", "name": "Pine Moss", "nameRu": "Хвойный мох", "hue": 152, "light": { "hex": "#2E7747", "oklch": [0.512, 0.106, 152], "onAccent": "#FAF7F1", "contrast": 5.1 }, "dark": { "hex": "#58A06D", "oklch": [0.643, 0.105, 152], "onAccent": "#1A1412", "contrast": 5.1 } },
+      { "id": "ladoga", "name": "Fjord Teal", "nameRu": "Ладога", "hue": 196, "light": { "hex": "#007577", "oklch": [0.511, 0.102, 196], "onAccent": "#FAF7F1", "contrast": 5.2 }, "dark": { "hex": "#2AA0A1", "oklch": [0.645, 0.100, 196], "onAccent": "#1A1412", "contrast": 5.1 } },
+      { "id": "slate", "name": "Storm Slate", "nameRu": "Сланец", "hue": 252, "light": { "hex": "#356CA6", "oklch": [0.521, 0.110, 252], "onAccent": "#FAF7F1", "contrast": 5.1 }, "dark": { "hex": "#5F95CF", "oklch": [0.656, 0.105, 252], "onAccent": "#1A1412", "contrast": 5.1 } },
+      { "id": "plum", "name": "Damson Plum", "nameRu": "Слива", "hue": 322, "light": { "hex": "#8D5496", "oklch": [0.537, 0.118, 322], "onAccent": "#FAF7F1", "contrast": 5.1 }, "dark": { "hex": "#B57DBE", "oklch": [0.668, 0.112, 322], "onAccent": "#1A1412", "contrast": 5.1 } },
+      { "id": "espresso", "name": "Espresso", "nameRu": "Графит", "hue": 55, "light": { "hex": "#75665D", "oklch": [0.523, 0.024, 55], "onAccent": "#FAF7F1", "contrast": 5.1 }, "dark": { "hex": "#9E8E84", "oklch": [0.657, 0.024, 55], "onAccent": "#1A1412", "contrast": 5.1 } }
+    ]
+  },
+  "pageColors": {
+    "harmonyRule": {
+      "complementaryRangeDeg": [135, 225],
+      "complementaryChromaMultiplier": 0.78,
+      "analogousThresholdDeg": 32,
+      "analogousMinDeltaLLight": 0.42,
+      "analogousMinDeltaLDark": 0.44,
+      "minAccentContrastOnTintedSheet": 4.8
+    },
+    "derivation": {
+      "light": { "sheetL": 0.966, "inactiveSpineL": 0.932, "inactiveHoverL": 0.948, "elevatedCardL": 0.936, "codeWellL": 0.918, "primaryInkL": 0.225, "secondaryInkL": 0.465, "borderAlpha": 0.11 },
+      "dark": { "sheetL": 0.285, "inactiveSpineL": 0.232, "inactiveHoverL": 0.258, "elevatedCardL": 0.322, "codeWellL": 0.224, "primaryInkL": 0.922, "secondaryInkL": 0.728, "borderAlpha": 0.11 }
+    },
+    "presets": [
+      { "key": "default", "name": "Warm Cotton", "nameRu": "Тёплая бумага", "seed": "#FAF7F1", "light": { "sheet": "#FAF7F1", "inactiveSpine": "#F1EBE1", "inactiveHover": "#F6F1E9", "elevatedCard": "#F3EDE3", "codeWell": "#EFE8DC", "primaryInk": "#241E1A", "secondaryInk": "#635A52", "borderTint": "#362A20" }, "dark": { "sheet": "#25201C", "inactiveSpine": "#1D1815", "inactiveHover": "#241E1A", "elevatedCard": "#2F2924", "codeWell": "#1B1714", "primaryInk": "#EDE6DC", "secondaryInk": "#B2A89C", "borderTint": "#F5E7D4" } },
+      { "key": "cream", "name": "Parchment", "nameRu": "Пергамент", "seed": "#F3E3C3" },
+      { "key": "sand", "name": "Warm Sand", "nameRu": "Песок", "seed": "#D9C2A0" },
+      { "key": "peach", "name": "Terracotta", "nameRu": "Терракота", "seed": "#F4B89A" },
+      { "key": "rose", "name": "Dusty Rose", "nameRu": "Роза", "seed": "#D8A0A8" },
+      { "key": "lavender", "name": "Lavender", "nameRu": "Лаванда", "seed": "#B9A8E0" },
+      { "key": "sky", "name": "Nordic Mist", "nameRu": "Туман", "seed": "#9CC8EE" },
+      { "key": "ocean", "name": "Deep Fjord", "nameRu": "Ладога", "seed": "#7FB7C2" },
+      { "key": "mint", "name": "Seafoam Mint", "nameRu": "Мята", "seed": "#A8DCC4" },
+      { "key": "sage", "name": "Sage", "nameRu": "Шалфей", "seed": "#B4C7A4" },
+      { "key": "lemon", "name": "Warm Amber", "nameRu": "Янтарь", "seed": "#EEE29A" },
+      { "key": "graphite", "name": "Warm Slate", "nameRu": "Графит", "seed": "#8A8D92" }
+    ]
+  },
+  "semantic": {
+    "p2p": {
+      "live": { "light": "#2A7946", "dark": "#58A56F" },
+      "reconnecting": { "light": "#945F00", "dark": "#C58A35" },
+      "offline": { "light": "#716963", "dark": "#9C948D" },
+      "error": { "light": "#B74443", "dark": "#E9716C" },
+      "synced": { "light": "#007775", "dark": "#31A5A1" }
+    },
+    "presence": [
+      { "id": "ochre", "hue": 74, "light": "#926000", "dark": "#C78D37" },
+      { "id": "cranberry", "hue": 18, "light": "#AC4C53", "dark": "#DE7C80" },
+      { "id": "moss", "hue": 150, "light": "#217A3E", "dark": "#57A96B" },
+      { "id": "slate", "hue": 248, "light": "#206EAF", "dark": "#559EDF" },
+      { "id": "plum", "hue": 316, "light": "#8B569F", "dark": "#BA84CF" },
+      { "id": "terracotta", "hue": 42, "light": "#A9512D", "dark": "#DB815D" }
+    ],
+    "callouts": {
+      "info": { "lightFg": "#2B5F96", "darkFg": "#7EB2E6", "lightBgAlpha": 0.085, "darkBgAlpha": 0.13 },
+      "tip": { "lightFg": "#266E43", "darkFg": "#6BC490", "lightBgAlpha": 0.085, "darkBgAlpha": 0.13 },
+      "warning": { "lightFg": "#8E5B08", "darkFg": "#DFAD5E", "lightBgAlpha": 0.095, "darkBgAlpha": 0.14 },
+      "danger": { "lightFg": "#B74443", "darkFg": "#E9716C", "lightBgAlpha": 0.095, "darkBgAlpha": 0.14 }
+    },
+    "markers": {
+      "amber": { "light": "rgba(218,165,58,0.25)", "dark": "rgba(218,168,72,0.24)" },
+      "moss": { "light": "rgba(58,146,92,0.18)", "dark": "rgba(98,189,136,0.22)" },
+      "rose": { "light": "rgba(182,74,84,0.17)", "dark": "rgba(224,118,123,0.24)" }
+    },
+    "databaseTags": {
+      "gray": "#75665D",
+      "brown": "#9B6A49",
+      "orange": "#B3562D",
+      "yellow": "#9A6C12",
+      "green": "#2E7747",
+      "blue": "#356CA6",
+      "purple": "#8D5496",
+      "pink": "#AD4662",
+      "red": "#B3434E"
+    },
+    "codeSyntax": {
+      "light": { "keyword": "#9C363F", "function": "#8C5B12", "string": "#296E44", "number": "#2D5F94", "commentOpacity": 0.78 },
+      "dark": { "keyword": "#E58A8E", "function": "#DFB06A", "string": "#79C295", "number": "#89B4E2", "commentOpacity": 0.78 }
+    }
+  },
+  "geometry": {
+    "concentricFormula": "max(4, outerRadius - padding)",
+    "windows": {
+      "shellOuterGapDip": 8,
+      "sheetCornerRadiusDip": 10,
+      "tabTopCornerRadiusDip": 10,
+      "innerCornerRadiusDip": 6,
+      "shellPlatePaddingDip": 4,
+      "activityRailWidthDip": 48,
+      "titleBarHeightDip": 60,
+      "tabTailOverlapDip": 16,
+      "minClickTargetDip": 32,
+      "shellIconSlotDip": 36
+    },
+    "androidTablet": {
+      "shellOuterGapDp": 12,
+      "sheetCornerRadiusDp": 20,
+      "tabTopCornerRadiusDp": 16,
+      "innerCornerRadiusDp": 12,
+      "tabTailOverlapDp": 24,
+      "expandedSidebarWidthDp": 292,
+      "collapsedRailWidthDp": 64
+    },
+    "androidPhone": {
+      "sheetCornerRadiusDp": 24,
+      "outerHorizontalGapDp": 7,
+      "outerTopGapDp": 4,
+      "outerBottomGapDp": 6,
+      "bottomCapsuleHeightDp": 56,
+      "minTouchTargetDp": 48
+    }
+  },
+  "shadows": {
+    "indexCardOverlap": {
+      "lightSideAlpha": 0.09,
+      "darkSideAlpha": 0.26,
+      "lightBottomContactAlpha": 0.12,
+      "darkBottomContactAlpha": 0.24
+    },
+    "sheetElevation": {
+      "light": [
+        { "blur": 34, "offsetY": 4, "opacity": 0.15 },
+        { "blur": 26, "offsetY": 10, "opacity": 0.20 }
+      ],
+      "dark": [
+        { "blur": 34, "offsetY": 4, "opacity": 0.30 },
+        { "blur": 26, "offsetY": 10, "opacity": 0.42 }
+      ]
+    }
+  },
+  "typography": {
+    "measureChars": [62, 70],
+    "maxTextWidthDip": 720,
+    "h1SizeDip": 28,
+    "h2SizeDip": 18,
+    "bodySizeDip": 15,
+    "bodyLineHeight": 1.65,
+    "uiSizeDip": 13,
+    "codeSizeDip": 13.5
+  },
+  "motion": {
+    "windowsDecelerate": [0.16, 1.0, 0.3, 1.0],
+    "hoverMs": 130,
+    "hoverRevealMs": 160,
+    "overlayEnterMs": 170,
+    "overlayExitMs": 120,
+    "paneSlideMs": 180,
+    "androidSpringDamping": 0.82
+  }
+}

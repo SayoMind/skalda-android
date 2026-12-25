@@ -114,7 +114,7 @@ fun WorkspaceSidebarContent(
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(concentricInnerRadius(26.dp, 12.dp)))
                         .clickable(onClick = onOpenProfile)
                         .padding(vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -195,11 +195,14 @@ fun WorkspaceSidebarContent(
         Spacer(Modifier.height(10.dp))
 
         // Footer: Compact tonal capsule of STRICTLY 3 system buttons (Trash, Appearance, Settings)
+        val footerCapsuleColor = if (palette.disableTransparency) palette.tonalSurface else palette.glassyPlateColor
         Surface(
             shape = RoundedCornerShape(26.dp),
-            color = palette.tonalSurface,
+            color = footerCapsuleColor,
+            border = BorderStroke(1.dp, palette.borderSubtle),
             modifier = Modifier.fillMaxWidth()
         ) {
+            val footerBtnRadius = concentricInnerRadius(26.dp, 6.dp)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -207,21 +210,36 @@ fun WorkspaceSidebarContent(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onOpenTrash, modifier = Modifier.size(48.dp)) {
+                IconButton(
+                    onClick = onOpenTrash,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(footerBtnRadius))
+                ) {
                     Icon(
                         Icons.Outlined.DeleteOutline,
                         contentDescription = stringResource(DsR.string.nav_trash),
                         tint = palette.inkPrimary
                     )
                 }
-                IconButton(onClick = onOpenAppearance, modifier = Modifier.size(48.dp)) {
+                IconButton(
+                    onClick = onOpenAppearance,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(footerBtnRadius))
+                ) {
                     Icon(
                         Icons.Outlined.Palette,
                         contentDescription = stringResource(DsR.string.nav_appearance),
                         tint = palette.inkPrimary
                     )
                 }
-                IconButton(onClick = onOpenSettings, modifier = Modifier.size(48.dp)) {
+                IconButton(
+                    onClick = onOpenSettings,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(footerBtnRadius))
+                ) {
                     Icon(
                         Icons.Outlined.Settings,
                         contentDescription = stringResource(DsR.string.nav_settings),
@@ -296,6 +314,9 @@ fun ExpandedWorkspaceSidebar(
 
     var showCreateMenu by remember { mutableStateOf(false) }
 
+    val railCapsuleColor = if (palette.disableTransparency) palette.tonalSurface else palette.glassyPlateColor
+    val railInnerRadius = concentricInnerRadius(24.dp, 6.dp)
+
     if (collapsed) {
         // Scrollable collapsed rail: pins top & bottom capsules to opposite edges on tall screens,
         // and scrolls smoothly without crushing 48dp buttons on short landscape screens (411dp height).
@@ -315,7 +336,8 @@ fun ExpandedWorkspaceSidebar(
             ) {
                 Surface(
                     shape = RoundedCornerShape(24.dp),
-                    color = palette.tonalSurface,
+                    color = railCapsuleColor,
+                    border = BorderStroke(1.dp, palette.borderSubtle),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -343,7 +365,7 @@ fun ExpandedWorkspaceSidebar(
                             Box(
                                 modifier = Modifier
                                     .size(44.dp)
-                                    .clip(CircleShape)
+                                    .clip(RoundedCornerShape(railInnerRadius))
                                     .background(palette.accentFill)
                                     .combinedClickable(
                                         onClick = { onCreatePage(null, false) },
@@ -378,7 +400,8 @@ fun ExpandedWorkspaceSidebar(
 
                 Surface(
                     shape = RoundedCornerShape(24.dp),
-                    color = palette.tonalSurface,
+                    color = railCapsuleColor,
+                    border = BorderStroke(1.dp, palette.borderSubtle),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -391,7 +414,7 @@ fun ExpandedWorkspaceSidebar(
                         SidebarUtilityButtons(
                             profileEmoji = profile?.avatarEmoji ?: "🦊",
                             hasActiveP2P = hasActiveP2P,
-                            cutoutColor = palette.tonalSurface,
+                            cutoutColor = railCapsuleColor.copy(alpha = 1f),
                             onOpenProfile = onOpenProfile,
                             onOpenP2P = onOpenP2P,
                             onOpenTrash = onOpenTrash,
@@ -413,7 +436,8 @@ fun ExpandedWorkspaceSidebar(
         // Row 0: Unified Top Tonal Capsule (Toggle Sidebar + Search + Quick `+`)
         Surface(
             shape = RoundedCornerShape(24.dp),
-            color = palette.tonalSurface,
+            color = railCapsuleColor,
+            border = BorderStroke(1.dp, palette.borderSubtle),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
@@ -434,8 +458,8 @@ fun ExpandedWorkspaceSidebar(
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(palette.cardSurface)
+                        .clip(RoundedCornerShape(railInnerRadius))
+                        .background(palette.sheetSurface)
                         .clickable(onClick = onOpenSearch)
                         .padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -460,7 +484,7 @@ fun ExpandedWorkspaceSidebar(
                     Box(
                         modifier = Modifier
                             .size(48.dp)
-                            .clip(CircleShape)
+                            .clip(RoundedCornerShape(railInnerRadius))
                             .background(palette.accentFill)
                             .combinedClickable(
                                 onClick = { onCreatePage(null, false) },
@@ -519,7 +543,8 @@ fun ExpandedWorkspaceSidebar(
         // Row 2: Unified Bottom Tonal Utility Capsule (Profile, Nearby / P2P, Trash, Settings)
         Surface(
             shape = RoundedCornerShape(24.dp),
-            color = palette.tonalSurface,
+            color = railCapsuleColor,
+            border = BorderStroke(1.dp, palette.borderSubtle),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
@@ -532,7 +557,7 @@ fun ExpandedWorkspaceSidebar(
                 SidebarUtilityButtons(
                     profileEmoji = profile?.avatarEmoji ?: "🦊",
                     hasActiveP2P = hasActiveP2P,
-                    cutoutColor = palette.tonalSurface,
+                    cutoutColor = railCapsuleColor.copy(alpha = 1f),
                     onOpenProfile = onOpenProfile,
                     onOpenP2P = onOpenP2P,
                     onOpenTrash = onOpenTrash,
@@ -662,7 +687,8 @@ fun QuickAppearanceBottomSheet(
     onDismiss: () -> Unit
 ) {
     val palette = LocalSkaldaPalette.current
-    val currentAccentHex = settings.activeTheme.colors.firstOrNull() ?: "#4F8CFF"
+    val currentAccentHex = settings.activeTheme.colors.firstOrNull()
+        ?: ConceptATokens.DefaultAccent.lightFill.toHex()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(
@@ -756,18 +782,18 @@ fun QuickAppearanceBottomSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-                AdaptiveContrastEngine.BUILTIN_PRESETS.forEach { preset ->
-                    val pRgb = Rgb.fromHex(preset.hex) ?: Rgb(79, 140, 255)
-                    val isSelected = !settings.useDynamicColor &&
-                        currentAccentHex.equals(preset.hex, ignoreCase = true)
-                    val checkInk = AdaptiveContrastEngine.selectBestInk(pRgb)
+                val activePresetId = ConceptATokens.findAccentPreset(currentAccentHex)?.id
+                ConceptATokens.Accents.forEach { preset ->
+                    val swatchRgb = preset.fillForTheme(palette.isDark)
+                    val checkInk = preset.onAccentForTheme(palette.isDark)
+                    val isSelected = !settings.useDynamicColor && activePresetId == preset.id
                     Box(
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(36.dp)
                             .clip(CircleShape)
-                            .background(Color(pRgb.toComposeInt()))
+                            .background(Color(swatchRgb.toComposeInt()))
                             .border(
                                 width = if (isSelected) 2.5.dp else 1.dp,
                                 color = if (isSelected) palette.inkPrimary else palette.borderSubtle,
@@ -777,7 +803,7 @@ fun QuickAppearanceBottomSheet(
                                 onUpdateSettings(
                                     settings.copy(
                                         useDynamicColor = false,
-                                        activeTheme = settings.activeTheme.copy(colors = listOf(preset.hex))
+                                        activeTheme = settings.activeTheme.copy(colors = listOf(preset.lightFill.toHex()))
                                     )
                                 )
                             },
@@ -788,7 +814,7 @@ fun QuickAppearanceBottomSheet(
                                 Icons.Outlined.Check,
                                 contentDescription = null,
                                 tint = Color(checkInk.toComposeInt()),
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(17.dp)
                             )
                         }
                     }
@@ -846,7 +872,7 @@ private fun QuickToggleRow(
             color = palette.inkPrimary,
             modifier = Modifier.weight(1f)
         )
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        SkaldaSwitch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
@@ -951,7 +977,7 @@ private fun LazyListScope.workspaceIslandsItems(
             val statusBg = when (status) {
                 RemoteSectionStatus.ONLINE -> palette.tokens.successFill
                 RemoteSectionStatus.RECONNECTING -> palette.tokens.warningFill
-                RemoteSectionStatus.OFFLINE -> palette.tokens.tonalSurface
+                RemoteSectionStatus.OFFLINE -> palette.tokens.offlineFill
             }
             val statusInk = AdaptiveContrastEngine.selectBestInk(statusBg)
             val statusLabel = when (status) {
@@ -990,7 +1016,7 @@ private fun LazyListScope.workspaceIslandsItems(
                         }
                         Spacer(Modifier.height(4.dp))
                         Surface(
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(concentricInnerRadius(26.dp, 16.dp)),
                             color = Color(statusBg.toComposeInt())
                         ) {
                             Text(
@@ -1019,7 +1045,7 @@ private fun LazyListScope.workspaceIslandsItems(
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 48.dp)
                             .padding(vertical = 2.dp)
-                            .clip(RoundedCornerShape(16.dp))
+                            .clip(RoundedCornerShape(concentricInnerRadius(26.dp, 8.dp)))
                             .background(rowBg)
                             .clickable { onSelectPage(remotePage.pageId) }
                             .padding(start = (12 + depth * 14).dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
@@ -1147,7 +1173,7 @@ private fun SidebarRowItem(
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = 48.dp)
                 .padding(vertical = 1.dp)
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(concentricInnerRadius(26.dp, 6.dp)))
                 .background(bg)
                 .combinedClickable(
                     onClick = onClick,
@@ -1251,7 +1277,8 @@ private fun SidebarRowItem(
                     value = renameInput,
                     onValueChange = { renameInput = it },
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(concentricInnerRadius(28.dp, 12.dp)),
+                    colors = skaldaOutlinedTextFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
             },
@@ -1379,13 +1406,15 @@ fun GlobalSearchScreen(
                     placeholder = { Text(stringResource(DsR.string.search_placeholder)) },
                     leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                     singleLine = true,
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(concentricInnerRadius(26.dp, 10.dp)),
+                    colors = skaldaOutlinedTextFieldColors(),
                     modifier = Modifier.weight(1f)
                 )
                 SkaldaSelectablePill(
                     text = stringResource(DsR.string.nav_trash),
                     selected = includeTrash,
-                    onClick = onToggleIncludeTrash
+                    onClick = onToggleIncludeTrash,
+                    cornerRadius = concentricInnerRadius(26.dp, 10.dp)
                 )
             }
         }

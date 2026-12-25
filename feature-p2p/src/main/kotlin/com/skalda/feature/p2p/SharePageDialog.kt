@@ -129,7 +129,8 @@ fun HumanShareFlowContent(
                         onValueChange = { newProfileName = it },
                         label = { Text(stringResource(DsR.string.p2p_profile_name_label)) },
                         singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(concentricInnerRadius(26.dp, 14.dp)),
+                        colors = skaldaOutlinedTextFieldColors(),
                         modifier = Modifier.fillMaxWidth()
                     )
                     SkaldaPrimaryButton(
@@ -258,10 +259,11 @@ fun HumanShareFlowContent(
                 OneUiSectionHeader(stringResource(DsR.string.p2p_step1_what))
                 OneUiSquircleIsland(contentPadding = PaddingValues(16.dp)) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        // Selected page summary card (One UI 9.5 borderless tonal surface)
+                        // Selected page summary card (One UI 9.5 concentric tonal surface)
                         Surface(
-                            shape = RoundedCornerShape(20.dp),
+                            shape = RoundedCornerShape(concentricInnerRadius(26.dp, 12.dp)),
                             color = palette.tonalSurface,
+                            border = if (palette.disableTransparency) BorderStroke(1.dp, palette.borderSubtle) else null,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable(enabled = allLocalPages.size > 1) { showPageChooser = true }
@@ -525,7 +527,7 @@ fun HumanShareFlowContent(
                         val badgeBg = when (st) {
                             RemoteSectionStatus.ONLINE -> palette.tokens.successFill
                             RemoteSectionStatus.RECONNECTING -> palette.tokens.warningFill
-                            RemoteSectionStatus.OFFLINE -> palette.tokens.tonalSurface
+                            RemoteSectionStatus.OFFLINE -> palette.tokens.offlineFill
                         }
                         val badgeInk = AdaptiveContrastEngine.selectBestInk(badgeBg)
                         val stLabel = when (st) {
@@ -586,7 +588,11 @@ fun HumanShareFlowContent(
                     activeSessions.forEach { session ->
                         if (renderedRows > 0) OneUiIslandDivider(startIndent = 62.dp)
                         renderedRows++
-                        val peerBg = Rgb.fromHex(P2PCoordinator.colorForPeer(session.peer.peerId)) ?: Rgb(37, 99, 235)
+                        val peerBg = ConceptATokens.resolvePresenceColor(
+                            P2PCoordinator.colorForPeer(session.peer.peerId),
+                            palette.tokens.cardSurface,
+                            palette.isDark
+                        )
                         val peerFg = AdaptiveContrastEngine.selectBestInk(peerBg)
                         val roleStr = if (session.isIncoming) {
                             stringResource(DsR.string.p2p_role_guest)
@@ -735,7 +741,8 @@ fun HumanShareFlowContent(
                             label = { Text(stringResource(DsR.string.p2p_ip_label)) },
                             singleLine = true,
                             isError = ipInvalid,
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(concentricInnerRadius(26.dp, 14.dp)),
+                            colors = skaldaOutlinedTextFieldColors(),
                             modifier = Modifier.weight(2f)
                         )
                         OutlinedTextField(
@@ -744,7 +751,8 @@ fun HumanShareFlowContent(
                             label = { Text(stringResource(DsR.string.p2p_port_label)) },
                             singleLine = true,
                             isError = ipInvalid,
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(concentricInnerRadius(26.dp, 14.dp)),
+                            colors = skaldaOutlinedTextFieldColors(),
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -1092,7 +1100,11 @@ fun SaveLocalCopyDialog(
                     }
                 }
                 if (isSaving) {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    LinearProgressIndicator(
+                        color = palette.accentFill,
+                        trackColor = palette.recessedWell,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     if (!progressText.isNullOrBlank()) {
                         Text(progressText, style = MaterialTheme.typography.bodySmall, color = palette.inkSecondary)
                     }

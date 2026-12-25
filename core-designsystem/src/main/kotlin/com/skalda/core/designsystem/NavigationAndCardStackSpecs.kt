@@ -59,14 +59,25 @@ object NavigationHierarchySpec {
 }
 
 /**
- * Pure geometric invariants for the One UI 9 Tablet/DeX Index Card Stack («Картотека»)
- * and Floating Workspace Sheet (`ContentSheet`), adapted from Skalda Desktop `DESIGN_SYSTEM.md` §1.3.
+ * Canonical Concept A Concentric Radius Law (`docs/design/design-tokens.json`):
+ * `R_inner = max(4.dp, outer - padding)`.
+ * Guarantees every nested button, pill, highlight, and card inside a rounded container
+ * forms crisp concentric arcs with zero sharp rectangular corners inside rounded capsules.
+ */
+fun concentricInnerRadius(outer: Dp, padding: Dp): Dp = (outer - padding).coerceAtLeast(4.dp)
+
+/**
+ * Pure geometric invariants for the One UI 9.5 Tablet/DeX Index Card Stack («Картотека»)
+ * and Floating Workspace Sheet (`ContentSheet`), synced with `docs/design/design-tokens.json`.
  */
 object TabletIndexCardGeometry {
-    /** Uniform outer & inter-panel gap on Tablet / Fold / DeX (`10–12 dp`). */
+    fun concentricInnerRadius(outer: Dp, padding: Dp): Dp =
+        com.skalda.core.designsystem.concentricInnerRadius(outer, padding)
+
+    /** Uniform outer & inter-panel gap on Tablet / Fold / DeX (`12 dp`). */
     val shellOuterGap: Dp = 12.dp
 
-    /** Expanded and collapsed widths of the monolithic One UI 9 sidebar on Tablet / DeX. */
+    /** Expanded and collapsed widths of the monolithic One UI 9.5 sidebar on Tablet / DeX. */
     val expandedSidebarWidth: Dp = 292.dp
     val collapsedSidebarRailWidth: Dp = 64.dp
 
@@ -83,7 +94,7 @@ object TabletIndexCardGeometry {
     val phoneOuterTopGap: Dp = 4.dp
     val phoneOuterBottomGap: Dp = 6.dp
 
-    /** Soft One UI 9 upper corner radius of each tab spine (`bottomStart = 0.dp`, `bottomEnd = 0.dp`). */
+    /** Soft One UI 9.5 upper corner radius of each tab spine (`bottomStart = 0.dp`, `bottomEnd = 0.dp`). */
     val spineTopCornerRadius: Dp = 16.dp
 
     /** Interactive / visible header height of `TabletTabStrip` above `ContentSheet`. */
@@ -98,6 +109,12 @@ object TabletIndexCardGeometry {
 
     /** Total visual height of each spine (`42.dp + 24.dp = 66.dp`). */
     val totalSpineHeight: Dp = visibleTabHeight + spineTailOverlap
+
+    /** Concept A Index Card overlap & contact shadow opacities (`design-tokens.json`). */
+    const val OVERLAP_SIDE_ALPHA_LIGHT: Float = 0.09f
+    const val OVERLAP_SIDE_ALPHA_DARK: Float = 0.26f
+    const val OVERLAP_BOTTOM_CONTACT_LIGHT: Float = 0.12f
+    const val OVERLAP_BOTTOM_CONTACT_DARK: Float = 0.24f
 
     /** Ambient levitation shadow geometry behind `ContentSheet`. */
     val shadowOffsetY: Dp = 7.dp

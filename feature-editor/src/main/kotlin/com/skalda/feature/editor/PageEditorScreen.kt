@@ -75,14 +75,7 @@ private val PAGE_ICON_CHOICES = listOf(
     "⚙️", "🔐", "🎨", "🧠", "📊", "🌍", "💬", "🎵"
 )
 
-private val COVER_GRADIENT_IDS = listOf(
-    "gradient:0" to 220.0,
-    "gradient:1" to 275.0,
-    "gradient:2" to 155.0,
-    "gradient:3" to 32.0,
-    "gradient:4" to 345.0,
-    "gradient:5" to 195.0
-)
+private val COVER_GRADIENT_IDS = AdaptiveContrastEngine.COVER_GRADIENT_PRESETS
 
 private fun decodeSampledBitmap(path: String, reqWidth: Int, reqHeight: Int): Bitmap? = runCatching {
     val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -205,21 +198,31 @@ fun PageEditorScreen(
     val isReadOnly = remoteMeta?.accessLevel == ShareAccessLevel.READ_ONLY
     val isImeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
-    val customBgRgb = remember(page.background) { page.background?.let { Rgb.fromHex(it) } }
-    val effectiveSheetRgb = customBgRgb ?: palette.tokens.sheetSurface
-    val sheetBgColor = Color(effectiveSheetRgb.toComposeInt())
-    val inkColor = remember(effectiveSheetRgb) {
-        Color(AdaptiveContrastEngine.selectBestInk(effectiveSheetRgb, 7.0).toComposeInt())
+    val pagePalette = remember(page.background, isDark) {
+        PageColors.adapt(page.background, isDark) ?: PageColors.defaultPalette(isDark)
     }
-    val secondaryInkColor = remember(effectiveSheetRgb, palette) {
-        Color(
-            AdaptiveContrastEngine.adaptAccentForContrast(
-                palette.tokens.inkSecondaryOnSheet,
-                effectiveSheetRgb,
-                AdaptiveContrastEngine.TEXT_RATIO
-            ).toComposeInt()
+    val effectiveSheetRgb = pagePalette.background
+    val sheetBgColor = Color(effectiveSheetRgb.toComposeInt())
+    val inkColor = Color(pagePalette.text.toComposeInt())
+    val secondaryInkColor = Color(pagePalette.secondaryText.toComposeInt())
+    val pageElevatedCardColor = Color(pagePalette.elevatedCard.toComposeInt())
+    val pageCodeWellColor = Color(pagePalette.codeWell.toComposeInt())
+    val pageBorderColor = Color(pagePalette.borderTint.toComposeInt()).copy(
+        alpha = if (palette.disableTransparency) 0.14f else 0.11f
+    )
+    val pageAccentRgb = remember(palette.tokens.accentFill, pagePalette, page.background, isDark) {
+        AdaptiveContrastEngine.harmonizePageAccent(
+            rawAccent = palette.tokens.accentFill,
+            pageSheet = pagePalette.background,
+            pageHue = PageColors.hueOf(page.background),
+            isDark = isDark
         )
     }
+    val onPageAccentRgb = remember(pageAccentRgb) {
+        AdaptiveContrastEngine.selectBestInk(pageAccentRgb, AdaptiveContrastEngine.TEXT_RATIO)
+    }
+    val pageAccentColor = Color(pageAccentRgb.toComposeInt())
+    val onPageAccentColor = Color(onPageAccentRgb.toComposeInt())
 
     val fontFamily = when (page.font) {
         PageFont.SANS -> FontFamily.SansSerif
@@ -332,6 +335,10 @@ fun PageEditorScreen(
                         RemotePageBanner(
                             meta = remoteMeta,
                             hasCoverAbove = hasRenderableCover,
+                            containerColor = pageElevatedCardColor,
+                            borderColor = pageBorderColor,
+                            inkColor = inkColor,
+                            accentColor = pageAccentColor,
                             onSaveLocalCopy = onSaveLocalCopy,
                             onDisconnect = onDisconnectRemote
                         )
@@ -371,7 +378,8 @@ fun PageEditorScreen(
                                 val iconBitmap = rememberSampledBitmap(iconAssetFile, assetVersion, 128, 128)
                                 Surface(
                                     shape = RoundedCornerShape(20.dp),
-                                    color = palette.tonalSurface,
+                                    color = pageElevatedCardColor,
+                                    border = BorderStroke(1.dp, pageBorderColor),
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(20.dp))
                                         .then(if (!isReadOnly) Modifier.clickable { showStyleSheet = true } else Modifier)
@@ -387,7 +395,7 @@ fun PageEditorScreen(
                                                 contentScale = ContentScale.Crop,
                                                 modifier = Modifier
                                                     .size(44.dp)
-                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .clip(RoundedCornerShape(concentricInnerRadius(20.dp, 4.dp)))
                                             )
                                         } else {
                                             Text(
@@ -400,19 +408,23 @@ fun PageEditorScreen(
                                 if (presencePeers.isNotEmpty()) {
                                     PresenceAvatarStack(
                                         peers = presencePeers,
+                                        sheetRgb = effectiveSheetRgb,
+                                        isDark = isDark,
                                         onClick = { showPresenceSheet = true }
                                     )
                                 }
                             }
 
-                            // One UI 9.5 Tonal Action Capsule (48dp touch height, symmetric 44dp icon cells)
-                            Box(
+                            // One UI 9.5 Tonal Action Capsule (48dp touch height, zero clipped trailing icons)
+                            BoxWithConstraints(
                                 modifier = Modifier.weight(1f),
                                 contentAlignment = Alignment.CenterEnd
                             ) {
+                                val showInlineCoverShortcut = !hasRenderableCover && maxWidth >= 340.dp
                                 Surface(
                                     shape = RoundedCornerShape(24.dp),
-                                    color = palette.tonalSurface
+                                    color = pageElevatedCardColor,
+                                    border = BorderStroke(1.dp, pageBorderColor)
                                 ) {
                                     Row(
                                         modifier = Modifier
@@ -425,23 +437,23 @@ fun PageEditorScreen(
                                                 icon = Icons.AutoMirrored.Outlined.Undo,
                                                 contentDescription = stringResource(DsR.string.action_undo),
                                                 enabled = canUndo,
-                                                tint = palette.inkPrimary,
-                                                disabledTint = palette.inkSecondary.copy(alpha = 0.38f),
+                                                tint = inkColor,
+                                                disabledTint = secondaryInkColor.copy(alpha = 0.38f),
                                                 onClick = onUndo
                                             )
                                             CapsuleActionIcon(
                                                 icon = Icons.AutoMirrored.Outlined.Redo,
                                                 contentDescription = stringResource(DsR.string.action_redo),
                                                 enabled = canRedo,
-                                                tint = palette.inkPrimary,
-                                                disabledTint = palette.inkSecondary.copy(alpha = 0.38f),
+                                                tint = inkColor,
+                                                disabledTint = secondaryInkColor.copy(alpha = 0.38f),
                                                 onClick = onRedo
                                             )
-                                            if (!hasRenderableCover) {
+                                            if (showInlineCoverShortcut) {
                                                 CapsuleActionIcon(
                                                     icon = Icons.Outlined.Image,
                                                     contentDescription = stringResource(DsR.string.editor_change_cover),
-                                                    tint = palette.inkPrimary,
+                                                    tint = inkColor,
                                                     onClick = { showCoverSheet = true }
                                                 )
                                             }
@@ -449,25 +461,25 @@ fun PageEditorScreen(
                                         CapsuleActionIcon(
                                             icon = if (page.favoriteKey != null) Icons.Outlined.Star else Icons.Outlined.StarBorder,
                                             contentDescription = stringResource(DsR.string.editor_favorite),
-                                            tint = if (page.favoriteKey != null) palette.accentText else palette.inkPrimary,
+                                            tint = if (page.favoriteKey != null) pageAccentColor else inkColor,
                                             onClick = onToggleFavorite
                                         )
                                         CapsuleActionIcon(
                                             icon = Icons.Outlined.ChatBubbleOutline,
                                             contentDescription = stringResource(DsR.string.editor_comments),
-                                            tint = palette.inkPrimary,
+                                            tint = inkColor,
                                             onClick = { showCommentsSheet = true }
                                         )
                                         CapsuleActionIcon(
                                             icon = Icons.Outlined.History,
                                             contentDescription = stringResource(DsR.string.editor_history),
-                                            tint = palette.inkPrimary,
+                                            tint = inkColor,
                                             onClick = { showHistorySheet = true }
                                         )
                                         CapsuleActionIcon(
                                             icon = Icons.Outlined.IosShare,
                                             contentDescription = stringResource(DsR.string.editor_share),
-                                            tint = palette.accentText,
+                                            tint = pageAccentColor,
                                             onClick = onOpenShareP2P
                                         )
                                         if (!isReadOnly && remoteMeta == null) {
@@ -475,7 +487,7 @@ fun PageEditorScreen(
                                                 CapsuleActionIcon(
                                                     icon = Icons.Outlined.MoreVert,
                                                     contentDescription = stringResource(DsR.string.editor_more_actions),
-                                                    tint = palette.inkPrimary,
+                                                    tint = inkColor,
                                                     onClick = { showMoreMenu = true }
                                                 )
                                                 DropdownMenu(
@@ -551,7 +563,7 @@ fun PageEditorScreen(
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = fontFamily
                             ),
-                            cursorBrush = SolidColor(palette.accentText),
+                            cursorBrush = SolidColor(pageAccentColor),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .onFocusChanged {
@@ -596,8 +608,14 @@ fun PageEditorScreen(
                         block = block,
                         index = idx,
                         assetVersion = assetVersion,
+                        sheetRgb = effectiveSheetRgb,
                         inkColor = inkColor,
                         secondaryInkColor = secondaryInkColor,
+                        pageAccentColor = pageAccentColor,
+                        onPageAccentColor = onPageAccentColor,
+                        pageElevatedCardColor = pageElevatedCardColor,
+                        pageCodeWellColor = pageCodeWellColor,
+                        pageBorderColor = pageBorderColor,
                         fontFamily = fontFamily,
                         readOnly = isReadOnly,
                         activePeersOnBlock = presenceByBlock[block.id].orEmpty(),
@@ -645,6 +663,7 @@ fun PageEditorScreen(
                             SkaldaTonalButton(
                                 text = stringResource(DsR.string.editor_add_block_prompt),
                                 icon = Icons.Outlined.Add,
+                                containerColor = pageElevatedCardColor,
                                 onClick = {
                                     slashSourceBlockId = null
                                     showBlockPicker = true
@@ -753,11 +772,12 @@ fun PageEditorScreen(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     itemsIndexed(blockOptions) { _, (type, iconVec, label) ->
+                        val slashRowRadius = concentricInnerRadius(28.dp, 12.dp)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 48.dp)
-                                .clip(RoundedCornerShape(16.dp))
+                                .clip(RoundedCornerShape(slashRowRadius))
                                 .clickable {
                                     val srcId = slashSourceBlockId
                                     slashSourceBlockId = null
@@ -854,30 +874,34 @@ fun PageEditorScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val normalizedBg = PageColors.normalize(page.background)
                     SkaldaSelectablePill(
                         text = stringResource(DsR.string.editor_color_default),
-                        selected = page.background.isNullOrBlank(),
+                        selected = normalizedBg == null,
+                        cornerRadius = concentricInnerRadius(28.dp, 14.dp),
                         onClick = {
                             onUpdatePageBackground(null)
                             showStyleSheet = false
                         }
                     )
-                    AdaptiveContrastEngine.BUILTIN_PRESETS.forEach { preset ->
-                        val pRgb = Rgb.fromHex(preset.hex) ?: Rgb(79, 140, 255)
-                        val isSelected = page.background.equals(preset.hex, ignoreCase = true)
-                        val checkInk = AdaptiveContrastEngine.selectBestInk(pRgb)
+                    PageColors.Presets.forEach { preset ->
+                        val adapted = PageColors.adapt(preset.key, isDark) ?: PageColors.defaultPalette(isDark)
+                        val swatchRgb = adapted.background
+                        val isSelected = normalizedBg.equals(preset.key, ignoreCase = true) ||
+                            normalizedBg.equals(preset.seed.toHex(), ignoreCase = true)
+                        val checkInk = AdaptiveContrastEngine.selectBestInk(swatchRgb)
                         Box(
                             modifier = Modifier
                                 .size(44.dp)
                                 .clip(CircleShape)
-                                .background(Color(pRgb.toComposeInt()))
+                                .background(Color(swatchRgb.toComposeInt()))
                                 .border(
                                     width = if (isSelected) 2.5.dp else 1.dp,
-                                    color = if (isSelected) palette.inkPrimary else palette.borderSubtle,
+                                    color = if (isSelected) palette.accentFill else Color(adapted.borderTint.toComposeInt()).copy(alpha = 0.25f),
                                     shape = CircleShape
                                 )
                                 .clickable {
-                                    onUpdatePageBackground(preset.hex)
+                                    onUpdatePageBackground(preset.key)
                                     showStyleSheet = false
                                 },
                             contentAlignment = Alignment.Center
@@ -995,11 +1019,13 @@ fun PageEditorScreen(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    AdaptiveContrastEngine.BUILTIN_PRESETS.forEach { preset ->
-                        val pRgb = Rgb.fromHex(preset.hex) ?: Rgb(79, 140, 255)
-                        val spec = "color:${preset.hex}"
-                        val isSelected = page.cover.equals(spec, ignoreCase = true)
-                        val checkInk = AdaptiveContrastEngine.selectBestInk(pRgb)
+                    ConceptATokens.Accents.forEach { preset ->
+                        val pRgb = preset.fillForTheme(isDark)
+                        val spec = "color:${pRgb.toHex()}"
+                        val altSpec = "color:${preset.lightFill.toHex()}"
+                        val isSelected = page.cover.equals(spec, ignoreCase = true) ||
+                            page.cover.equals(altSpec, ignoreCase = true)
+                        val checkInk = preset.onAccentForTheme(isDark)
                         Box(
                             modifier = Modifier
                                 .size(44.dp)
@@ -1055,7 +1081,7 @@ fun PageEditorScreen(
                     color = palette.inkPrimary
                 )
                 presencePeers.forEach { peer ->
-                    val bg = Rgb.fromHex(peer.baseColorHex) ?: Rgb(37, 99, 235)
+                    val bg = ConceptATokens.resolvePresenceColor(peer.baseColorHex, effectiveSheetRgb, isDark)
                     val fg = AdaptiveContrastEngine.selectBestInk(bg)
                     val role = if (peer.accessLevel == ShareAccessLevel.EDIT.wireValue) {
                         stringResource(DsR.string.p2p_edit)
@@ -1153,7 +1179,8 @@ fun PageEditorScreen(
                         value = commentInput,
                         onValueChange = { commentInput = it },
                         placeholder = { Text(stringResource(DsR.string.editor_comment_placeholder)) },
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(concentricInnerRadius(28.dp, 14.dp)),
+                        colors = skaldaOutlinedTextFieldColors(),
                         modifier = Modifier.weight(1f)
                     )
                     SkaldaPrimaryButton(
@@ -1258,7 +1285,7 @@ private fun CapsuleActionIcon(
 ) {
     Box(
         modifier = Modifier
-            .size(width = 44.dp, height = 48.dp)
+            .size(width = 40.dp, height = 48.dp)
             .clip(CircleShape)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
@@ -1345,8 +1372,9 @@ private fun CoverWithSheetCap(
         }
     }
 
-    val pillBg = Rgb(17, 20, 28)
-    val pillInk = AdaptiveContrastEngine.selectBestInk(pillBg)
+    val pillBg = ConceptATokens.Dark.windowBackdrop
+    val pillInk = ConceptATokens.Dark.inkPrimary
+    val pillRadius = concentricInnerRadius(24.dp, 10.dp)
 
     Box(
         modifier = Modifier
@@ -1362,6 +1390,18 @@ private fun CoverWithSheetCap(
                     .fillMaxSize()
                     .then(if (!readOnly) Modifier.clickable(onClick = onPickCover) else Modifier)
             )
+            // Protective bottom gradient scrim on photos so action pill always clears >= 4.5:1
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(74.dp)
+                    .align(Alignment.BottomCenter)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.Transparent, Color(pillBg.toComposeInt()).copy(alpha = 0.42f))
+                        )
+                    )
+            )
         } else {
             Box(
                 modifier = Modifier
@@ -1373,8 +1413,9 @@ private fun CoverWithSheetCap(
 
         if (!readOnly) {
             Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = Color(pillBg.toComposeInt()).copy(alpha = 0.74f),
+                shape = RoundedCornerShape(pillRadius),
+                color = Color(pillBg.toComposeInt()).copy(alpha = 0.84f),
+                border = BorderStroke(1.dp, Color(pillInk.toComposeInt()).copy(alpha = 0.16f)),
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(end = 16.dp, bottom = 28.dp)
@@ -1419,14 +1460,20 @@ private fun CoverWithSheetCap(
 private fun RemotePageBanner(
     meta: RemotePageMetadata,
     hasCoverAbove: Boolean,
+    containerColor: Color,
+    borderColor: Color,
+    inkColor: Color,
+    accentColor: Color,
     onSaveLocalCopy: () -> Unit,
     onDisconnect: () -> Unit
 ) {
     val palette = LocalSkaldaPalette.current
+    val bannerOuterRadius = 24.dp
+    val bannerInnerRadius = concentricInnerRadius(bannerOuterRadius, 12.dp)
     val pillBg = when (meta.status) {
-        RemoteSectionStatus.ONLINE -> if (meta.accessLevel == ShareAccessLevel.EDIT) palette.tokens.accentFill else palette.tokens.tonalSurface
+        RemoteSectionStatus.ONLINE -> if (meta.accessLevel == ShareAccessLevel.EDIT) palette.tokens.successFill else palette.tokens.syncedFill
         RemoteSectionStatus.RECONNECTING -> palette.tokens.warningFill
-        RemoteSectionStatus.OFFLINE -> palette.tokens.tonalSurface
+        RemoteSectionStatus.OFFLINE -> palette.tokens.offlineFill
     }
     val pillInk = AdaptiveContrastEngine.selectBestInk(pillBg)
     val roleLabel = if (meta.accessLevel == ShareAccessLevel.EDIT) {
@@ -1444,11 +1491,13 @@ private fun RemotePageBanner(
         modifier = Modifier.padding(
             start = 16.dp,
             end = 16.dp,
-            top = if (hasCoverAbove) 6.dp else 14.dp,
+            top = if (hasCoverAbove) 8.dp else 14.dp,
             bottom = 4.dp
         ),
-        containerColor = palette.tonalSurface.copy(alpha = 0.72f),
-        contentPadding = PaddingValues(14.dp)
+        containerColor = containerColor,
+        cornerRadius = bannerOuterRadius,
+        border = BorderStroke(1.dp, borderColor),
+        contentPadding = PaddingValues(12.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
@@ -1464,7 +1513,7 @@ private fun RemotePageBanner(
                     Icon(
                         Icons.Outlined.WifiTethering,
                         contentDescription = null,
-                        tint = palette.accentText,
+                        tint = accentColor,
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
@@ -1479,14 +1528,14 @@ private fun RemotePageBanner(
                         },
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = palette.inkPrimary,
+                        color = inkColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
                 Spacer(Modifier.width(8.dp))
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(bannerInnerRadius),
                     color = Color(pillBg.toComposeInt())
                 ) {
                     Text(
@@ -1508,11 +1557,13 @@ private fun RemotePageBanner(
                 SkaldaPrimaryButton(
                     text = stringResource(DsR.string.p2p_save_local_copy),
                     icon = Icons.Outlined.Download,
+                    cornerRadius = bannerInnerRadius,
                     onClick = onSaveLocalCopy,
                     modifier = Modifier.weight(1f)
                 )
                 SkaldaTonalButton(
                     text = stringResource(DsR.string.p2p_disconnect),
+                    cornerRadius = bannerInnerRadius,
                     onClick = onDisconnect
                 )
             }
@@ -1523,6 +1574,8 @@ private fun RemotePageBanner(
 @Composable
 private fun PresenceAvatarStack(
     peers: List<PeerPresenceState>,
+    sheetRgb: Rgb,
+    isDark: Boolean,
     onClick: () -> Unit
 ) {
     Row(
@@ -1534,7 +1587,7 @@ private fun PresenceAvatarStack(
         verticalAlignment = Alignment.CenterVertically
     ) {
         peers.take(4).forEach { p ->
-            val bg = Rgb.fromHex(p.baseColorHex) ?: Rgb(37, 99, 235)
+            val bg = ConceptATokens.resolvePresenceColor(p.baseColorHex, sheetRgb, isDark)
             val fg = AdaptiveContrastEngine.selectBestInk(bg)
             Box(
                 modifier = Modifier
@@ -1561,8 +1614,14 @@ private fun BlockRowItem(
     block: BlockRecord,
     index: Int,
     assetVersion: Int,
+    sheetRgb: Rgb,
     inkColor: Color,
     secondaryInkColor: Color,
+    pageAccentColor: Color,
+    onPageAccentColor: Color,
+    pageElevatedCardColor: Color,
+    pageCodeWellColor: Color,
+    pageBorderColor: Color,
     fontFamily: FontFamily,
     readOnly: Boolean,
     activePeersOnBlock: List<PeerPresenceState>,
@@ -1618,7 +1677,7 @@ private fun BlockRowItem(
     var toggleOpen by remember { mutableStateOf(false) }
 
     val primaryPeer = activePeersOnBlock.firstOrNull()
-    val peerRgb = primaryPeer?.let { Rgb.fromHex(it.baseColorHex) ?: Rgb(37, 99, 235) }
+    val peerRgb = primaryPeer?.let { ConceptATokens.resolvePresenceColor(it.baseColorHex, sheetRgb, palette.isDark) }
     val peerColor = peerRgb?.let { Color(it.toComposeInt()) }
 
     Surface(
@@ -1646,7 +1705,7 @@ private fun BlockRowItem(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         activePeersOnBlock.forEach { p ->
-                            val bg = Rgb.fromHex(p.baseColorHex) ?: Rgb(37, 99, 235)
+                            val bg = ConceptATokens.resolvePresenceColor(p.baseColorHex, sheetRgb, palette.isDark)
                             val fg = AdaptiveContrastEngine.selectBestInk(bg, AdaptiveContrastEngine.TEXT_RATIO)
                             val badgeLabel = if (p.deviceName.isNotBlank()) {
                                 "${p.displayName} · ${p.deviceName}"
@@ -1723,7 +1782,7 @@ private fun BlockRowItem(
                                 modifier = Modifier
                                     .weight(1f)
                                     .padding(vertical = 14.dp, horizontal = 8.dp),
-                                color = palette.borderSubtle
+                                color = pageBorderColor
                             )
                         }
                         BlockType.IMAGE -> {
@@ -1737,7 +1796,8 @@ private fun BlockRowItem(
                             val bmp = rememberSampledBitmap(assetFile, assetVersion, reqWidth = 1280, reqHeight = 960)
                             Surface(
                                 shape = RoundedCornerShape(20.dp),
-                                color = palette.tonalSurface,
+                                color = pageElevatedCardColor,
+                                border = BorderStroke(1.dp, pageBorderColor),
                                 modifier = Modifier
                                     .weight(1f)
                                     .padding(vertical = 4.dp, horizontal = 4.dp)
@@ -1763,13 +1823,13 @@ private fun BlockRowItem(
                                         Icon(
                                             Icons.Outlined.Image,
                                             contentDescription = null,
-                                            tint = palette.accentText,
+                                            tint = pageAccentColor,
                                             modifier = Modifier.size(22.dp)
                                         )
                                         Text(
                                             text = block.plainText.ifBlank { stringResource(DsR.string.editor_change_cover) },
                                             style = MaterialTheme.typography.bodyMedium,
-                                            color = palette.inkSecondary,
+                                            color = secondaryInkColor,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -1793,7 +1853,8 @@ private fun BlockRowItem(
                             var currentStroke by remember(block.id) { mutableStateOf<List<Offset>>(emptyList()) }
                             Surface(
                                 shape = RoundedCornerShape(20.dp),
-                                color = palette.tonalSurface,
+                                color = pageElevatedCardColor,
+                                border = BorderStroke(1.dp, pageBorderColor),
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(164.dp)
@@ -1829,19 +1890,22 @@ private fun BlockRowItem(
                                                 moveTo(pts[0].x, pts[0].y)
                                                 for (i in 1 until pts.size) lineTo(pts[i].x, pts[i].y)
                                             }
-                                            drawPath(path, color = palette.inkPrimary, style = Stroke(width = 4f))
+                                            drawPath(path, color = inkColor, style = Stroke(width = 4f))
                                         }
                                     }
                                 }
                             }
                         }
                         BlockType.CODE -> {
+                            val codeOuterRadius = 18.dp
+                            val codeCopyRadius = concentricInnerRadius(codeOuterRadius, 10.dp)
                             Surface(
-                                shape = RoundedCornerShape(20.dp),
-                                color = palette.tonalSurface,
+                                shape = RoundedCornerShape(codeOuterRadius),
+                                color = pageCodeWellColor,
+                                border = BorderStroke(1.dp, pageBorderColor),
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Column(modifier = Modifier.padding(12.dp)) {
+                                Column(modifier = Modifier.padding(10.dp)) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1850,19 +1914,23 @@ private fun BlockRowItem(
                                         Text(
                                             text = stringResource(DsR.string.block_code),
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = palette.inkSecondary
+                                            color = secondaryInkColor,
+                                            modifier = Modifier.padding(start = 4.dp)
                                         )
-                                        IconButton(
-                                            onClick = {
-                                                context.getSystemService(ClipboardManager::class.java)
-                                                    ?.setPrimaryClip(ClipData.newPlainText("code", tfv.text))
-                                            },
-                                            modifier = Modifier.size(44.dp)
+                                        Box(
+                                            modifier = Modifier
+                                                .size(40.dp)
+                                                .clip(RoundedCornerShape(codeCopyRadius))
+                                                .clickable {
+                                                    context.getSystemService(ClipboardManager::class.java)
+                                                        ?.setPrimaryClip(ClipData.newPlainText("code", tfv.text))
+                                                },
+                                            contentAlignment = Alignment.Center
                                         ) {
                                             Icon(
                                                 Icons.Outlined.ContentCopy,
                                                 contentDescription = stringResource(DsR.string.editor_copy_code),
-                                                tint = palette.inkPrimary,
+                                                tint = inkColor,
                                                 modifier = Modifier.size(16.dp)
                                             )
                                         }
@@ -1872,22 +1940,26 @@ private fun BlockRowItem(
                                         onValueChange = handleValueChange,
                                         readOnly = readOnly,
                                         textStyle = TextStyle(
-                                            color = palette.inkPrimary,
+                                            color = inkColor,
                                             fontFamily = FontFamily.Monospace,
-                                            fontSize = 14.sp
+                                            fontSize = 14.sp,
+                                            lineHeight = 20.sp
                                         ),
-                                        cursorBrush = SolidColor(palette.accentText),
+                                        cursorBrush = SolidColor(pageAccentColor),
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .padding(horizontal = 4.dp, vertical = 2.dp)
                                             .onFocusChanged { onFocusChanged(it.isFocused, tfv.selection.end.coerceAtLeast(0)) }
                                     )
                                 }
                             }
                         }
                         BlockType.CALLOUT -> {
+                            val calloutOuterRadius = 18.dp
                             Surface(
-                                shape = RoundedCornerShape(20.dp),
-                                color = palette.accentContainer,
+                                shape = RoundedCornerShape(calloutOuterRadius),
+                                color = pageElevatedCardColor,
+                                border = BorderStroke(1.dp, pageBorderColor),
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Row(
@@ -1900,12 +1972,12 @@ private fun BlockRowItem(
                                         onValueChange = handleValueChange,
                                         readOnly = readOnly,
                                         textStyle = TextStyle(
-                                            color = palette.onAccentContainer,
+                                            color = inkColor,
                                             fontFamily = fontFamily,
                                             fontSize = 15.sp,
                                             lineHeight = 22.sp
                                         ),
-                                        cursorBrush = SolidColor(palette.onAccentContainer),
+                                        cursorBrush = SolidColor(pageAccentColor),
                                         modifier = Modifier
                                             .weight(1f)
                                             .onFocusChanged { onFocusChanged(it.isFocused, tfv.selection.end.coerceAtLeast(0)) }
@@ -1919,7 +1991,14 @@ private fun BlockRowItem(
                                 modifier = Modifier.weight(1f),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Checkbox(checked = checked, enabled = !readOnly, onCheckedChange = onToggleTodo)
+                                SkaldaCheckbox(
+                                    checked = checked,
+                                    enabled = !readOnly,
+                                    onCheckedChange = onToggleTodo,
+                                    accentColor = pageAccentColor,
+                                    checkmarkColor = onPageAccentColor,
+                                    uncheckedColor = secondaryInkColor
+                                )
                                 BasicTextField(
                                     value = tfv,
                                     onValueChange = handleValueChange,
@@ -1931,7 +2010,7 @@ private fun BlockRowItem(
                                         fontSize = 16.sp,
                                         lineHeight = 23.sp
                                     ),
-                                    cursorBrush = SolidColor(palette.accentText),
+                                    cursorBrush = SolidColor(pageAccentColor),
                                     modifier = Modifier
                                         .weight(1f)
                                         .onFocusChanged { onFocusChanged(it.isFocused, tfv.selection.end.coerceAtLeast(0)) }
@@ -1961,7 +2040,7 @@ private fun BlockRowItem(
                                             fontFamily = fontFamily,
                                             fontSize = 16.sp
                                         ),
-                                        cursorBrush = SolidColor(palette.accentText),
+                                        cursorBrush = SolidColor(pageAccentColor),
                                         modifier = Modifier
                                             .weight(1f)
                                             .onFocusChanged { onFocusChanged(it.isFocused, tfv.selection.end.coerceAtLeast(0)) }
@@ -1977,11 +2056,55 @@ private fun BlockRowItem(
                                 }
                             }
                         }
+                        BlockType.QUOTE -> {
+                            val slashHint = stringResource(DsR.string.editor_type_slash_hint)
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(IntrinsicSize.Min)
+                                    .padding(vertical = 6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(3.5.dp)
+                                        .fillMaxHeight()
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(pageAccentColor)
+                                )
+                                Spacer(Modifier.width(12.dp))
+                                BasicTextField(
+                                    value = tfv,
+                                    onValueChange = handleValueChange,
+                                    readOnly = readOnly,
+                                    textStyle = TextStyle(
+                                        color = inkColor,
+                                        fontSize = 16.sp,
+                                        lineHeight = 24.sp,
+                                        fontStyle = FontStyle.Italic,
+                                        fontFamily = fontFamily
+                                    ),
+                                    cursorBrush = SolidColor(pageAccentColor),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .onFocusChanged { onFocusChanged(it.isFocused, tfv.selection.end.coerceAtLeast(0)) },
+                                    decorationBox = { inner ->
+                                        if (tfv.text.isEmpty() && !readOnly) {
+                                            Text(
+                                                text = slashHint,
+                                                color = secondaryInkColor.copy(alpha = 0.72f),
+                                                fontSize = 16.sp,
+                                                fontStyle = FontStyle.Italic
+                                            )
+                                        }
+                                        inner()
+                                    }
+                                )
+                            }
+                        }
                         else -> {
                             val prefix = when (block.type) {
                                 BlockType.BULLETED -> "• "
                                 BlockType.NUMBERED -> "${index + 1}. "
-                                BlockType.QUOTE -> "┃ "
                                 else -> ""
                             }
                             val fontSize = when (block.type) {
@@ -2012,10 +2135,9 @@ private fun BlockRowItem(
                                         fontSize = fontSize,
                                         lineHeight = (fontSize.value * 1.42f).sp,
                                         fontWeight = weight,
-                                        fontStyle = if (block.type == BlockType.QUOTE) FontStyle.Italic else FontStyle.Normal,
                                         fontFamily = fontFamily
                                     ),
-                                    cursorBrush = SolidColor(palette.accentText),
+                                    cursorBrush = SolidColor(pageAccentColor),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .onFocusChanged { onFocusChanged(it.isFocused, tfv.selection.end.coerceAtLeast(0)) },

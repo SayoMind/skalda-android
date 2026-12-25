@@ -881,7 +881,8 @@ class MainActivity : ComponentActivity() {
                     themeMode = settings.themeMode,
                     useDynamicColor = settings.useDynamicColor,
                     disableTransparency = settings.disableTransparency,
-                    accentHex = settings.activeTheme.colors.firstOrNull() ?: "#4F8CFF"
+                    accentHex = settings.activeTheme.colors.firstOrNull()
+                        ?: ConceptATokens.DefaultAccent.lightFill.toHex()
                 ) {
                     val palette = LocalSkaldaPalette.current
                     val view = LocalView.current
@@ -1463,6 +1464,7 @@ class MainActivity : ComponentActivity() {
                                 )
 
                                 val spineColor: Color
+                                val hoverSpineColor: Color
                                 val inkColor: Color
                                 val secondaryInkColor: Color
                                 if (isSelected) {
@@ -1478,18 +1480,18 @@ class MainActivity : ComponentActivity() {
                                         AdaptiveContrastEngine.TEXT_RATIO
                                     )
                                     spineColor = Color(activeTopRgb.toComposeInt())
+                                    hoverSpineColor = spineColor
                                     inkColor = Color(bestInk.toComposeInt())
                                     secondaryInkColor = inkColor.copy(alpha = 0.78f)
                                 } else {
-                                    val pageTint = tabMeta?.background?.let { Rgb.fromHex(it) }
-                                        ?: if (tabMeta?.cover?.startsWith("color:") == true) {
-                                            Rgb.fromHex(tabMeta.cover!!.removePrefix("color:"))
-                                        } else null
-                                    val (inactiveRgb, inactiveInkRgb) = AdaptiveContrastEngine.computeInactiveTabSpine(
-                                        palette.tokens,
-                                        pageTint
-                                    )
+                                    val (inactiveRgb, inactiveHoverRgb, inactiveInkRgb) =
+                                        AdaptiveContrastEngine.computeInactiveTabSpineWithHover(
+                                            tokens = palette.tokens,
+                                            pageBackgroundSpec = tabMeta?.background,
+                                            coverSpec = tabMeta?.cover
+                                        )
                                     spineColor = Color(inactiveRgb.toComposeInt())
+                                    hoverSpineColor = Color(inactiveHoverRgb.toComposeInt())
                                     inkColor = Color(inactiveInkRgb.toComposeInt())
                                     secondaryInkColor = inkColor.copy(alpha = 0.72f)
                                 }
@@ -1504,6 +1506,7 @@ class MainActivity : ComponentActivity() {
                                     isRemote = isRemoteTab,
                                     isSelected = isSelected,
                                     spineColor = spineColor,
+                                    hoverSpineColor = hoverSpineColor,
                                     inkColor = inkColor,
                                     secondaryInkColor = secondaryInkColor
                                 )
@@ -1628,14 +1631,22 @@ class MainActivity : ComponentActivity() {
                                         )
                                     }
 
-                                    // Z-Layer 2: Opaque Floating `ContentSheet` (borderless)
+                                    // Z-Layer 2: Opaque Floating `ContentSheet` (borderless, byte-identical to active spine)
+                                    val activeSheetBg = remember(activePageId, db, dbVersion, palette) {
+                                        val meta = activePageId?.let { db.getPageMeta(it) }
+                                        val isDb = activePageId?.let { db.getBlock(it)?.type == BlockType.DATABASE } == true
+                                        if (isDb) palette.sheetSurface
+                                        else PageColors.adapt(meta?.background, palette.isDark)
+                                            ?.let { Color(it.background.toComposeInt()) }
+                                            ?: palette.sheetSurface
+                                    }
                                     Box(
                                         modifier = Modifier
                                             .zIndex(2f)
                                             .fillMaxSize()
                                             .padding(top = sheetTopOffset)
                                             .clip(sheetShape)
-                                            .background(palette.sheetSurface)
+                                            .background(activeSheetBg)
                                     ) {
                                         destinationContent(false)
                                     }
@@ -1743,11 +1754,7 @@ class MainActivity : ComponentActivity() {
 
                                 // Compact Glassy Bottom Bar: STRICTLY 4 thumb-zone actions (hidden when IME is open)
                                 if (destination == MainDestination.EDITOR && !isImeVisible) {
-                                    val barCutoutColor = if (settings.disableTransparency) {
-                                        palette.tonalSurface
-                                    } else {
-                                        palette.sheetSurface
-                                    }
+                                    val barCutoutColor = palette.glassyPlateColor.copy(alpha = 1f)
                                     OneUiGlassyBottomBar(
                                         disableTransparency = settings.disableTransparency,
                                         modifier = Modifier.align(Alignment.BottomCenter)
@@ -2112,7 +2119,7 @@ class MainActivity : ComponentActivity() {
                                                 }
                                             },
                                             modifier = Modifier
-                                                .clip(RoundedCornerShape(16.dp))
+                                                .clip(RoundedCornerShape(concentricInnerRadius(28.dp, 12.dp)))
                                                 .background(rowBg)
                                                 .clickable {
                                                     showTabSwitcherSheet = false

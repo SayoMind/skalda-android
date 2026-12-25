@@ -20,6 +20,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -118,7 +119,8 @@ fun DatabaseScreen(
             placeholder = { Text(stringResource(DsR.string.db_filter_placeholder)) },
             singleLine = true,
             leadingIcon = { Icon(Icons.Outlined.FilterList, contentDescription = null) },
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(16.dp),
+            colors = skaldaOutlinedTextFieldColors(),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 10.dp)
@@ -150,7 +152,8 @@ fun DatabaseScreen(
                     onValueChange = { rowTitle = it },
                     placeholder = { Text(stringResource(DsR.string.db_col_title)) },
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp)
+                    shape = RoundedCornerShape(14.dp),
+                    colors = skaldaOutlinedTextFieldColors()
                 )
             },
             confirmButton = {
@@ -253,11 +256,7 @@ private fun TableDbView(
                             isStatusLike -> displayStatus(raw)
                             else -> raw
                         }
-                        Text(
-                            text = display,
-                            color = if (isStatusLike && raw.isNotBlank()) palette.accentText else palette.inkSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                        Box(
                             modifier = Modifier
                                 .width(136.dp)
                                 .clickable {
@@ -269,7 +268,36 @@ private fun TableDbView(
                                         editingCell = Triple(row.page.id, prop, raw)
                                     }
                                 }
-                        )
+                        ) {
+                            if (isStatusLike && raw.isNotBlank()) {
+                                val (chipBg, chipFg) = ConceptATokens.resolveDatabaseTagColor(
+                                    raw,
+                                    palette.tokens.cardSurface,
+                                    palette.isDark
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(concentricInnerRadius(18.dp, 10.dp)),
+                                    color = Color(chipBg.toComposeInt())
+                                ) {
+                                    Text(
+                                        text = display,
+                                        color = Color(chipFg.toComposeInt()),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    text = display,
+                                    color = palette.inkSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -293,7 +321,8 @@ private fun TableDbView(
                     value = valueInput,
                     onValueChange = { valueInput = it },
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = skaldaOutlinedTextFieldColors(),
                     modifier = Modifier.fillMaxWidth()
                 )
             },
@@ -358,7 +387,10 @@ private fun BoardDbView(
                     Spacer(Modifier.height(10.dp))
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(groupRows, key = { it.page.id }) { row ->
-                            OneUiSquircleIsland(contentPadding = PaddingValues(12.dp)) {
+                            OneUiSquircleIsland(
+                                cornerRadius = concentricInnerRadius(26.dp, 12.dp),
+                                contentPadding = PaddingValues(12.dp)
+                            ) {
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -504,14 +536,20 @@ private fun ListDbView(
                     val tag = properties.firstOrNull { it.type != DbPropertyType.TITLE }
                         ?.let { row.cells[it.id]?.trim('"') }
                     if (!tag.isNullOrBlank()) {
+                        val (chipBg, chipFg) = ConceptATokens.resolveDatabaseTagColor(
+                            tag,
+                            palette.tokens.cardSurface,
+                            palette.isDark
+                        )
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = palette.tonalSurface
+                            shape = RoundedCornerShape(concentricInnerRadius(26.dp, 16.dp)),
+                            color = Color(chipBg.toComposeInt())
                         ) {
                             Text(
                                 text = tag,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = palette.inkPrimary,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(chipFg.toComposeInt()),
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                             )
                         }
