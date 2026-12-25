@@ -25,15 +25,14 @@
         android:supportsRtl="true"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
 
+        <!-- MainActivity MUST always remain enabled="true" and exported="true" (without CATEGORY_LAUNCHER)
+             so deep links, widgets, shares, and adb never lose the entry point while launcher aliases switch. -->
         <activity
             android:name=".MainActivity"
+            android:enabled="true"
             android:exported="true"
             android:resizeableActivity="true"
             android:windowSoftInputMode="adjustResize">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -52,6 +51,91 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
+
+        <!-- 6 switchable K2B launcher icon aliases (Paper enabled by default) -->
+        <activity-alias
+            android:name=".SkaldaLauncherPaper"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_paper"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_paper"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".SkaldaLauncherWalnut"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_walnut"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_walnut"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".SkaldaLauncherCranberry"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_cranberry"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_cranberry"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".SkaldaLauncherOchre"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_ochre"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_ochre"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".SkaldaLauncherMoss"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_moss"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_moss"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".SkaldaLauncherSlate"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_slate"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_slate"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <service
             android:name="com.skalda.feature.p2p.P2PForegroundService"

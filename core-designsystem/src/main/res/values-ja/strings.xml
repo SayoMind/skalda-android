@@ -246,4 +246,18 @@
     <string name="p2p_fork_downloading_fmt">%1$s をダウンロード中 (%2$d%%)…</string>
     <string name="db_edit_value_title_fmt">%1$s を編集</string>
     <string name="editor_more_actions">その他の操作</string>
+    <string name="settings_app_icon_title">アプリアイコンの色</string>
+    <string name="settings_app_icon_hint">ホーム画面のアイコン更新には数秒かかります。</string>
+    <string name="app_icon_paper">ウォームペーパー</string>
+    <string name="app_icon_paper_short">ペーパー</string>
+    <string name="app_icon_walnut">ダークウォルナット</string>
+    <string name="app_icon_walnut_short">ウォルナット</string>
+    <string name="app_icon_cranberry">クランベリー</string>
+    <string name="app_icon_cranberry_short">クランベリー</string>
+    <string name="app_icon_ochre">オーカー</string>
+    <string name="app_icon_ochre_short">オーカー</string>
+    <string name="app_icon_moss">パインモス</string>
+    <string name="app_icon_moss_short">モス</string>
+    <string name="app_icon_slate">ストームスレート</string>
+    <string name="app_icon_slate_short">スレート</string>
 </resources>

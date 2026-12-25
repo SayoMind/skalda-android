@@ -2,6 +2,18 @@
 
 All notable changes to **Skalda for Android** are documented in this file.
 
+## [0.2.6-pre-alpha.1] - 2026-12-25
+
+### Added
+- **New Skalda `K2B` ("Clean Two-Tier Deck") Adaptive Icon & 6 Switchable App Icon Colors:**
+  - Replaced the legacy launcher icon with the finalized two-tier index-card deck mark (`K2B`) across all 6 calibrated Concept A color skins: **Warm Paper** (default), **Dark Walnut**, **Cranberry**, **Ochre**, **Pine Moss**, and **Storm Slate**.
+  - Added full-bleed `108×108` Android Adaptive Icon vector layers (`background` + 66% safe-zone `foreground`), a single crisp `evenOdd` Android 13+ Material You `monochrome` themed icon layer, and antialiased `mdpi`–`xxxhdpi` raster fallbacks for the default Warm Paper skin.
+  - Added safe runtime icon switching via `AppIconManager` backed by 6 `<activity-alias>` launcher entry points (`MainActivity` always stays `enabled="true"` for deep links, widgets, and intents; the new alias is enabled before old aliases are disabled with `DONT_KILL_APP`), covered by `AppIconManagerTest` and `SkaldaAppIconTest`.
+  - Added the **App Icon Color** (`3×2` One UI 9.5 tactile Squircle tile grid with concentric radii and live Compose previews) in **Settings → Appearance & Themes**, updated the Settings **About** row and drawer header to display the live selected `K2B` logo, and localized all new strings across all 12 supported languages.
+- **Concept A ("Warm Tactile Paper & Index Stack") One UI 9.5 Design System Parity:**
+  - Implemented the shared 6-level warm tactile paper surface ladder (`ConceptATokens`, `docs/design/design-tokens.json`), 8 curated autumn/forest OKLCH accents (`>= 5.1:1`), 12 OKLCH-adapted paper tones (`PageColors`), and complete Material 3 / Compose control overrides (`SkaldaSwitch`, `SkaldaCheckbox`, `SkaldaRadioButton`, `SkaldaSlider`, `skaldaOutlinedTextFieldColors`, selection & ripple tokens) eliminating default Material purple/blue bleed.
+  - Enforced the Concentric Radius Law (`concentricInnerRadius`), calibrated semantic P2P & 6-color Presence palettes, and warm linen/walnut glassy & matte surfaces across Editor, Databases, Workspace, P2P Hub, and Settings.
+
 ## [0.2.5-pre-alpha.1] - 2026-12-24
 
 ### Added

@@ -151,6 +151,7 @@ data class AppSettings(
     val restoreSession: Boolean = true,
     val animationMultiplier: Float = 1.0f,
     val languageTag: String = "system",
+    val appIcon: String = "paper",
     val activeTheme: ThemeSpec = ThemeSpec(),
     val activeProfileId: String? = null,
     val activeVaultPath: String? = null

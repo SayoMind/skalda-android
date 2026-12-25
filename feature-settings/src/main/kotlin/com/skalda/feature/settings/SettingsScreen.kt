@@ -21,8 +21,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.skalda.core.designsystem.*
@@ -64,6 +68,7 @@ fun SettingsScreen(
 
     val currentAccentHex = settings.activeTheme.colors.firstOrNull()
         ?: ConceptATokens.DefaultAccent.lightFill.toHex()
+    val activeIconSkin = remember(settings.appIcon) { SkaldaAppIconSkin.fromKey(settings.appIcon) }
     val systemLangLabel = stringResource(DsR.string.settings_language_system)
     val currentLanguageName = remember(settings.languageTag, systemLangLabel) {
         if (settings.languageTag.isBlank() || settings.languageTag.equals("system", ignoreCase = true)) {
@@ -114,12 +119,35 @@ fun SettingsScreen(
                         onClick = { showLangDialog = true }
                     )
                     OneUiIslandDivider(startIndent = 56.dp)
-                    SettingsActionRow(
-                        icon = Icons.Outlined.Info,
-                        title = stringResource(DsR.string.settings_about_title),
-                        subtitle = stringResource(DsR.string.settings_about_desc_fmt, appVersion),
-                        onClick = null
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 60.dp)
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        SkaldaAppIcon(
+                            skin = activeIconSkin,
+                            size = 40.dp
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(DsR.string.settings_about_title),
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium,
+                                color = palette.inkPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = stringResource(DsR.string.settings_about_desc_fmt, appVersion),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.inkSecondary
+                            )
+                        }
+                    }
                 }
             }
 
@@ -268,6 +296,17 @@ fun SettingsScreen(
                         onCheckedChange = { onUpdateSettings(settings.copy(disableTransparency = it)) }
                     )
                 }
+
+                Spacer(Modifier.height(12.dp))
+
+                AppIconColorCard(
+                    selectedSkin = activeIconSkin,
+                    onSelectSkin = { skin ->
+                        if (skin.key != settings.appIcon) {
+                            onUpdateSettings(settings.copy(appIcon = skin.key))
+                        }
+                    }
+                )
             }
 
             // 3. Profile & Security Island
@@ -820,4 +859,159 @@ private fun ManualColorPickerDialog(
             }
         }
     )
+}
+
+@Composable
+private fun AppIconColorCard(
+    selectedSkin: SkaldaAppIconSkin,
+    onSelectSkin: (SkaldaAppIconSkin) -> Unit
+) {
+    val palette = LocalSkaldaPalette.current
+    val outerRadius = 26.dp
+    val cardPadding = 12.dp
+    val tileRadius = concentricInnerRadius(outerRadius, cardPadding)
+    val rows = remember { SkaldaAppIconSkin.entries.chunked(3) }
+
+    OneUiSquircleIsland(
+        cornerRadius = outerRadius,
+        contentPadding = PaddingValues(cardPadding)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = stringResource(DsR.string.settings_app_icon_title),
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                color = palette.inkPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Surface(
+                shape = RoundedCornerShape(concentricInnerRadius(tileRadius, 4.dp)),
+                color = palette.accentContainer
+            ) {
+                Text(
+                    text = stringResource(selectedSkin.fullNameRes),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.onAccentContainer,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                )
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            rows.forEach { rowSkins ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    rowSkins.forEach { skin ->
+                        AppIconSkinTile(
+                            skin = skin,
+                            isSelected = skin == selectedSkin,
+                            cornerRadius = tileRadius,
+                            onClick = { onSelectSkin(skin) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        Text(
+            text = stringResource(DsR.string.settings_app_icon_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = palette.inkSecondary,
+            modifier = Modifier.padding(horizontal = 4.dp)
+        )
+    }
+}
+
+@Composable
+private fun AppIconSkinTile(
+    skin: SkaldaAppIconSkin,
+    isSelected: Boolean,
+    cornerRadius: androidx.compose.ui.unit.Dp,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalSkaldaPalette.current
+    val shape = RoundedCornerShape(cornerRadius)
+    val tileBg = if (isSelected) palette.accentContainer else palette.recessedWell
+    val tileBorder = if (isSelected) {
+        BorderStroke(2.dp, palette.accentFill)
+    } else {
+        BorderStroke(1.dp, palette.borderSubtle)
+    }
+
+    Surface(
+        shape = shape,
+        color = tileBg,
+        border = tileBorder,
+        modifier = modifier
+            .defaultMinSize(minHeight = 96.dp)
+            .clip(shape)
+            .semantics { selected = isSelected }
+            .clickable(role = Role.RadioButton, onClick = onClick)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 10.dp)
+        ) {
+            if (isSelected) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .background(palette.accentFill),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Check,
+                        contentDescription = null,
+                        tint = palette.onAccentFill,
+                        modifier = Modifier.size(12.dp)
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(top = 2.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                SkaldaAppIcon(
+                    skin = skin,
+                    size = 48.dp
+                )
+                Text(
+                    text = stringResource(skin.shortNameRes),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                    color = if (isSelected) palette.onAccentContainer else palette.inkPrimary,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+    }
 }

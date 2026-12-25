@@ -246,4 +246,18 @@
     <string name="p2p_fork_downloading_fmt">Descargando %1$s (%2$d%%)…</string>
     <string name="db_edit_value_title_fmt">Editar %1$s</string>
     <string name="editor_more_actions">Más acciones</string>
+    <string name="settings_app_icon_title">Color del icono de la app</string>
+    <string name="settings_app_icon_hint">Actualizar el icono en la pantalla de inicio tarda unos segundos.</string>
+    <string name="app_icon_paper">Papel cálido</string>
+    <string name="app_icon_paper_short">Papel</string>
+    <string name="app_icon_walnut">Nogal oscuro</string>
+    <string name="app_icon_walnut_short">Nogal</string>
+    <string name="app_icon_cranberry">Arándano</string>
+    <string name="app_icon_cranberry_short">Arándano</string>
+    <string name="app_icon_ochre">Ocre</string>
+    <string name="app_icon_ochre_short">Ocre</string>
+    <string name="app_icon_moss">Musgo de pino</string>
+    <string name="app_icon_moss_short">Musgo</string>
+    <string name="app_icon_slate">Pizarra</string>
+    <string name="app_icon_slate_short">Pizarra</string>
 </resources>

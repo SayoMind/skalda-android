@@ -1,7 +1,7 @@
 # Skalda Android — Feature Parity Matrix (`FEATURES.md`)
 
 > **Windows Baseline:** `skalda` (`v0.4.0-beta.2`, UI fixes `5776b3e`)
-> **Android Target:** `v0.2.4-pre-alpha.1` (One UI 9.5 + Android 16 / API 36)
+> **Android Target:** `v0.2.6-pre-alpha.1` (One UI 9.5 + Android 16 / API 36)
 >
 > **Status Legend:**
 > - `[ ]` Not started
@@ -139,7 +139,7 @@
 | ID | Feature | Windows Reference | Status | Notes / Mobile Adaptation |
 |---|---|---|---|---|
 | LOC-01 | All 12 languages (`en-US`, `ru-RU`, `ar-SA` RTL, `de-DE`, `es-ES`, `fr-FR`, `it-IT`, `ja-JP`, `ko-KR`, `pt-BR`, `tr-TR`, `zh-CN`) | `Localization/Strings/*.json` | `[x]` | 100% live Compose localization (`SkaldaLocaleManager` + `locales_config.xml` + `SettingsStore`), zero hardcoded UI text verified by `LocalizationCompletenessTest` |
-| BRD-01 | Skalda vector logo & Adaptive Icon (color + monochrome themed icon) | `assets/branding/*.svg` | `[x]` | `ic_launcher` + `ic_launcher_monochrome` |
+| BRD-01 | Skalda `K2B` vector logo & Adaptive Icon (6 switchable color skins + monochrome themed icon) | `assets/branding/*.svg` | `[x]` | 6 `<activity-alias>` skins (`paper`, `walnut`, `cranberry`, `ochre`, `moss`, `slate`) via `AppIconManager`, `ic_launcher_monochrome`, `SkaldaAppIcon` Compose preview |
 | A16-01 | Edge-to-Edge (`enableEdgeToEdge`) + `WindowInsets` + `imePadding` | — | `[A]` | Mandatory on Android 16 (`MainActivity`) |
 | A16-02 | Adaptive layout (Phones, Foldables, Tablets, Samsung DeX / Desktop Windowing + keyboard shortcuts) | `AdaptiveLayoutManager` | `[A]` | `WindowSizeClass` two-pane/multi-window + `Ctrl+P`, `Ctrl+N` |
 | A16-03 | Predictive Back gestures | — | `[A]` | `enableOnBackInvokedCallback="true"` + `BackHandler` |

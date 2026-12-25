@@ -246,4 +246,18 @@
     <string name="p2p_fork_downloading_fmt">Загрузка %1$s (%2$d%%)…</string>
     <string name="db_edit_value_title_fmt">Изменить: %1$s</string>
     <string name="editor_more_actions">Ещё</string>
+    <string name="settings_app_icon_title">Цвет иконки приложения</string>
+    <string name="settings_app_icon_hint">Обновление значка на рабочем столе занимает пару секунд.</string>
+    <string name="app_icon_paper">Тёплая бумага</string>
+    <string name="app_icon_paper_short">Бумага</string>
+    <string name="app_icon_walnut">Тёмный орех</string>
+    <string name="app_icon_walnut_short">Орех</string>
+    <string name="app_icon_cranberry">Клюква</string>
+    <string name="app_icon_cranberry_short">Клюква</string>
+    <string name="app_icon_ochre">Охра</string>
+    <string name="app_icon_ochre_short">Охра</string>
+    <string name="app_icon_moss">Хвойный мох</string>
+    <string name="app_icon_moss_short">Хвоя</string>
+    <string name="app_icon_slate">Грозовой сланец</string>
+    <string name="app_icon_slate_short">Сланец</string>
 </resources>

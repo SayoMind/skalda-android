@@ -246,4 +246,18 @@
     <string name="p2p_fork_downloading_fmt">%1$s wird heruntergeladen (%2$d%%)…</string>
     <string name="db_edit_value_title_fmt">%1$s bearbeiten</string>
     <string name="editor_more_actions">Weitere Aktionen</string>
+    <string name="settings_app_icon_title">App-Symbolfarbe</string>
+    <string name="settings_app_icon_hint">Das Aktualisieren des Startbildschirm-Symbols dauert ein paar Sekunden.</string>
+    <string name="app_icon_paper">Warmes Papier</string>
+    <string name="app_icon_paper_short">Papier</string>
+    <string name="app_icon_walnut">Dunkle Walnuss</string>
+    <string name="app_icon_walnut_short">Walnuss</string>
+    <string name="app_icon_cranberry">Preiselbeere</string>
+    <string name="app_icon_cranberry_short">Beere</string>
+    <string name="app_icon_ochre">Ocker</string>
+    <string name="app_icon_ochre_short">Ocker</string>
+    <string name="app_icon_moss">Kiefermoos</string>
+    <string name="app_icon_moss_short">Moos</string>
+    <string name="app_icon_slate">Sturmschiefer</string>
+    <string name="app_icon_slate_short">Schiefer</string>
 </resources>

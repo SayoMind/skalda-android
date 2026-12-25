@@ -918,10 +918,14 @@ class MainActivity : ComponentActivity() {
 
                     val updateAndPersistSettings: (AppSettings) -> Unit = { next ->
                         val langChanged = next.languageTag != settings.languageTag
+                        val iconChanged = AppIconManager.normalizeKey(next.appIcon) != AppIconManager.normalizeKey(settings.appIcon)
                         settings = next
                         settingsStore.save(next)
                         if (langChanged) {
                             SkaldaLocaleManager.applySystemAppLocale(this@MainActivity, next.languageTag)
+                        }
+                        if (iconChanged) {
+                            AppIconManager.applyIcon(this@MainActivity.applicationContext, next.appIcon)
                         }
                     }
 
@@ -1713,7 +1717,8 @@ class MainActivity : ComponentActivity() {
                                         onOpenSettings = {
                                             destination = MainDestination.SETTINGS
                                             scope.launch { drawerState.close() }
-                                        }
+                                        },
+                                        appIconKey = settings.appIcon
                                     )
                                 }
                             }

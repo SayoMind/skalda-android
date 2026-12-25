@@ -76,6 +76,7 @@ fun WorkspaceSidebarContent(
     onOpenTrash: () -> Unit,
     onOpenAppearance: () -> Unit,
     onOpenSettings: () -> Unit,
+    appIconKey: String = SkaldaAppIconSkin.Default.key,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalSkaldaPalette.current
@@ -141,13 +142,22 @@ fun WorkspaceSidebarContent(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Text(
-                            text = vaultName,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = palette.inkSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            SkaldaAppIcon(
+                                skin = SkaldaAppIconSkin.fromKey(appIconKey),
+                                size = 16.dp
+                            )
+                            Text(
+                                text = vaultName,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.inkSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
                 if (openTabsCount > 1 && onOpenTabSwitcher != null) {

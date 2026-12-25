@@ -246,4 +246,18 @@
     <string name="p2p_fork_downloading_fmt">正在下载 %1$s (%2$d%%)…</string>
     <string name="db_edit_value_title_fmt">编辑 %1$s</string>
     <string name="editor_more_actions">更多操作</string>
+    <string name="settings_app_icon_title">应用图标颜色</string>
+    <string name="settings_app_icon_hint">主屏幕图标更新可能需要几秒钟。</string>
+    <string name="app_icon_paper">暖纸白</string>
+    <string name="app_icon_paper_short">暖纸</string>
+    <string name="app_icon_walnut">深胡桃</string>
+    <string name="app_icon_walnut_short">胡桃</string>
+    <string name="app_icon_cranberry">蔓越莓</string>
+    <string name="app_icon_cranberry_short">蔓越莓</string>
+    <string name="app_icon_ochre">赭石</string>
+    <string name="app_icon_ochre_short">赭石</string>
+    <string name="app_icon_moss">松针苔</string>
+    <string name="app_icon_moss_short">松苔</string>
+    <string name="app_icon_slate">风暴岩灰</string>
+    <string name="app_icon_slate_short">岩灰</string>
 </resources>

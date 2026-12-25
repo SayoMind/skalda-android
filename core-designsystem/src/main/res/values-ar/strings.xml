@@ -246,4 +246,18 @@
     <string name="p2p_fork_downloading_fmt">جارٍ تنزيل %1$s (%2$d%%)…</string>
     <string name="db_edit_value_title_fmt">تعديل %1$s</string>
     <string name="editor_more_actions">مزيد من الإجراءات</string>
+    <string name="settings_app_icon_title">لون أيقونة التطبيق</string>
+    <string name="settings_app_icon_hint">قد يستغرق تحديث الأيقونة على الشاشة الرئيسية بضع ثوانٍ.</string>
+    <string name="app_icon_paper">ورق دافئ</string>
+    <string name="app_icon_paper_short">ورق</string>
+    <string name="app_icon_walnut">جوز داكن</string>
+    <string name="app_icon_walnut_short">جوز</string>
+    <string name="app_icon_cranberry">توت بري</string>
+    <string name="app_icon_cranberry_short">توت</string>
+    <string name="app_icon_ochre">مغرة</string>
+    <string name="app_icon_ochre_short">مغرة</string>
+    <string name="app_icon_moss">طحلب الصنوبر</string>
+    <string name="app_icon_moss_short">طحلب</string>
+    <string name="app_icon_slate">أردواز عاصف</string>
+    <string name="app_icon_slate_short">أردواز</string>
 </resources>
