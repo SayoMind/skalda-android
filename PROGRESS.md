@@ -1,5 +1,14 @@
 # Skalda Android — Progress Log (`PROGRESS.md`)
 
+## 2026-12-26 — `v0.2.6-pre-alpha.3` Final Pre-Release (`versionCode = 20603`)
+
+- **Release Bump & Packaging (JDK 21):**
+  - Bumped `VERSION` and `app/build.gradle.kts` (`versionName = "0.2.6-pre-alpha.3"`, `versionCode = 20603`), updated `FEATURES.md`, and consolidated `CHANGELOG.md` covering the low-latency stylus engine with Stylus-Only mode & offline ML Kit HTR across all 12 languages, 2-/3-finger Undo/Redo gestures, 100% P2P/TLS/CRDT parity with Skalda Windows, 30 Concept A procedural covers, 8 curated OKLCH accents, and PII-redacted diagnostics log export.
+  - `./gradlew testDebugUnitTest testReleaseUnitTest :app:assembleRelease` on JDK `21.0.12.1`: **94 tests across 22 suites, 0 failures**.
+  - Built signed Release APK `dist/Skalda-v0.2.6-pre-alpha.3-android.apk` (53,119,043 bytes, SHA-256: `e8b91219f1fd82c869e3c102609eb3f7434ac3d8b2bfe5ad90b5b1b989676b97`) + `dist/SHA256SUMS.txt`.
+  - Verified `apksigner verify --verbose` PASSED (APK Signature Scheme v2), `zipalign -c -P 16 4` PASSED (16 KB page-size aligned), and `aapt2 dump badging` (`versionCode='20603'`, `versionName='0.2.6-pre-alpha.3'`, `compileSdkVersion='36'`).
+  - Verified live cold start and visual inspection of `dist/Skalda-v0.2.6-pre-alpha.3-android.apk` on `emulator-5554` (`Medium_Phone_API_37.0`): alive `PID=6472`, 0 fatal errors in `logcat`, visually confirmed Editor (`cover:fjord-mist`, unclipped responsive ink toolbar, floating bottom capsule), Modal Drawer, and Settings with zero clipping or navigation-bar overlap.
+
 ## 2026-12-26 — Stage 3: P2P/CRDT Parity Completion, 30 Covers Verification, DB/Backup Round-Trip & Stylus Reliability
 
 - **P2P & CRDT Parity (`P2PTransport`, `P2PCoordinator`, `CrdtWorkspaceBridge`):**

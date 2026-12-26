@@ -2,14 +2,25 @@
 
 All notable changes to **Skalda for Android** are documented in this file.
 
-## [Unreleased]
+## [0.2.6-pre-alpha.3] - 2026-12-26
 
 ### Added
-- **Stage 3 P2P, Reliability & Stylus Improvements:**
-  - Added clean RFC 6455 WebSocket close handshake (`closeGracefully`), per-section P2P asset authorization (`isAssetAuthorizedForSession`), `IncludeSubpages=false` & authenticated peer author enforcement on incoming CRDT ops, Concept A Presence palette alignment, and non-silent TLS/SNI failure logging.
+- **Flagship Low-Latency Stylus Engine & Ironclad "Stylus Only" Mode:**
+  - Implemented `LowLatencyInkView` + `StylusInputFilter` with full `MotionEvent` history (`getHistoricalX/Y/Pressure/Tilt/EventTime`), `androidx.input:input-motionprediction`, hardware `TOOL_TYPE_ERASER`, `BUTTON_STYLUS_PRIMARY` (Eraser / Lasso), `ACTION_HOVER_MOVE` cursor ring, Fountain Pen / Fine Liner / Pencil / Highlighter physics (highlighter layered under ink), Stroke & Point erasers, Lasso selection (move, recolor, duplicate, delete, convert to text), Hold-to-Snap geometric shapes, and optional Scratch-out erase.
+  - Added 1-tap **Stylus Only** toggle (pinned on the floating Concept A stylus capsule and in **Settings → Stylus & Handwriting**, persisted via Jetpack DataStore) strictly rejecting finger/palm ink while preserving smooth scrolling and 2-finger pinch-zoom.
+  - Added **2-finger tap Undo / 3-finger tap Redo** canvas gestures (`MultiFingerTapDetector` in `LowLatencyInkView`, with Settings toggle, fully compatible with Stylus-Only mode without leaving stray marks).
+  - Added **Mode A (Handwriting Page)** with auto-expanding vertical paper, 2-finger zoom (`0.5x–3.0x`), and 5 Concept A paper templates (`Blank`, `Ruled`, `Dot Grid`, `Squared`, `Cornell`), plus **Mode B (Embedded Ink Field `BlockType.INK`)** insertable via `/` slash menu (`/ink`, `/draw`, `/рукопись`, `/рисунок`), keyboard bar, database entries, or **Insert Saved Sketch** (copy or linked reference), with drag-to-resize, auto-grow, Smart Stylus Start, and instant fullscreen expansion.
+  - Added automatic Light↔Dark adaptive ink colors (`#241E1A` warm graphite ↔ `#EDE6DC` warm ivory) and automatic transparent PNG preview rendering (`asset:<sha256>`) for seamless P2P chunk sync and Skalda Windows display.
+- **100% On-Device Offline Handwriting Recognition (ML Kit Digital Ink, All 12 App Languages):**
+  - Added `InkSegmentationPipeline` + `MlKitHandwritingRecognizer` (`com.google.mlkit:digital-ink-recognition:19.0.0`, 16 KB aligned) behind `HandwritingRecognizer`, featuring highlighter/underline/frame filtering, ±12° line deskew, spatial attachment of delayed diacritics (`ё`/`й`/`i`/`t`), intra-word timestamp preservation, structural marker conversion (`□`/`☑` → checklist, `-`/`•` → bulleted list, large title → H2), `WritingArea` + rolling `preContext`, mixed RU+EN assist, Top-3 interactive word candidate chips, **Live Pen → Text** strip, Offline Language Models Manager for all 12 languages, a quiet dismissible first-open model download banner, and background SQLite FTS5 indexing (`recognizedText`).
+- **100% P2P / TLS / CRDT Parity with Skalda Windows:**
+  - Aligned the full Android P2P/TLS/CRDT/Storage contract 1:1 with Windows (`Wave 1` + `Stage 3`): clean RFC 6455 WebSocket close handshake (`P2PConnection.closeGracefully`), non-silent TLS/SNI failure logging (`skalda.p2p.local`), per-section P2P asset authorization (`isAssetAuthorizedForSession`), `IncludeSubpages=false` & authenticated peer author enforcement on incoming CRDT ops, `__title__` live Presence highlight, and Concept A Presence palette alignment (`#C78D37`–`#DB815D`).
   - Ported cross-locale database number parsing (`12,5`, `50%` → `0.5` in `ru-RU`/`en-US`) and `Count` calculation formatting (`DatabaseNumberFormat`), plus lossless `cover:*` and `"ink"` round-trip across `.skalda.zip` backups and Markdown export/import.
-  - Added bounded PII-redacted diagnostic ring-buffer log (`SkaldaDiagnosticsLog`) with **Settings → About → Share logs**, corrupt settings/DataStore backup + silent fallback to defaults, **2-finger tap Undo / 3-finger tap Redo** canvas gestures (with Settings toggle, compatible with Stylus-Only mode), and a quiet dismissible ML Kit offline model download banner (localized across all 12 languages).
-  - Fixed narrow-viewport inline handwriting toolbar clipping (actual-width responsive layout + 2-row fallback `< 300 dp` so the color circle never clips) and removed duplicate language chips in the `Aa` recognition sheet.
+- **30 Concept A Procedural Covers & 8 Curated OKLCH Accents:**
+  - Ported all 30 Concept A procedural covers (`ConceptACovers`: `cover:fjord-mist` .. `cover:studio-grid`) with 4-category picker, WCAG AA (`>= 4.5:1`) contrast on top-band inks and action pills, `cover:fjord-mist` default starter cover, and seamless `Tab 0` monolithic junction (`ΔX = 0`, `topStart = 0.dp`).
+  - Paired with the 8 curated Concept A autumn/forest OKLCH accents (`>= 5.1:1`) and 12 OKLCH-adapted paper tones across Light and Dark modes.
+- **Diagnostics Log Export & Corrupt Settings Recovery:**
+  - Added bounded PII-redacted diagnostic ring-buffer log (`SkaldaDiagnosticsLog`) with **Settings → About → Share logs** (`FileProvider` export), plus corrupt settings/DataStore backup (`.corrupt.<ts>.bak`) and silent fallback to defaults.
 
 ### Fixed
 - **Handwriting Stroke Persistence (`LowLatencyInkView`, `InkDocumentStateGuard`, `InkGeometryEngine`):**
@@ -18,20 +29,10 @@ All notable changes to **Skalda for Android** are documented in this file.
   - Hardened `LowLatencyInkView` with `activePointerId` stylus priority over palm touches, `requestDisallowInterceptTouchEvent(true)`, and commit-on-`ACTION_CANCEL` for accumulated strokes.
 - **On-Device Handwriting Recognition & R8 Release Packaging (`MlKitHandwritingRecognizer`, `InkSegmentationPipeline`, `InkRecognitionPreviewSheet`):**
   - Fixed `Aa` in embedded ink blocks to pass live canvas strokes directly instead of stale `block.propsJson`.
-  - Replaced silent failure fallbacks with explicit `RecognitionStatus` diagnostics, `SkaldaInk` logging, monotonic timestamp sanitization, whole-canvas segmentation fallback, and expanded R8 `-keep` rules for ML Kit Digital Ink.
-  - Added in-sheet language switching, live model download progress without dismissing the sheet, and automatic recognition upon model download completion.
-- **Tablet / Phone Polish & Concept A Cover Parity:**
-  - Ported all 30 Concept A procedural covers (`ConceptACovers`) with 4-category picker and `cover:fjord-mist` default starter cover, ensuring seamless `Tab 0` monolithic junction (`ΔX = 0`, `topStart = 0.dp`).
-  - Upgraded the embedded ink block header into a full concentric toolbar (`Stylus-Only`, `Pen`, `Eraser`, `Color & Width` popover, `Undo`/`Redo`, `Aa`, `Expand`), added `__title__` live Presence highlight, and replaced brand-specific stylus text across all 12 languages.
-
-### Added
-- **Flagship Low-Latency Stylus Engine & Ironclad "Stylus Only" Mode:**
-  - Implemented `LowLatencyInkView` + `StylusInputFilter` with full `MotionEvent` history (`getHistoricalX/Y/Pressure/Tilt/EventTime`), `androidx.input:input-motionprediction`, hardware `TOOL_TYPE_ERASER`, `BUTTON_STYLUS_PRIMARY` (Eraser / Lasso), `ACTION_HOVER_MOVE` cursor ring, Fountain Pen / Fine Liner / Pencil / Highlighter physics (highlighter layered under ink), Stroke & Point erasers, Lasso selection (move, recolor, duplicate, delete, convert to text), Hold-to-Snap geometric shapes, and optional Scratch-out erase.
-  - Added 1-tap **Stylus Only** toggle (pinned on the floating Concept A stylus capsule and in **Settings → Stylus & Handwriting**, persisted via Jetpack DataStore) strictly rejecting finger/palm ink while preserving smooth scrolling and 2-finger pinch-zoom.
-  - Added **Mode A (Handwriting Page)** with auto-expanding vertical paper, 2-finger zoom (`0.5x–3.0x`), and 5 Concept A paper templates (`Blank`, `Ruled`, `Dot Grid`, `Squared`, `Cornell`), plus **Mode B (Embedded Ink Field `BlockType.INK`)** insertable via `/` slash menu (`/ink`, `/draw`, `/рукопись`, `/рисунок`), keyboard bar, database entries, or **Insert Saved Sketch** (copy or linked reference), with drag-to-resize, auto-grow, Smart Stylus Start, and instant fullscreen expansion.
-  - Added automatic Light↔Dark adaptive ink colors (`#241E1A` warm graphite ↔ `#EDE6DC` warm ivory) and automatic transparent PNG preview rendering (`asset:<sha256>`) for seamless P2P chunk sync and Skalda Windows display.
-- **100% On-Device Offline Handwriting Recognition (All 12 App Languages, Russian Cursive Optimized):**
-  - Added `InkSegmentationPipeline` + `MlKitHandwritingRecognizer` (`com.google.mlkit:digital-ink-recognition:19.0.0`, 16 KB aligned) behind `HandwritingRecognizer`, featuring highlighter/underline/frame filtering, ±12° line deskew, spatial attachment of delayed diacritics (`ё`/`й`/`i`/`t`), intra-word timestamp preservation, structural marker conversion (`□`/`☑` → checklist, `-`/`•` → bulleted list, large title → H2), `WritingArea` + rolling `preContext`, mixed RU+EN assist, Top-3 interactive word candidate chips, **Live Pen → Text** strip, Offline Language Models Manager for all 12 languages, and background SQLite FTS5 indexing (`recognizedText`).
+  - Replaced silent failure fallbacks with explicit `RecognitionStatus` diagnostics, `SkaldaInk` logging, monotonic timestamp sanitization, whole-canvas segmentation fallback, and expanded R8 `-keep` rules for ML Kit Digital Ink, `kotlinx.serialization`, `InkDocument`/`InkStroke`, and P2P models.
+  - Added in-sheet language switching, live model download progress without dismissing the sheet, automatic recognition upon model download completion, and removed duplicate language chips in the `Aa` recognition sheet.
+- **Tablet / Phone Responsive Polish:**
+  - Upgraded the embedded ink block header into a responsive concentric toolbar (`Stylus-Only`, `Pen`, `Eraser`, `Color & Width` popover, `Undo`/`Redo`, `Aa`, `Expand`) with `Modifier.onSizeChanged` 2-row fallback `< 300 dp` so the color circle never clips on narrow viewports, and replaced brand-specific stylus text across all 12 languages.
 
 ## [0.2.6-pre-alpha.1] - 2026-12-25
 

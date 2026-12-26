@@ -22,8 +22,8 @@ android {
         applicationId = "com.skalda.android"
         minSdk = 29
         targetSdk = 36
-        versionCode = 20601
-        versionName = "0.2.6-pre-alpha.1"
+        versionCode = 20603
+        versionName = "0.2.6-pre-alpha.3"
     }
 
     androidResources {

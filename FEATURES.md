@@ -1,7 +1,7 @@
 # Skalda Android — Feature Parity Matrix (`FEATURES.md`)
 
 > **Windows Baseline:** `skalda` (`v0.4.0-beta.2`, UI fixes `5776b3e`)
-> **Android Target:** `v0.2.6-pre-alpha.1` (One UI 9.5 + Android 16 / API 36)
+> **Android Target:** `v0.2.6-pre-alpha.3` (One UI 9.5 + Android 16 / API 36)
 >
 > **Status Legend:**
 > - `[ ]` Not started
