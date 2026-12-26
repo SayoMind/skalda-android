@@ -28,8 +28,12 @@ class P2PCoordinator(
 ) : Closeable {
     companion object {
         private val presencePalette = listOf(
-            "#2563EB", "#059669", "#D97706", "#DC2626",
-            "#7C3AED", "#0891B2", "#DB2777", "#4F46E5"
+            "#C78D37", // Ochre
+            "#DE7C80", // Cranberry
+            "#57A96B", // Moss
+            "#559EDF", // Slate
+            "#BA84CF", // Plum
+            "#DB815D"  // Terracotta
         )
         private val assetPrefixRegex = Regex("""asset:([0-9a-fA-F]{64})""")
         private val assetHashPropRegex = Regex(""""hash"\s*:\s*"([0-9a-fA-F]{64})"""")
@@ -126,7 +130,9 @@ class P2PCoordinator(
     @Volatile var sectionSeedProvider: ((String) -> Unit)? = null
     @Volatile var localSectionTreeProvider: ((String) -> List<RemotePageNode>)? = null
     @Volatile var localSectionForkProvider: ((String, Boolean) -> SectionForkResponsePayload)? = null
+    @Volatile var localSectionAssetHashesProvider: ((String) -> Set<String>)? = null
     @Volatile var discoveryRefreshCallback: (() -> Unit)? = null
+    private val authorizedAssetCache = ConcurrentHashMap<String, Pair<Set<String>, Long>>()
 
     val isRunning: Boolean get() = host != null
     val boundPort: Int get() = host?.boundPort ?: 0
@@ -620,7 +626,7 @@ class P2PCoordinator(
             }
             return conn.remotePeer
         } finally {
-            runCatching { conn.close() }
+            runCatching { conn.closeGracefully("ShareInvite done") }
         }
     }
 
@@ -685,7 +691,7 @@ class P2PCoordinator(
                         conn.request(declineMsg, timeoutMs = 3_000L)
                     }
                 } finally {
-                    runCatching { conn.close() }
+                    runCatching { conn.closeGracefully("Decline acked") }
                 }
             }
         }
@@ -711,7 +717,7 @@ class P2PCoordinator(
                     pending.correlationId
                 )
             )
-            pending.connection.close()
+            pending.connection.closeGracefully("Declined")
             onStateChanged?.invoke()
             return
         }
@@ -747,7 +753,7 @@ class P2PCoordinator(
         runCatching {
             entry.connection.send(P2PMessage.create(P2PMessageType.KICK_REVOKE, KickRevokePayload(reason)))
         }
-        entry.connection.close()
+        entry.connection.closeGracefully(reason)
         onStateChanged?.invoke()
     }
 
@@ -1364,17 +1370,27 @@ class P2PCoordinator(
                     conn.send(P2PMessage.create(P2PMessageType.SECTION_FORK_RESPONSE, resp, msg.correlationId))
                 }
                 P2PMessageType.CHUNK_MANIFEST_REQUEST -> {
-                    sessions[conn.connectionId] ?: return
+                    val session = sessions[conn.connectionId] ?: return
                     val cs = chunkSync ?: return
                     val req = msg.deserialize<ChunkManifestRequestPayload>()
-                    val resp = cs.handleManifestRequest(req)
+                    val resp = if (isAssetAuthorizedForSession(session.sectionPageId, req.assetHash)) {
+                        cs.handleManifestRequest(req)
+                    } else {
+                        P2PLog.w("Denied unauthorized chunk manifest request hash=${req.assetHash.take(12)} for section=${session.sectionPageId}")
+                        ChunkManifestResponsePayload(req.assetHash, found = false)
+                    }
                     conn.send(P2PMessage.create(P2PMessageType.CHUNK_MANIFEST_RESPONSE, resp, msg.correlationId))
                 }
                 P2PMessageType.CHUNK_DATA_REQUEST -> {
-                    sessions[conn.connectionId] ?: return
+                    val session = sessions[conn.connectionId] ?: return
                     val cs = chunkSync ?: return
                     val req = msg.deserialize<ChunkDataRequestPayload>()
-                    val resp = cs.handleChunkDataRequest(req)
+                    val resp = if (isAssetAuthorizedForSession(session.sectionPageId, req.assetHash)) {
+                        cs.handleChunkDataRequest(req)
+                    } else {
+                        P2PLog.w("Denied unauthorized chunk data request hash=${req.assetHash.take(12)} idx=${req.chunkIndex} for section=${session.sectionPageId}")
+                        ChunkDataResponsePayload(req.assetHash, req.chunkIndex, found = false)
+                    }
                     conn.send(P2PMessage.create(P2PMessageType.CHUNK_DATA_RESPONSE, resp, msg.correlationId))
                 }
                 P2PMessageType.KICK_REVOKE -> {
@@ -1485,26 +1501,98 @@ class P2PCoordinator(
         }
     }
 
+    private fun getAllowedHostPages(sectionPageId: String): MutableSet<String> {
+        val includeSub = sharedSections[sectionPageId]?.includeSubpages ?: true
+        val allowed = hashSetOf(sectionPageId)
+        if (includeSub) {
+            localSectionTreeProvider?.let { provider ->
+                runCatching { provider(sectionPageId).forEach { allowed.add(it.pageId) } }
+            }
+        }
+        return allowed
+    }
+
+    private fun isAssetAuthorizedForSession(sectionPageId: String, assetHash: String): Boolean {
+        if (!P2PChunkSyncService.isValidSha256Hex(assetHash)) return false
+        val normalized = assetHash.lowercase()
+        val now = System.currentTimeMillis()
+        val cached = authorizedAssetCache[sectionPageId]
+        if (cached != null && now - cached.second <= 5_000L && cached.first.contains(normalized)) {
+            return true
+        }
+        val refreshed = HashSet<String>()
+        localSectionAssetHashesProvider?.let { provider ->
+            runCatching { refreshed.addAll(provider(sectionPageId).map { it.lowercase() }) }
+        } ?: localSectionForkProvider?.let { forkProvider ->
+            runCatching {
+                val includeSub = sharedSections[sectionPageId]?.includeSubpages ?: true
+                val fork = forkProvider(sectionPageId, includeSub)
+                if (fork.found) {
+                    fork.assetHashes.forEach { refreshed.add(it.lowercase()) }
+                }
+            }
+        }
+        val ops = crdt.allOperations().filter { it.sectionPageId == sectionPageId }
+        refreshed.addAll(collectReferencedAssetHashes(ops, sectionPageId))
+        authorizedAssetCache[sectionPageId] = refreshed to now
+        return refreshed.contains(normalized)
+    }
+
     private fun filterAndValidateIncomingOps(
         session: ActiveSessionEntry,
         incoming: List<CrdtOperation>
     ): List<CrdtOperation> {
         val result = ArrayList<CrdtOperation>(incoming.size)
+        val sectionId = session.sectionPageId
+        val isIncoming = session.info.isIncoming
+        val includeSub = !isIncoming || (sharedSections[sectionId]?.includeSubpages ?: true)
+        val allowedPages = if (isIncoming) getAllowedHostPages(sectionId) else null
+        val peer = session.connection.remotePeer
+
         for (raw in incoming) {
-            if (raw.sectionPageId != session.sectionPageId) continue
+            if (raw.sectionPageId != sectionId) continue
             if (raw.kind == CrdtOpKind.BLOCK_INSERT && !raw.propsJson.isNullOrBlank() &&
                 !CrdtWorkspaceBridge.isValidPropsJson(raw.propsJson)
             ) {
-                P2PLog.w("Rejected incoming CRDT BlockInsert with malformed PropsJson for block=${raw.blockId} from=${session.connection.remotePeer.displayName}")
+                P2PLog.w("Rejected incoming CRDT BlockInsert with malformed PropsJson for block=${raw.blockId} from=${peer.displayName}")
                 continue
             }
             if (raw.kind == CrdtOpKind.DATABASE_PROPERTY_UPSERT && !raw.propertyConfigJson.isNullOrBlank() &&
                 !CrdtWorkspaceBridge.isValidPropsJson(raw.propertyConfigJson)
             ) {
-                P2PLog.w("Rejected incoming CRDT DatabasePropertyUpsert with malformed configJson for prop=${raw.propertyId} from=${session.connection.remotePeer.displayName}")
+                P2PLog.w("Rejected incoming CRDT DatabasePropertyUpsert with malformed configJson for prop=${raw.propertyId} from=${peer.displayName}")
                 continue
             }
-            result.add(raw)
+            if (isIncoming) {
+                if (!includeSub) {
+                    if (raw.pageId != sectionId) continue
+                    if ((raw.kind == CrdtOpKind.BLOCK_INSERT || raw.kind == CrdtOpKind.BLOCK_TYPE_CHANGE) &&
+                        (raw.blockType == "page" || raw.blockType == "database")
+                    ) {
+                        continue
+                    }
+                } else if (allowedPages != null) {
+                    if (raw.kind == CrdtOpKind.BLOCK_INSERT &&
+                        (raw.blockType == "page" || raw.blockType == "database") &&
+                        allowedPages.contains(raw.pageId) &&
+                        (raw.parentId == null || allowedPages.contains(raw.parentId))
+                    ) {
+                        allowedPages.add(raw.blockId)
+                    }
+                    if (!allowedPages.contains(raw.pageId)) continue
+                }
+                // Enforce authenticated remote peer identity on guest operations (prevents author spoofing)
+                result.add(
+                    raw.copy(
+                        authorId = peer.peerId,
+                        authorName = peer.displayName,
+                        authorDomainAccount = peer.domainAccount,
+                        authorPublicKey = peer.publicKeyBase64
+                    )
+                )
+            } else {
+                result.add(raw)
+            }
         }
         return result
     }

@@ -24,6 +24,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -140,6 +141,25 @@ fun InkCanvasScreen(
         }
     }
 
+    val undoAction: () -> Unit = {
+        if (undoHistory.isNotEmpty()) {
+            val prev = undoHistory.removeAt(undoHistory.lastIndex)
+            redoHistory.add(docState.strokes)
+            commitDocumentMutation { it.copy(strokes = prev) }
+        }
+    }
+    val redoAction: () -> Unit = {
+        if (redoHistory.isNotEmpty()) {
+            val next = redoHistory.removeAt(redoHistory.lastIndex)
+            undoHistory.add(docState.strokes)
+            commitDocumentMutation { it.copy(strokes = next) }
+        }
+    }
+    var modelBannerDismissed by remember(page.id, activeBcp47) { mutableStateOf(false) }
+    val activeModelInfo = remember(languageModels, activeBcp47) {
+        languageModels.firstOrNull { it.bcp47Tag.equals(activeBcp47, ignoreCase = true) }
+    }
+
     val navBarsBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val toolbarBottomPad = if (hasFloatingBottomBar) 88.dp + navBarsBottom else 18.dp + navBarsBottom
 
@@ -243,6 +263,20 @@ fun InkCanvasScreen(
                 }
             }
 
+            // Quiet dismissible ML Kit offline language model banner on first open
+            if (!readOnly && !modelBannerDismissed && activeModelInfo != null &&
+                (activeModelInfo.state == LanguageModelState.NOT_DOWNLOADED || activeModelInfo.state == LanguageModelState.DOWNLOADING)
+            ) {
+                InkModelQuietDownloadBanner(
+                    model = activeModelInfo,
+                    containerColor = cardBg,
+                    borderColor = borderColor,
+                    onDownload = { onDownloadLanguageModel(activeModelInfo.bcp47Tag) },
+                    onDismiss = { modelBannerDismissed = true },
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                )
+            }
+
             // Fullscreen Low-Latency Stylus Canvas
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 AndroidView(
@@ -265,6 +299,7 @@ fun InkCanvasScreen(
                         view.holdToSnapEnabled = stylusSettings.holdToSnapEnabled
                         view.scratchOutEnabled = stylusSettings.scratchOutEnabled
                         view.hoverCursorEnabled = stylusSettings.hoverCursorEnabled
+                        view.fingerTapUndoRedoEnabled = stylusSettings.fingerTapUndoRedoEnabled
                         view.paperTemplate = docState.paperTemplate
                         view.isDarkTheme = isDark
                         view.pagePalette = pagePalette
@@ -273,6 +308,8 @@ fun InkCanvasScreen(
                         view.setSelectedStrokes(selectedIds)
                         view.onStrokesCommitted = commitStrokes
                         view.onSelectionChanged = { selectedIds = it }
+                        view.onTwoFingerTapUndo = undoAction
+                        view.onThreeFingerTapRedo = redoAction
                         view.onAutoExpandHeight = { newH ->
                             commitDocumentMutation { it.copy(canvasHeight = newH) }
                         }
@@ -392,20 +429,8 @@ fun InkCanvasScreen(
                             runRecognition(target, activeBcp47)
                         },
                         onOpenLanguagePicker = { showLanguagePicker = true },
-                        onUndo = {
-                            if (undoHistory.isNotEmpty()) {
-                                val prev = undoHistory.removeAt(undoHistory.lastIndex)
-                                redoHistory.add(docState.strokes)
-                                commitDocumentMutation { it.copy(strokes = prev) }
-                            }
-                        },
-                        onRedo = {
-                            if (redoHistory.isNotEmpty()) {
-                                val next = redoHistory.removeAt(redoHistory.lastIndex)
-                                undoHistory.add(docState.strokes)
-                                commitDocumentMutation { it.copy(strokes = next) }
-                            }
-                        },
+                        onUndo = undoAction,
+                        onRedo = redoAction,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .padding(bottom = toolbarBottomPad)
@@ -461,8 +486,9 @@ fun InkCanvasScreen(
 /**
  * Mode B — Embedded Ink Field inside normal Skalda pages & database row pages (`BlockType.INK` / `SKETCH`):
  * - Resizable height via bottom tactile drag handle + auto-grow when writing near the bottom edge
- * - Smart Stylus Start: touching empty area with S Pen starts writing immediately with zero extra clicks
- * - 1-tap "Expand Fullscreen", "Stylus Only" toggle, Pen/Eraser, and "Recognize Aa"
+ * - Smart Stylus Start: touching empty area with a stylus starts writing immediately with zero extra clicks
+ * - Responsive toolbar preventing color circle clipping on narrow phones
+ * - 2-finger tap Undo / 3-finger tap Redo + quiet dismissible ML Kit model download banner
  */
 @Composable
 fun InlineInkBlockView(
@@ -471,9 +497,11 @@ fun InlineInkBlockView(
     pagePalette: PagePalette,
     stylusSettings: StylusSettings,
     activeLanguageTag: String,
+    languageModels: List<InkLanguageModelInfo> = emptyList(),
     readOnly: Boolean,
     onDocumentChanged: (InkDocument) -> Unit,
     onUpdateStylusSettings: (StylusSettings) -> Unit,
+    onDownloadLanguageModel: (String) -> Unit = {},
     onExpandFullscreen: (InkDocument) -> Unit,
     onRecognizeBlock: (List<InkStroke>) -> Unit,
     modifier: Modifier = Modifier
@@ -510,6 +538,29 @@ fun InlineInkBlockView(
         onDocumentChanged(updated)
     }
 
+    val undoInline: () -> Unit = {
+        if (undoHistory.isNotEmpty()) {
+            val prev = undoHistory.removeAt(undoHistory.lastIndex)
+            redoHistory.add(localDoc.strokes)
+            commitLocalDoc { it.copy(strokes = prev) }
+        }
+    }
+    val redoInline: () -> Unit = {
+        if (redoHistory.isNotEmpty()) {
+            val next = redoHistory.removeAt(redoHistory.lastIndex)
+            undoHistory.add(localDoc.strokes)
+            commitLocalDoc { it.copy(strokes = next) }
+        }
+    }
+
+    val activeBcp47 = remember(stylusSettings.recognitionLanguageTag, activeLanguageTag) {
+        InkLanguageRegistry.resolveBcp47(stylusSettings.recognitionLanguageTag, activeLanguageTag)
+    }
+    val activeModelInfo = remember(languageModels, activeBcp47) {
+        languageModels.firstOrNull { it.bcp47Tag.equals(activeBcp47, ignoreCase = true) }
+    }
+    var modelBannerDismissed by remember(blockId, activeBcp47) { mutableStateOf(false) }
+
     val outerRadius = 22.dp
     val headerBtnRadius = concentricInnerRadius(outerRadius, 8.dp)
 
@@ -520,175 +571,258 @@ fun InlineInkBlockView(
         modifier = modifier.fillMaxWidth().padding(vertical = 4.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // Adaptive concentric Concept A inline ink toolbar (Stylus-Only, Pen, Eraser, Color+Width, Undo/Redo, Aa, Expand)
-            Row(
+            // Adaptive concentric Concept A inline ink toolbar (measures ACTUAL block width via onSizeChanged
+            // so phones, narrow tablet split-panes, and wide landscapes NEVER clip the color circle)
+            var toolbarWidthDp by remember(blockId) { mutableFloatStateOf(320f) }
+            val isUltraNarrowToolbar = toolbarWidthDp < 300f
+            val isCompactToolbar = toolbarWidthDp < 420f
+            val toolBtnSize = if (isCompactToolbar) 32.dp else 40.dp
+            val toolIconSize = if (isCompactToolbar) 17.dp else 19.dp
+            val activeInkRgb = InkColorPalette.resolveStrokeRgb(
+                colorRole = inlineColorRole.wireName,
+                customColorHex = null,
+                isDark = isDark
+            )
+            val canUndoInline = undoHistory.isNotEmpty()
+            val canRedoInline = redoHistory.isNotEmpty()
+            val hasInlineStrokes = localDoc.strokes.isNotEmpty()
+
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .onSizeChanged { size ->
+                        if (size.width > 0) {
+                            toolbarWidthDp = size.width / density.density
+                        }
+                    }
                     .background(cardBg.copy(alpha = 0.90f))
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                if (!readOnly) {
-                    StylusOnlyStatusBadge(
-                        stylusOnlyMode = stylusSettings.stylusOnlyMode,
-                        onClick = {
-                            onUpdateStylusSettings(stylusSettings.copy(stylusOnlyMode = !stylusSettings.stylusOnlyMode))
-                        }
-                    )
-
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .horizontalScroll(rememberScrollState()),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        // Pen button
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(RoundedCornerShape(headerBtnRadius))
-                                .background(if (!inlineEraserActive) palette.accentContainer else Color.Transparent)
-                                .clickable { inlineEraserActive = false },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                Icons.Outlined.HistoryEdu,
-                                contentDescription = stringResource(DsR.string.ink_tool_fountain),
-                                tint = if (!inlineEraserActive) palette.onAccentContainer else palette.inkPrimary,
-                                modifier = Modifier.size(19.dp)
-                            )
-                        }
-
-                        // Eraser button
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(RoundedCornerShape(headerBtnRadius))
-                                .background(if (inlineEraserActive) palette.accentContainer else Color.Transparent)
-                                .clickable { inlineEraserActive = true },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                Icons.Outlined.AutoFixNormal,
-                                contentDescription = stringResource(DsR.string.ink_tool_eraser),
-                                tint = if (inlineEraserActive) palette.onAccentContainer else palette.inkPrimary,
-                                modifier = Modifier.size(19.dp)
-                            )
-                        }
-
-                        // Color & Width popover toggle
-                        val activeInkRgb = InkColorPalette.resolveStrokeRgb(
-                            colorRole = inlineColorRole.wireName,
-                            customColorHex = null,
-                            isDark = isDark
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(if (isCompactToolbar) 2.dp else 4.dp)
+                ) {
+                    if (!readOnly) {
+                        StylusOnlyStatusBadge(
+                            stylusOnlyMode = stylusSettings.stylusOnlyMode,
+                            compact = isCompactToolbar,
+                            onClick = {
+                                onUpdateStylusSettings(stylusSettings.copy(stylusOnlyMode = !stylusSettings.stylusOnlyMode))
+                            }
                         )
-                        Box(
+
+                        Row(
                             modifier = Modifier
-                                .size(40.dp)
-                                .clip(RoundedCornerShape(headerBtnRadius))
-                                .background(if (showColorWidthPanel) palette.accentContainer else Color.Transparent)
-                                .clickable { showColorWidthPanel = !showColorWidthPanel },
-                            contentAlignment = Alignment.Center
+                                .weight(1f)
+                                .horizontalScroll(rememberScrollState()),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(if (isCompactToolbar) 1.dp else 2.dp)
                         ) {
+                            // Pen button
                             Box(
                                 modifier = Modifier
-                                    .size(20.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(activeInkRgb.toComposeInt()))
-                                    .border(2.dp, palette.inkPrimary.copy(alpha = 0.65f), CircleShape)
-                            )
+                                    .size(toolBtnSize)
+                                    .clip(RoundedCornerShape(headerBtnRadius))
+                                    .background(if (!inlineEraserActive) palette.accentContainer else Color.Transparent)
+                                    .clickable { inlineEraserActive = false },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Outlined.HistoryEdu,
+                                    contentDescription = stringResource(DsR.string.ink_tool_fountain),
+                                    tint = if (!inlineEraserActive) palette.onAccentContainer else palette.inkPrimary,
+                                    modifier = Modifier.size(toolIconSize)
+                                )
+                            }
+
+                            // Eraser button
+                            Box(
+                                modifier = Modifier
+                                    .size(toolBtnSize)
+                                    .clip(RoundedCornerShape(headerBtnRadius))
+                                    .background(if (inlineEraserActive) palette.accentContainer else Color.Transparent)
+                                    .clickable { inlineEraserActive = true },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Outlined.AutoFixNormal,
+                                    contentDescription = stringResource(DsR.string.ink_tool_eraser),
+                                    tint = if (inlineEraserActive) palette.onAccentContainer else palette.inkPrimary,
+                                    modifier = Modifier.size(toolIconSize)
+                                )
+                            }
+
+                            // Color & Width popover toggle (fully unclipped at every viewport width!)
+                            Box(
+                                modifier = Modifier
+                                    .size(toolBtnSize)
+                                    .clip(RoundedCornerShape(headerBtnRadius))
+                                    .background(if (showColorWidthPanel) palette.accentContainer else Color.Transparent)
+                                    .clickable { showColorWidthPanel = !showColorWidthPanel },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(activeInkRgb.toComposeInt()))
+                                        .border(2.dp, palette.inkPrimary.copy(alpha = 0.65f), CircleShape)
+                                )
+                            }
+
+                            if (!isUltraNarrowToolbar) {
+                                // Undo
+                                Box(
+                                    modifier = Modifier
+                                        .size(toolBtnSize)
+                                        .clip(RoundedCornerShape(headerBtnRadius))
+                                        .clickable(enabled = canUndoInline, onClick = undoInline),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.AutoMirrored.Outlined.Undo,
+                                        contentDescription = stringResource(DsR.string.action_undo),
+                                        tint = if (canUndoInline) palette.inkPrimary else palette.inkTertiary.copy(alpha = 0.45f),
+                                        modifier = Modifier.size(toolIconSize)
+                                    )
+                                }
+
+                                // Redo
+                                Box(
+                                    modifier = Modifier
+                                        .size(toolBtnSize)
+                                        .clip(RoundedCornerShape(headerBtnRadius))
+                                        .clickable(enabled = canRedoInline, onClick = redoInline),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.AutoMirrored.Outlined.Redo,
+                                        contentDescription = stringResource(DsR.string.action_redo),
+                                        tint = if (canRedoInline) palette.inkPrimary else palette.inkTertiary.copy(alpha = 0.45f),
+                                        modifier = Modifier.size(toolIconSize)
+                                    )
+                                }
+                            }
                         }
 
-                        // Undo
-                        val canUndoInline = undoHistory.isNotEmpty()
+                        if (!isUltraNarrowToolbar) {
+                            // Right pinned: Recognize "Аа" (always passes LIVE strokes directly from localDoc!)
+                            Surface(
+                                shape = RoundedCornerShape(headerBtnRadius),
+                                color = if (hasInlineStrokes) palette.accentFill else palette.tonalSurface,
+                                modifier = Modifier
+                                    .height(if (isCompactToolbar) 34.dp else 38.dp)
+                                    .clip(RoundedCornerShape(headerBtnRadius))
+                                    .clickable { onRecognizeBlock(localDoc.strokes) }
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = if (isCompactToolbar) 8.dp else 11.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = stringResource(DsR.string.ink_recognize_short_badge),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (hasInlineStrokes) palette.onAccentFill else palette.inkSecondary
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+
+                    // Expand Fullscreen
+                    Box(
+                        modifier = Modifier
+                            .size(toolBtnSize)
+                            .clip(RoundedCornerShape(headerBtnRadius))
+                            .clickable { onExpandFullscreen(localDoc) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Outlined.OpenInFull,
+                            contentDescription = stringResource(DsR.string.ink_expand_fullscreen),
+                            tint = palette.inkPrimary,
+                            modifier = Modifier.size(toolIconSize)
+                        )
+                    }
+                }
+
+                // Second compact row ONLY on ultra-narrow split panes (<300dp) so Undo/Redo/Aa & Color Circle NEVER clip
+                if (!readOnly && isUltraNarrowToolbar) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         Box(
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(toolBtnSize)
                                 .clip(RoundedCornerShape(headerBtnRadius))
-                                .clickable(enabled = canUndoInline) {
-                                    if (undoHistory.isNotEmpty()) {
-                                        val prev = undoHistory.removeAt(undoHistory.lastIndex)
-                                        redoHistory.add(localDoc.strokes)
-                                        commitLocalDoc { it.copy(strokes = prev) }
-                                    }
-                                },
+                                .clickable(enabled = canUndoInline, onClick = undoInline),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 Icons.AutoMirrored.Outlined.Undo,
                                 contentDescription = stringResource(DsR.string.action_undo),
                                 tint = if (canUndoInline) palette.inkPrimary else palette.inkTertiary.copy(alpha = 0.45f),
-                                modifier = Modifier.size(19.dp)
+                                modifier = Modifier.size(toolIconSize)
                             )
                         }
-
-                        // Redo
-                        val canRedoInline = redoHistory.isNotEmpty()
                         Box(
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(toolBtnSize)
                                 .clip(RoundedCornerShape(headerBtnRadius))
-                                .clickable(enabled = canRedoInline) {
-                                    if (redoHistory.isNotEmpty()) {
-                                        val next = redoHistory.removeAt(redoHistory.lastIndex)
-                                        undoHistory.add(localDoc.strokes)
-                                        commitLocalDoc { it.copy(strokes = next) }
-                                    }
-                                },
+                                .clickable(enabled = canRedoInline, onClick = redoInline),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 Icons.AutoMirrored.Outlined.Redo,
                                 contentDescription = stringResource(DsR.string.action_redo),
                                 tint = if (canRedoInline) palette.inkPrimary else palette.inkTertiary.copy(alpha = 0.45f),
-                                modifier = Modifier.size(19.dp)
+                                modifier = Modifier.size(toolIconSize)
                             )
                         }
-                    }
-
-                    // Right pinned: Recognize "Аа" (always passes LIVE strokes directly from localDoc!)
-                    val hasInlineStrokes = localDoc.strokes.isNotEmpty()
-                    Surface(
-                        shape = RoundedCornerShape(headerBtnRadius),
-                        color = if (hasInlineStrokes) palette.accentFill else palette.tonalSurface,
-                        modifier = Modifier
-                            .height(38.dp)
-                            .clip(RoundedCornerShape(headerBtnRadius))
-                            .clickable { onRecognizeBlock(localDoc.strokes) }
-                    ) {
-                        Box(
-                            modifier = Modifier.padding(horizontal = 11.dp),
-                            contentAlignment = Alignment.Center
+                        Spacer(Modifier.weight(1f))
+                        Surface(
+                            shape = RoundedCornerShape(headerBtnRadius),
+                            color = if (hasInlineStrokes) palette.accentFill else palette.tonalSurface,
+                            modifier = Modifier
+                                .height(32.dp)
+                                .clip(RoundedCornerShape(headerBtnRadius))
+                                .clickable { onRecognizeBlock(localDoc.strokes) }
                         ) {
-                            Text(
-                                text = stringResource(DsR.string.ink_recognize_short_badge),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = if (hasInlineStrokes) palette.onAccentFill else palette.inkSecondary
-                            )
+                            Box(
+                                modifier = Modifier.padding(horizontal = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = stringResource(DsR.string.ink_recognize_short_badge),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (hasInlineStrokes) palette.onAccentFill else palette.inkSecondary
+                                )
+                            }
                         }
                     }
-                } else {
-                    Spacer(Modifier.weight(1f))
                 }
+            }
 
-                // Expand Fullscreen
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(headerBtnRadius))
-                        .clickable { onExpandFullscreen(localDoc) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.Outlined.OpenInFull,
-                        contentDescription = stringResource(DsR.string.ink_expand_fullscreen),
-                        tint = palette.inkPrimary,
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
+            // Quiet dismissible ML Kit model download banner on first open of handwriting block
+            if (!readOnly && !modelBannerDismissed && activeModelInfo != null &&
+                (activeModelInfo.state == LanguageModelState.NOT_DOWNLOADED || activeModelInfo.state == LanguageModelState.DOWNLOADING)
+            ) {
+                InkModelQuietDownloadBanner(
+                    model = activeModelInfo,
+                    containerColor = cardBg.copy(alpha = 0.72f),
+                    borderColor = borderColor,
+                    onDownload = { onDownloadLanguageModel(activeModelInfo.bcp47Tag) },
+                    onDismiss = { modelBannerDismissed = true },
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
             }
 
             // Expandable Concept A ink color & stroke width sub-bar
@@ -783,11 +917,14 @@ fun InlineInkBlockView(
                         view.holdToSnapEnabled = stylusSettings.holdToSnapEnabled
                         view.scratchOutEnabled = stylusSettings.scratchOutEnabled
                         view.hoverCursorEnabled = stylusSettings.hoverCursorEnabled
+                        view.fingerTapUndoRedoEnabled = stylusSettings.fingerTapUndoRedoEnabled
                         view.paperTemplate = localDoc.paperTemplate
                         view.isDarkTheme = isDark
                         view.pagePalette = pagePalette
                         view.canvasVirtualHeight = with(density) { heightDp.dp.toPx() }
                         view.setDocumentStrokes(localDoc.strokes, localDoc.revision, blockId)
+                        view.onTwoFingerTapUndo = undoInline
+                        view.onThreeFingerTapRedo = redoInline
                         view.onStrokesCommitted = { next ->
                             if (next != localDoc.strokes) {
                                 undoHistory.add(localDoc.strokes)
@@ -855,6 +992,91 @@ fun InlineInkBlockView(
                             .background(Color(pagePalette.secondaryText.toComposeInt()).copy(alpha = 0.35f))
                     )
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Calm, unobtrusive dismissible banner offering 1-tap offline ML Kit model download when
+ * opening a handwriting block/canvas whose active language model is not yet cached locally.
+ */
+@Composable
+private fun InkModelQuietDownloadBanner(
+    model: InkLanguageModelInfo,
+    containerColor: Color,
+    borderColor: Color,
+    onDownload: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalSkaldaPalette.current
+    val isDownloading = model.state == LanguageModelState.DOWNLOADING
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = containerColor,
+        border = BorderStroke(1.dp, borderColor),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                Icons.Outlined.DownloadForOffline,
+                contentDescription = null,
+                tint = palette.accentText,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = if (isDownloading) {
+                    stringResource(DsR.string.ink_model_status_downloading)
+                } else {
+                    stringResource(DsR.string.ink_model_banner_prompt_fmt, model.nativeName, model.approxSizeMb)
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = palette.inkSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            if (isDownloading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                    color = palette.accentFill
+                )
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = palette.accentContainer,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(onClick = onDownload)
+                ) {
+                    Text(
+                        text = stringResource(DsR.string.ink_model_download_btn),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.onAccentContainer,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onDismiss),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Outlined.Close,
+                    contentDescription = stringResource(DsR.string.common_close),
+                    tint = palette.inkTertiary,
+                    modifier = Modifier.size(15.dp)
+                )
             }
         }
     }

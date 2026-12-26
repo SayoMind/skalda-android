@@ -16,6 +16,7 @@ import com.google.mlkit.vision.digitalink.recognition.Ink
 import com.google.mlkit.vision.digitalink.recognition.RecognitionContext
 import com.google.mlkit.vision.digitalink.recognition.WritingArea
 import com.skalda.core.model.InkStroke
+import com.skalda.core.model.SkaldaDiagnosticsLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -40,11 +41,15 @@ class MlKitHandwritingRecognizer(
     }
 
     private val logger = object : InkDiagnosticsLogger {
-        override fun d(message: String) { Log.d(TAG, message) }
+        override fun d(message: String) {
+            Log.d(TAG, message)
+        }
         override fun w(message: String, throwable: Throwable?) {
+            SkaldaDiagnosticsLog.w(TAG, message, throwable)
             if (throwable != null) Log.w(TAG, message, throwable) else Log.w(TAG, message)
         }
         override fun e(message: String, throwable: Throwable?) {
+            SkaldaDiagnosticsLog.e(TAG, message, throwable)
             if (throwable != null) Log.e(TAG, message, throwable) else Log.e(TAG, message)
         }
     }
@@ -112,23 +117,27 @@ class MlKitHandwritingRecognizer(
 
         if (!isNetworkAvailable()) {
             Log.w(TAG, "downloadModel('$bcp47Tag') aborted: device is offline")
+            SkaldaDiagnosticsLog.w(TAG, "ML Kit model '$bcp47Tag' download skipped: offline")
             updateSingleModelState(bcp47Tag, LanguageModelState.ERROR, "offline")
             return@withContext Result.failure(IllegalStateException("OFFLINE"))
         }
 
         Log.d(TAG, "Starting ML Kit Digital Ink model download for '$bcp47Tag'")
+        SkaldaDiagnosticsLog.i(TAG, "ML Kit model download started: lang=$bcp47Tag")
         updateSingleModelState(bcp47Tag, LanguageModelState.DOWNLOADING, null)
         val result = runCatching {
             modelManager.download(model, DownloadConditions.Builder().build()).awaitResult()
         }
         if (result.isSuccess) {
             Log.d(TAG, "ML Kit Digital Ink model '$bcp47Tag' downloaded successfully")
+            SkaldaDiagnosticsLog.i(TAG, "ML Kit model downloaded: lang=$bcp47Tag")
             updateSingleModelState(bcp47Tag, LanguageModelState.DOWNLOADED, null)
             Result.success(Unit)
         } else {
             val exc = result.exceptionOrNull()
             val err = exc?.message ?: "Download failed"
             Log.e(TAG, "ML Kit Digital Ink model '$bcp47Tag' download failed: $err", exc)
+            SkaldaDiagnosticsLog.e(TAG, "ML Kit model download failed: lang=$bcp47Tag", exc)
             updateSingleModelState(bcp47Tag, LanguageModelState.ERROR, err)
             Result.failure(exc ?: IllegalStateException(err))
         }
@@ -208,9 +217,11 @@ class MlKitHandwritingRecognizer(
                 RecognitionCandidate(text = c.text, score = c.score)
             }
             Log.d(TAG, "ML Kit raw candidates($bcp47Tag): ${mapped.take(5).map { "${it.text}(${it.score})" }}")
+            SkaldaDiagnosticsLog.i(TAG, "ML Kit recognize ok: lang=$bcp47Tag strokes=${ink.strokes.size} candidates=${mapped.size}")
             mapped
         } catch (exc: Throwable) {
             Log.e(TAG, "ML Kit recognize() threw for '$bcp47Tag': ${exc.message}", exc)
+            SkaldaDiagnosticsLog.e(TAG, "ML Kit recognize error: lang=$bcp47Tag strokes=${ink.strokes.size}", exc)
             throw exc
         }
     }

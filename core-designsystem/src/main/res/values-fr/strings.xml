@@ -343,4 +343,9 @@
     <string name="cover_cat_forest_berry">Forêt et baies</string>
     <string name="cover_cat_geometry">Géométrie</string>
     <string name="editor_cover_art_gallery">Couvertures choisies</string>
+    <string name="settings_share_logs_title">Partager les journaux</string>
+    <string name="settings_share_logs_desc">Exporter les diagnostics P2P, stylet et reconnaissance hors ligne (sans notes personnelles)</string>
+    <string name="settings_finger_tap_undo_redo_title">Tap 2 et 3 doigts : Annuler / Rétablir</string>
+    <string name="settings_finger_tap_undo_redo_desc">Touchez à 2 doigts pour annuler et 3 pour rétablir même en mode Stylet seul</string>
+    <string name="ink_model_banner_prompt_fmt">Reconnaissance hors ligne (%1$s, ~%2$d Mo)</string>
 </resources>

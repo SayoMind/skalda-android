@@ -52,6 +52,7 @@ class LowLatencyInkView(context: Context) : View(context) {
     var holdToSnapEnabled: Boolean = true
     var scratchOutEnabled: Boolean = false
     var hoverCursorEnabled: Boolean = true
+    var fingerTapUndoRedoEnabled: Boolean = true
     var paperTemplate: InkPaperTemplate = InkPaperTemplate.RULED
         set(value) {
             if (field != value) {
@@ -86,6 +87,13 @@ class LowLatencyInkView(context: Context) : View(context) {
     var onAutoExpandHeight: ((Float) -> Unit)? = null
     var onStrokeLiftForLiveRecognition: ((List<InkStroke>) -> Unit)? = null
     var onSmartStylusStart: (() -> Unit)? = null
+    var onTwoFingerTapUndo: (() -> Unit)? = null
+    var onThreeFingerTapRedo: (() -> Unit)? = null
+
+    private val multiFingerTapDetector = MultiFingerTapDetector(
+        maxDurationMs = 340L,
+        maxSlopPx = (28f * resources.displayMetrics.density).coerceAtLeast(36f)
+    )
 
     private val strokes = mutableListOf<InkStroke>()
     private val selectedStrokeIds = LinkedHashSet<String>()
@@ -267,6 +275,58 @@ class LowLatencyInkView(context: Context) : View(context) {
         return -1
     }
 
+    private fun snapshotPointers(event: MotionEvent): List<MultiFingerPointerSnapshot> {
+        val count = event.pointerCount
+        val list = ArrayList<MultiFingerPointerSnapshot>(count)
+        for (i in 0 until count) {
+            list.add(
+                MultiFingerPointerSnapshot(
+                    pointerId = event.getPointerId(i),
+                    toolKind = PointerToolKind.fromMotionEventToolType(event.getToolType(i)),
+                    x = event.getX(i),
+                    y = event.getY(i)
+                )
+            )
+        }
+        return list
+    }
+
+    private fun processMultiFingerTapEvent(event: MotionEvent): MultiFingerTapAction {
+        if (!fingerTapUndoRedoEnabled || readOnly) {
+            multiFingerTapDetector.reset()
+            return MultiFingerTapAction.NONE
+        }
+        val ts = event.eventTime
+        return when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> multiFingerTapDetector.onDown(ts, snapshotPointers(event))
+            MotionEvent.ACTION_POINTER_DOWN -> multiFingerTapDetector.onPointerDown(ts, snapshotPointers(event))
+            MotionEvent.ACTION_MOVE -> multiFingerTapDetector.onMove(ts, snapshotPointers(event))
+            MotionEvent.ACTION_POINTER_UP -> multiFingerTapDetector.onUp(ts, allFingersLifted = false)
+            MotionEvent.ACTION_UP -> multiFingerTapDetector.onUp(ts, allFingersLifted = true)
+            MotionEvent.ACTION_CANCEL -> {
+                multiFingerTapDetector.onCancel()
+                MultiFingerTapAction.NONE
+            }
+            else -> MultiFingerTapAction.NONE
+        }
+    }
+
+    private fun dispatchMultiFingerTapAction(action: MultiFingerTapAction): Boolean {
+        return when (action) {
+            MultiFingerTapAction.TWO_FINGER_UNDO -> {
+                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                onTwoFingerTapUndo?.invoke()
+                true
+            }
+            MultiFingerTapAction.THREE_FINGER_REDO -> {
+                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                onThreeFingerTapRedo?.invoke()
+                true
+            }
+            MultiFingerTapAction.NONE -> false
+        }
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (readOnly) {
             if (allowZoomAndPan) {
@@ -277,6 +337,12 @@ class LowLatencyInkView(context: Context) : View(context) {
         }
 
         val action = event.actionMasked
+        val tapAction = processMultiFingerTapEvent(event)
+        if (tapAction != MultiFingerTapAction.NONE) {
+            cancelActiveGesture()
+            dispatchMultiFingerTapAction(tapAction)
+            return true
+        }
 
         // If we already have an active stroke/erase/lasso pointer, keep tracking THAT exact pointerId
         // so resting a palm or secondary finger on the tablet NEVER drops or breaks the stylus stroke!
@@ -286,13 +352,18 @@ class LowLatencyInkView(context: Context) : View(context) {
                 MotionEvent.ACTION_POINTER_DOWN -> {
                     val newIdx = event.actionIndex
                     val newKind = PointerToolKind.fromMotionEventToolType(event.getToolType(newIdx))
-                    // If currently drawing with a FINGER (Stylus-Only OFF) and a 2nd finger lands -> switch to 2-finger zoom/scroll
+                    // If currently drawing with a FINGER (Stylus-Only OFF) and a 2nd finger lands ->
+                    // cancel tentative dot immediately so 2/3-finger tap Undo/Redo or zoom NEVER leaves marks!
                     if (!stylusOnlyMode && activeToolKind == PointerToolKind.FINGER && newKind == PointerToolKind.FINGER) {
                         cancelActiveGesture()
                         if (allowZoomAndPan) {
                             parent?.requestDisallowInterceptTouchEvent(true)
                             scaleDetector.onTouchEvent(event)
                             return handlePanOnlyEvent(event)
+                        }
+                        if (multiFingerTapDetector.isMultiTouchCandidate) {
+                            parent?.requestDisallowInterceptTouchEvent(true)
+                            return true
                         }
                         parent?.requestDisallowInterceptTouchEvent(false)
                         return false
@@ -355,13 +426,25 @@ class LowLatencyInkView(context: Context) : View(context) {
         )
 
         // When Stylus-Only rejects a finger (or 2+ fingers pinch/scroll):
-        // - In embedded Mode B (`!allowZoomAndPan`): NEVER intercept! Return false so parent LazyColumn scrolls!
+        // - In embedded Mode B (`!allowZoomAndPan`): allow 2/3-finger tap Undo/Redo while NEVER blocking
+        //   1-finger vertical LazyColumn scrolling (do NOT call requestDisallowInterceptTouchEvent on 1-finger down!)
         // - In fullscreen Mode A (`allowZoomAndPan`): run smooth pinch-zoom & pan, ZERO ink strokes created!
         if (decision == StylusInputDecision.PASS_THROUGH_SCROLL_OR_UI || decision == StylusInputDecision.IGNORE) {
             if (allowZoomAndPan && decision == StylusInputDecision.PASS_THROUGH_SCROLL_OR_UI) {
                 parent?.requestDisallowInterceptTouchEvent(true)
                 scaleDetector.onTouchEvent(event)
                 return handlePanOnlyEvent(event)
+            }
+            if (fingerTapUndoRedoEnabled && decision == StylusInputDecision.PASS_THROUGH_SCROLL_OR_UI && toolKind == PointerToolKind.FINGER) {
+                if (multiFingerTapDetector.isMultiTouchCandidate) {
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    return true
+                }
+                if (action == MotionEvent.ACTION_DOWN) {
+                    // Observe potential 2nd/3rd finger landing without blocking parent scroll intercept
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                    return true
+                }
             }
             parent?.requestDisallowInterceptTouchEvent(false)
             return false

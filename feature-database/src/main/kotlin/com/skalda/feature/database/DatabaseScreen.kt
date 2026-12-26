@@ -25,9 +25,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.skalda.core.database.DatabaseNumberFormat
 import com.skalda.core.designsystem.*
 import com.skalda.core.designsystem.R as DsR
 import com.skalda.core.model.*
+import java.util.Locale
 
 @Composable
 fun DatabaseScreen(
@@ -256,11 +258,23 @@ private fun TableDbView(
                         modifier = Modifier.width(168.dp)
                     )
                     properties.filter { it.type != DbPropertyType.TITLE }.forEach { prop ->
-                        val raw = row.cells[prop.id].orEmpty().trim('"')
+                        val rawCell = row.cells[prop.id].orEmpty()
+                        val raw = rawCell.trim().trim('"')
                         val isStatusLike = prop.type == DbPropertyType.STATUS || prop.type == DbPropertyType.SELECT
+                        val isNumberLike = prop.type == DbPropertyType.NUMBER
+                        val activeLocale = Locale.getDefault()
                         val display = when {
                             raw.isBlank() -> "—"
                             isStatusLike -> displayStatus(raw)
+                            isNumberLike -> {
+                                val parsed = DatabaseNumberFormat.tryParseFlexibleNumber(raw, activeLocale)
+                                if (parsed != null) {
+                                    val fmt = DatabaseNumberFormat.extractPropertyNumberFormat(prop.configJson)
+                                    DatabaseNumberFormat.formatNumber(parsed, fmt, activeLocale)
+                                } else {
+                                    raw
+                                }
+                            }
                             else -> raw
                         }
                         Box(
@@ -337,8 +351,20 @@ private fun TableDbView(
                 SkaldaPrimaryButton(
                     text = stringResource(DsR.string.common_save),
                     onClick = {
-                        val escaped = valueInput.trim().replace("\\", "\\\\").replace("\"", "\\\"")
-                        onUpdateCell(rowId, prop.id, "\"$escaped\"")
+                        val trimmed = valueInput.trim()
+                        val payload = if (prop.type == DbPropertyType.NUMBER) {
+                            val parsed = DatabaseNumberFormat.tryParseFlexibleNumber(trimmed, Locale.getDefault())
+                            if (parsed != null) {
+                                DatabaseNumberFormat.formatJsonNumber(parsed)
+                            } else {
+                                val escaped = trimmed.replace("\\", "\\\\").replace("\"", "\\\"")
+                                "\"$escaped\""
+                            }
+                        } else {
+                            val escaped = trimmed.replace("\\", "\\\\").replace("\"", "\\\"")
+                            "\"$escaped\""
+                        }
+                        onUpdateCell(rowId, prop.id, payload)
                         editingCell = null
                     }
                 )

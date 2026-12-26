@@ -343,4 +343,9 @@
     <string name="cover_cat_forest_berry">숲과 베리</string>
     <string name="cover_cat_geometry">기하학</string>
     <string name="editor_cover_art_gallery">엄선된 커버</string>
+    <string name="settings_share_logs_title">로그 공유</string>
+    <string name="settings_share_logs_desc">P2P, 스타일러스 및 오프라인 인식 진단 내보내기(개인 메모 제외)</string>
+    <string name="settings_finger_tap_undo_redo_title">두/세 손가락 탭: 실행 취소 / 다시 실행</string>
+    <string name="settings_finger_tap_undo_redo_desc">스타일러스 전용 모드에서도 두 손가락 탭으로 취소, 세 손가락 탭으로 다시 실행</string>
+    <string name="ink_model_banner_prompt_fmt">오프라인 필기 인식(%1$s, ~%2$d MB)</string>
 </resources>

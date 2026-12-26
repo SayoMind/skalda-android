@@ -343,4 +343,9 @@
     <string name="cover_cat_forest_berry">Bosco e bacche</string>
     <string name="cover_cat_geometry">Geometria</string>
     <string name="editor_cover_art_gallery">Copertine curate</string>
+    <string name="settings_share_logs_title">Condividi log</string>
+    <string name="settings_share_logs_desc">Esporta diagnostica P2P, stilo e riconoscimento offline (senza note personali)</string>
+    <string name="settings_finger_tap_undo_redo_title">Tocco 2 e 3 dita: Annulla / Ripeti</string>
+    <string name="settings_finger_tap_undo_redo_desc">Tocca con 2 dita per annullare e 3 per ripetere anche in modalità Solo stilo</string>
+    <string name="ink_model_banner_prompt_fmt">Riconoscimento offline (%1$s, ~%2$d MB)</string>
 </resources>

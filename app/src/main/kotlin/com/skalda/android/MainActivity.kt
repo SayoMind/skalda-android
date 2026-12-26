@@ -117,6 +117,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
+        SkaldaDiagnosticsLog.configureFile(File(filesDir, "logs/skalda-diag.log"))
+        SkaldaDiagnosticsLog.i("SkaldaApp", "Startup version=${BuildConfig.VERSION_NAME} api=${Build.VERSION.SDK_INT}")
+
         val settingsStore = SettingsStore(File(filesDir, "settings.json"))
         val stylusPrefsStore = StylusPreferencesStore(applicationContext)
         val initialSettings = settingsStore.load()
@@ -1268,6 +1271,22 @@ class MainActivity : ComponentActivity() {
                                     inkLanguageModels = inkLanguageModels,
                                     onDownloadInkModel = handleDownloadInkModel,
                                     onDeleteInkModel = handleDeleteInkModel,
+                                    onShareLogs = {
+                                        scope.launch(Dispatchers.IO) {
+                                            val outFile = File(
+                                                File(cacheDir, "shared_exports").apply { mkdirs() },
+                                                "skalda-diagnostics.log"
+                                            )
+                                            val report = SkaldaDiagnosticsLog.exportReport(
+                                                appVersion = BuildConfig.VERSION_NAME,
+                                                androidVersion = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
+                                            )
+                                            outFile.writeText(report, Charsets.UTF_8)
+                                            withContext(Dispatchers.Main) {
+                                                launchQuickShare(outFile, "text/plain")
+                                            }
+                                        }
+                                    },
                                     onClose = { destination = MainDestination.EDITOR }
                                 )
                             }

@@ -178,7 +178,7 @@ data class PeerPresenceState(
     val blockId: String? = null,
     val caretOffset: Int = 0,
     val accessLevel: Int = ShareAccessLevel.READ_ONLY.wireValue,
-    val baseColorHex: String = "#2563EB",
+    val baseColorHex: String = "#C78D37",
     val updatedAtUtc: String = Instant.now().toString(),
     val deviceName: String = ""
 )

@@ -343,4 +343,9 @@
     <string name="cover_cat_forest_berry">غابة وتوت</string>
     <string name="cover_cat_geometry">هندسة</string>
     <string name="editor_cover_art_gallery">أغلفة مختارة</string>
+    <string name="settings_share_logs_title">مشاركة السجلات</string>
+    <string name="settings_share_logs_desc">تصدير سجلات P2P والقلم والتعرّف دون اتصال (بدون ملاحظات شخصية)</string>
+    <string name="settings_finger_tap_undo_redo_title">النقر بإصبعين أو ثلاثة: تراجع / إعادة</string>
+    <string name="settings_finger_tap_undo_redo_desc">انقر بإصبعين للتراجع وبثلاثة للإعادة حتى في وضع القلم فقط</string>
+    <string name="ink_model_banner_prompt_fmt">الكتابة اليدوية دون اتصال (%1$s، ~%2$d م.ب)</string>
 </resources>

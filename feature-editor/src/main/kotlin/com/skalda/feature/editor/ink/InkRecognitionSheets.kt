@@ -139,37 +139,20 @@ fun InkRecognitionPreviewSheet(
                     color = palette.inkPrimary,
                     modifier = Modifier.weight(1f)
                 )
-                val modelReady = selectedModelInfo?.state == LanguageModelState.DOWNLOADED ||
-                    (!output.modelMissing && output.status == RecognitionStatus.SUCCESS)
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (modelReady) palette.accentContainer else palette.tonalSurface,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { showAllLanguages = !showAllLanguages }
+                IconButton(
+                    onClick = { showAllLanguages = !showAllLanguages },
+                    modifier = Modifier.size(40.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Text(
-                            text = selectedLangInfo.nativeName,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (modelReady) palette.onAccentContainer else palette.inkPrimary
-                        )
-                        Icon(
-                            if (showAllLanguages) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                            contentDescription = stringResource(DsR.string.ink_recognition_language),
-                            tint = if (modelReady) palette.onAccentContainer else palette.inkSecondary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = if (showAllLanguages) Icons.Outlined.ExpandLess else Icons.Outlined.Language,
+                        contentDescription = stringResource(DsR.string.ink_recognition_language),
+                        tint = if (showAllLanguages) palette.accentText else palette.inkSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
 
-            // Quick language switcher (RU / EN + offline model status badge)
+            // Unified single-row quick language switcher (RU / EN + active third language, zero duplicates)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

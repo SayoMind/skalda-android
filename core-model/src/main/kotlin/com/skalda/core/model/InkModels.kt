@@ -80,6 +80,7 @@ data class StylusSettings(
     val scratchOutEnabled: Boolean = false,
     val hoverCursorEnabled: Boolean = true,
     val liveInkToTextEnabled: Boolean = false,
+    val fingerTapUndoRedoEnabled: Boolean = true,
     val defaultPaperTemplate: InkPaperTemplate = InkPaperTemplate.RULED,
     val recognitionLanguageTag: String = "auto",
     val secondaryLanguageTag: String = "en"

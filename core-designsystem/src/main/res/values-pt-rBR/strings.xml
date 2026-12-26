@@ -343,4 +343,9 @@
     <string name="cover_cat_forest_berry">Floresta e frutos</string>
     <string name="cover_cat_geometry">Geometria</string>
     <string name="editor_cover_art_gallery">Capas selecionadas</string>
+    <string name="settings_share_logs_title">Compartilhar logs</string>
+    <string name="settings_share_logs_desc">Exportar diagnósticos de P2P, caneta e reconhecimento offline (sem notas pessoais)</string>
+    <string name="settings_finger_tap_undo_redo_title">Toque com 2 e 3 dedos: Desfazer / Refazer</string>
+    <string name="settings_finger_tap_undo_redo_desc">Toque com 2 dedos para desfazer e 3 para refazer mesmo no modo Apenas caneta</string>
+    <string name="ink_model_banner_prompt_fmt">Reconhecimento offline (%1$s, ~%2$d MB)</string>
 </resources>

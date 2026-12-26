@@ -821,4 +821,53 @@ class Wave1ParityRegressionTests {
             host.close()
         }
     }
+
+    @Test
+    fun stage3_sustainedHeartbeatCleanCloseAndPrivateAssetIsolation() = runBlocking {
+        val host = createNode("CloseHost", "WinDesktop")
+        val guest = createNode("CloseGuest", "GalaxyTab")
+        try {
+            // Accelerated heartbeat (120ms ping / 450ms timeout) running > 1.2s = 10+ consecutive Ping/Pong cycles (simulating > 50s idle)
+            host.coordinator.heartbeatPingIntervalMs = 120L
+            host.coordinator.heartbeatPongTimeoutMs = 450L
+            guest.coordinator.heartbeatPingIntervalMs = 120L
+            guest.coordinator.heartbeatPongTimeoutMs = 450L
+
+            val sharedPage = host.db.createPage("Shared Note")
+            val privatePage = host.db.createPage("Private Vault Page")
+            val privateBytes = "top-secret-private-asset".toByteArray()
+            val privateMeta = host.assets.storeStream(java.io.ByteArrayInputStream(privateBytes), "secret.txt", "text/plain")
+            host.db.upsertAssetMeta(privateMeta)
+            host.db.insertBlock(
+                pageId = privatePage.id,
+                type = BlockType.FILE,
+                propsJson = """{"hash":"${privateMeta.hash}"}"""
+            )
+
+            host.coordinator.startHost(0)
+            val policy = SharePolicy(sharedPage.id, sharedPage.title, defaultAccess = ShareAccessLevel.EDIT.wireValue)
+            policy.approvePeer(guest.profile.keyFingerprint, ShareAccessLevel.EDIT)
+            host.coordinator.shareSection(policy)
+
+            guest.coordinator.connectToPeer("127.0.0.1", host.coordinator.boundPort, sharedPage.id)
+            awaitCondition { guest.coordinator.getRemoteSectionStatus(sharedPage.id) == RemoteSectionStatus.ONLINE }
+
+            // 1. Stay idle across 10+ Ping/Pong cycles -> connection MUST stay ONLINE without spurious timeout
+            delay(1_250L)
+            assertEquals(RemoteSectionStatus.ONLINE, guest.coordinator.getRemoteSectionStatus(sharedPage.id))
+
+            // 2. Guest MUST NOT be able to download an asset belonging ONLY to host's private unshared page
+            val stolen = guest.coordinator.downloadAssetFromSection(sharedPage.id, privateMeta.hash)
+            assertFalse("Private unshared asset must be denied over P2P chunk sync", stolen)
+            assertNull(guest.assets.findAssetFile(privateMeta.hash))
+
+            // 3. Clean graceful disconnect completes RFC 6455 close handshake and removes session on host cleanly
+            guest.coordinator.disconnectFromSection(sharedPage.id)
+            awaitCondition { host.coordinator.getActiveSessions().isEmpty() }
+            assertTrue(guest.coordinator.getActiveSessions().isEmpty())
+        } finally {
+            guest.close()
+            host.close()
+        }
+    }
 }

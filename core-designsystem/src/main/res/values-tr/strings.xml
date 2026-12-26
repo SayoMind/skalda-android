@@ -343,4 +343,9 @@
     <string name="cover_cat_forest_berry">Orman ve meyveler</string>
     <string name="cover_cat_geometry">Geometri</string>
     <string name="editor_cover_art_gallery">Seçkin Kapaklar</string>
+    <string name="settings_share_logs_title">Günlükleri paylaş</string>
+    <string name="settings_share_logs_desc">P2P, kalem ve çevrimdışı tanıma tanılamasını dışa aktar (kişisel notlar hariç)</string>
+    <string name="settings_finger_tap_undo_redo_title">2 ve 3 parmak dokunuşu: Geri Al / Yinele</string>
+    <string name="settings_finger_tap_undo_redo_desc">Yalnızca kalem modunda bile 2 parmakla geri al, 3 parmakla yinele</string>
+    <string name="ink_model_banner_prompt_fmt">Çevrimdışı el yazısı (%1$s, ~%2$d MB)</string>
 </resources>

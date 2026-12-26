@@ -343,4 +343,9 @@
     <string name="cover_cat_forest_berry">Bosque y bayas</string>
     <string name="cover_cat_geometry">Geometría</string>
     <string name="editor_cover_art_gallery">Portadas seleccionadas</string>
+    <string name="settings_share_logs_title">Compartir registros</string>
+    <string name="settings_share_logs_desc">Exportar diagnósticos de P2P, lápiz y reconocimiento sin conexión (sin notas personales)</string>
+    <string name="settings_finger_tap_undo_redo_title">Toque con 2 y 3 dedos: Deshacer / Rehacer</string>
+    <string name="settings_finger_tap_undo_redo_desc">Toca con 2 dedos para deshacer y 3 para rehacer incluso en modo Solo lápiz</string>
+    <string name="ink_model_banner_prompt_fmt">Escritura sin conexión (%1$s, ~%2$d MB)</string>
 </resources>

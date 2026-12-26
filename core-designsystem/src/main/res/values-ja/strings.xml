@@ -343,4 +343,9 @@
     <string name="cover_cat_forest_berry">森とベリー</string>
     <string name="cover_cat_geometry">幾何学</string>
     <string name="editor_cover_art_gallery">カバーコレクション</string>
+    <string name="settings_share_logs_title">ログを共有</string>
+    <string name="settings_share_logs_desc">P2P・スタイラス・オフライン認識の診断ログを書き出し（個人メモは含みません）</string>
+    <string name="settings_finger_tap_undo_redo_title">2本・3本指タップで元に戻す / やり直す</string>
+    <string name="settings_finger_tap_undo_redo_desc">2本指タップで元に戻す、3本指でやり直し（スタイラス専用モードでも有効）</string>
+    <string name="ink_model_banner_prompt_fmt">オフライン手書き認識（%1$s・約%2$d MB）</string>
 </resources>

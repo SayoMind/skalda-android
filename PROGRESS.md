@@ -1,5 +1,25 @@
 # Skalda Android — Progress Log (`PROGRESS.md`)
 
+## 2026-12-26 — Stage 3: P2P/CRDT Parity Completion, 30 Covers Verification, DB/Backup Round-Trip & Stylus Reliability
+
+- **P2P & CRDT Parity (`P2PTransport`, `P2PCoordinator`, `CrdtWorkspaceBridge`):**
+  - Completed clean RFC 6455 WebSocket close handshake (`P2PConnection.closeGracefully` with peer Close echo wait before TLS teardown), explicit TLS/SNI failure logging (`skalda.p2p.local`), Concept A Presence palette parity (`#C78D37`–`#DB815D`), strict `IncludeSubpages=false` and authenticated peer author enforcement on incoming CRDT ops, and per-section asset authorization (`isAssetAuthorizedForSession`) blocking cross-section private asset access.
+  - Added regression test covering sustained multi-cycle Ping/Pong heartbeat survival, clean close handshake, and private unshared asset rejection.
+- **Visual, Database & Backup Parity (`ConceptACoversTest`, `DatabaseNumberFormat`, `MarkdownService`, `InkCanvasAndBlockUi`, `InkRecognitionSheets`):**
+  - Verified all 30 Concept A covers (`cover:fjord-mist` .. `cover:studio-grid`) match Windows IDs/categories and clear WCAG AA (`>= 4.5:1`) contrast on top-band inks and cover action pills.
+  - Ported Windows cross-locale `DatabaseNumberFormat` (`12,5`, `50%` → `0.5`, NBSP/currency stripping) and `Count` calculation formatting into `:core-database` (`FormulaEngine`) and `DatabaseScreen`.
+  - Preserved `cover:*` (YAML frontmatter) and `"ink"` blocks (`asset:<sha256>` preview + strokes + recognized text) across both `.skalda.zip` backup/restore and Markdown export/import round-trips.
+  - Fixed `InlineInkBlockView` responsive toolbar using `Modifier.onSizeChanged` (compact icon mode + 2-row wrap `< 300 dp`) so the ink color circle never clips on phones or narrow tablet split panes, removed duplicate language pills in the `Aa` recognition sheet, and cleaned up remaining brand-specific stylus mentions.
+- **Reliability & Stylus Ergonomics (`SkaldaDiagnosticsLog`, `SettingsStore`, `StylusPreferencesStore`, `MultiFingerTapDetector`, `proguard-rules.pro`):**
+  - Added bounded PII-redacted ring-buffer diagnostic log (`SkaldaDiagnosticsLog` wired to `SkaldaP2P`, `SkaldaInk`, `SkaldaPrefs`, `SkaldaApp`) with **Settings → About → Share logs** (`FileProvider` export).
+  - Added corrupt-file backup (`.corrupt.<ts>.bak`) and silent fallback to defaults in both `SettingsStore` and `StylusPreferencesStore` (`ReplaceFileCorruptionHandler`).
+  - Added **2-finger tap Undo / 3-finger tap Redo** (`MultiFingerTapDetector` in `LowLatencyInkView`, works in Stylus-Only mode without stray marks, toggle in **Settings → Stylus & Handwriting**) and a quiet dismissible ML Kit offline model download banner on first opening a handwriting block/canvas, localized across all 12 languages.
+  - Hardened `app/proguard-rules.pro` keep rules for ML Kit Digital Ink, `kotlinx.serialization`, `InkDocument`/`InkStroke`, and P2P models.
+- **Verification (JDK 21 + Signed Release APK on `emulator-5554` Phone & Tablet `1600×2560`):**
+  - `./gradlew :app:assembleRelease testReleaseUnitTest testDebugUnitTest`: **94 tests across 22 suites, 0 failures** (`LocalizationCompletenessTest` & `BrandHygieneTest` passed).
+  - Signed Release APK saved to `dist/Skalda-v0.2.6-pre-alpha.1-stage3-android.apk` + `dist/SHA256SUMS.txt`: `apksigner verify --verbose` PASSED (v2), `zipalign -c -P 16` PASSED (16 KB aligned).
+  - Live Release APK verification on `emulator-5554` (Phone `1080×2400` + Tablet `1600×2560` portrait/landscape + `wm size reset` back to `1080×2400`): cold start (`PID=6160`, 0 fatal logcat errors), visually inspected `cover:fjord-mist`, `Tab 0` `ΔX = 0`, collapsed/expanded sidebar with zero orphan buttons, unclipped inline ink toolbar & color circle, duplicate-free `Aa` sheet with live ML Kit recognition (`При`), and Settings (`Share logs` + `2- & 3-finger tap Undo / Redo`).
+
 ## 2026-12-25 — P0 Stylus Ink Persistence, ML Kit Digital Ink Diagnostics & Concept A Polish
 
 - **P0 Fix #1 — Eliminated Disappearing Handwriting Strokes:**

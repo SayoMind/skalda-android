@@ -58,6 +58,7 @@ fun SettingsScreen(
     inkLanguageModels: List<InkLanguageModelInfo> = emptyList(),
     onDownloadInkModel: (String) -> Unit = {},
     onDeleteInkModel: (String) -> Unit = {},
+    onShareLogs: () -> Unit = {},
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -157,6 +158,13 @@ fun SettingsScreen(
                             )
                         }
                     }
+                    OneUiIslandDivider(startIndent = 56.dp)
+                    SettingsActionRow(
+                        icon = Icons.Outlined.BugReport,
+                        title = stringResource(DsR.string.settings_share_logs_title),
+                        subtitle = stringResource(DsR.string.settings_share_logs_desc),
+                        onClick = onShareLogs
+                    )
                 }
             }
 
@@ -454,6 +462,18 @@ fun SettingsScreen(
                         checked = stylus.liveInkToTextEnabled,
                         onCheckedChange = { enabled ->
                             onUpdateSettings(settings.copy(stylus = stylus.copy(liveInkToTextEnabled = enabled)))
+                        }
+                    )
+
+                    OneUiIslandDivider(startIndent = 56.dp)
+
+                    SettingsToggleRow(
+                        icon = Icons.Outlined.TouchApp,
+                        title = stringResource(DsR.string.settings_finger_tap_undo_redo_title),
+                        subtitle = stringResource(DsR.string.settings_finger_tap_undo_redo_desc),
+                        checked = stylus.fingerTapUndoRedoEnabled,
+                        onCheckedChange = { enabled ->
+                            onUpdateSettings(settings.copy(stylus = stylus.copy(fingerTapUndoRedoEnabled = enabled)))
                         }
                     )
 

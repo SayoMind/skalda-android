@@ -20,7 +20,7 @@ Companion mobile client to the canonical Windows desktop application: **[Skalda 
   - Collapsible expanded headers & bottom-anchored glassy navigation capsule (`RenderEffect` blur + solid fallback)
   - `AdaptiveContrastEngine` (WCAG 2.1 AA `>= 4.5:1` text, hue-preserving OKLCH adaptation) + procedural paper texture
   - Edge-to-Edge layout, Predictive Back, Adaptive Two-Pane Tablet / Foldable / Samsung DeX layout with keyboard shortcuts (`Ctrl+P`, `Ctrl+N`)
-  - S Pen / Stylus freehand sketch block, BiometricPrompt unlock, Glance Home Screen Widget, `skalda://page/<id>` deep links, Intent Share Target, and 16 KB page-size native alignment
+  - Stylus freehand handwriting & sketch block, BiometricPrompt unlock, Glance Home Screen Widget, `skalda://page/<id>` deep links, Intent Share Target, and 16 KB page-size native alignment
   - **12 Languages:** `en`, `ru`, `ar` (RTL), `de`, `es`, `fr`, `it`, `ja`, `ko`, `pt-BR`, `tr`, `zh-CN`
 
 See [FEATURES.md](FEATURES.md) for the complete parity matrix and [DESIGN_SYSTEM_ANDROID.md](DESIGN_SYSTEM_ANDROID.md) for UI guidelines.

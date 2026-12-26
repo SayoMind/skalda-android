@@ -5,6 +5,7 @@ import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
 import android.util.Log
+import com.skalda.core.model.SkaldaDiagnosticsLog
 import com.skalda.core.storage.AssetStore
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -50,6 +51,7 @@ internal object P2PLog {
     var testSink: ((level: String, tag: String, message: String, error: Throwable?) -> Unit)? = null
 
     fun i(message: String) {
+        SkaldaDiagnosticsLog.i(TAG, message)
         testSink?.invoke("I", TAG, message, null)
         try {
             Log.i(TAG, message)
@@ -59,6 +61,7 @@ internal object P2PLog {
     }
 
     fun w(message: String, error: Throwable? = null) {
+        SkaldaDiagnosticsLog.w(TAG, message, error)
         testSink?.invoke("W", TAG, message, error)
         try {
             if (error != null) Log.w(TAG, message, error) else Log.w(TAG, message)
@@ -68,6 +71,7 @@ internal object P2PLog {
     }
 
     fun e(message: String, error: Throwable? = null) {
+        SkaldaDiagnosticsLog.e(TAG, message, error)
         testSink?.invoke("E", TAG, message, error)
         try {
             if (error != null) Log.e(TAG, message, error) else Log.e(TAG, message)
@@ -708,6 +712,7 @@ class P2PConnection internal constructor(
     private val pendingRpc = ConcurrentHashMap<String, PendingRpcEntry>()
     private val closed = AtomicBoolean(false)
     private val closeFrameSent = AtomicBoolean(false)
+    private val peerCloseAck = CompletableDeferred<Unit>()
     private val disconnectedRaised = AtomicBoolean(false)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var receiveJob: Job? = null
@@ -777,8 +782,9 @@ class P2PConnection internal constructor(
                         },
                         onCloseReceived = {
                             touchInboundActivity()
+                            peerCloseAck.complete(Unit)
                             // Echo Close frame synchronously under sendMutex if we did not initiate Close,
-                            // ensuring clean compatibility with Windows CloseOutputAsync / CloseAsync.
+                            // ensuring clean RFC 6455 close handshake with Windows ManagedWebSocket.
                             if (closeFrameSent.compareAndSet(false, true)) {
                                 runBlocking {
                                     withTimeoutOrNull(350L) {
@@ -914,32 +920,76 @@ class P2PConnection internal constructor(
         }
     }
 
+    /**
+     * Performs a clean RFC 6455 WebSocket close handshake (sending Close frame 1000 and awaiting
+     * the peer's Close echo with a short bounded timeout before closing the underlying TLS socket)
+     * so peers (including .NET `ManagedWebSocket` on Windows) never see unexpected close errors.
+     */
+    suspend fun closeGracefully(reason: String = "Closed") {
+        if (!closed.compareAndSet(false, true)) return
+        watchdogJob?.cancel()
+        pingJob?.cancel()
+        val shouldSendClose = closeFrameSent.compareAndSet(false, true)
+        try {
+            withContext(Dispatchers.IO) {
+                if (shouldSendClose) {
+                    withTimeoutOrNull(450L) {
+                        sendMutex.withLock {
+                            if (!socket.isClosed) {
+                                RawWebSocketFraming.writeCloseFrame(output, 1000, reason, maskPayload = !isIncoming)
+                            }
+                        }
+                    }
+                    // Wait briefly for the peer's echoed Close frame (or receive loop exit) before tearing down TLS.
+                    if (receiveJob?.isActive == true) {
+                        withTimeoutOrNull(300L) { peerCloseAck.await() }
+                    } else {
+                        delay(40L)
+                    }
+                }
+            }
+        } catch (ex: Exception) {
+            P2PLog.w("WebSocket close handshake warning for peer=${remotePeer.displayName}: ${ex.message}")
+        } finally {
+            receiveJob?.cancel()
+            runCatching { socket.close() }
+            scope.cancel()
+            raiseDisconnectedOnce(reason)
+        }
+    }
+
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
         watchdogJob?.cancel()
         pingJob?.cancel()
-        receiveJob?.cancel()
         val shouldSendClose = closeFrameSent.compareAndSet(false, true)
         val sockRef = socket
         val outRef = output
         val mask = !isIncoming
+        val rxJob = receiveJob
         // Never run blocking socket writes on the caller/UI thread (avoids NetworkOnMainThreadException & UI stalls)
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 if (shouldSendClose) {
-                    withTimeoutOrNull(400L) {
+                    withTimeoutOrNull(450L) {
                         sendMutex.withLock {
                             if (!sockRef.isClosed) {
                                 RawWebSocketFraming.writeCloseFrame(outRef, 1000, "Closed", maskPayload = mask)
                             }
                         }
                     }
+                    if (rxJob?.isActive == true) {
+                        withTimeoutOrNull(300L) { peerCloseAck.await() }
+                    } else {
+                        delay(40L)
+                    }
                 }
             } finally {
+                rxJob?.cancel()
                 runCatching { sockRef.close() }
+                scope.cancel()
             }
         }
-        scope.cancel()
         raiseDisconnectedOnce("Closed")
     }
 }
@@ -967,7 +1017,12 @@ class P2PTransportHost(
 
         internal fun extractRequestedSni(session: SSLSession?): String? {
             val extended = session as? ExtendedSSLSession ?: return null
-            val names = runCatching { extended.requestedServerNames }.getOrNull() ?: return null
+            val names = try {
+                extended.requestedServerNames
+            } catch (ex: Exception) {
+                P2PLog.w("Failed to inspect TLS requestedServerNames: ${ex.javaClass.simpleName}: ${ex.message}", ex)
+                return null
+            } ?: return null
             for (name in names) {
                 if (name is SNIHostName) {
                     val host = name.asciiName?.trim()
@@ -1003,8 +1058,9 @@ class P2PTransportHost(
                 try {
                     val client = srv.accept() as SSLSocket
                     launch { handleIncomingClient(client) }
-                } catch (_: Exception) {
+                } catch (ex: Exception) {
                     if (srv.isClosed || !isActive) break
+                    P2PLog.w("Incoming TLS accept error on port $boundPort: ${ex.javaClass.simpleName}: ${ex.message}", ex)
                 }
             }
         }
@@ -1217,7 +1273,13 @@ object P2PPeerClient {
         var rawSocket = Socket()
         var boundViaLan = false
         if (host != "127.0.0.1" && host != "localhost" && socketBinder != null) {
-            boundViaLan = runCatching { socketBinder.invoke(rawSocket) }.isSuccess
+            boundViaLan = try {
+                socketBinder.invoke(rawSocket)
+                true
+            } catch (ex: Exception) {
+                P2PLog.w("Failed to bind outgoing P2P socket to LAN network for $host:$port: ${ex.message}")
+                false
+            }
         }
 
         var sslSocket: SSLSocket? = null

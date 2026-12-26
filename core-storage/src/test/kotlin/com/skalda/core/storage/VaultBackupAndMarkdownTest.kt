@@ -187,4 +187,83 @@ class VaultBackupAndMarkdownTest {
             restoreDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun backupAndMarkdownRoundTrip_preserveConceptACoverAndInkBlockWithPreviewAsset() {
+        val vaultDir = Files.createTempDirectory("skalda-ink-rt-src-").toFile()
+        val restoreDir = Files.createTempDirectory("skalda-ink-rt-dst-").toFile()
+        try {
+            File(vaultDir, "vault.json").writeText("""{"formatVersion":1,"name":"InkRT","id":"v1"}""")
+            val dbFile = File(vaultDir, "skalda.db")
+            val zipBytes = ByteArrayOutputStream()
+            var exportedMd = ""
+            var assetHash = ""
+
+            StorageTestJdbcDriver(dbFile.absolutePath).use { driver ->
+                val db = WorkspaceDatabase(driver)
+                val store = AssetStore(vaultDir)
+                val pngMeta = store.storeStream(
+                    ByteArrayInputStream(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 1, 2, 3, 4)),
+                    "ink-preview.png",
+                    "image/png"
+                )
+                assetHash = pngMeta.hash
+                db.upsertAssetMeta(pngMeta)
+
+                val page = db.createPage("Nordic Notes", icon = "🖋️")
+                db.updatePageMeta(page.copy(cover = "cover:fjord-mist", background = "cream"))
+                val inkDoc = com.skalda.core.model.InkDocument(
+                    paperTemplate = com.skalda.core.model.InkPaperTemplate.RULED,
+                    strokes = listOf(
+                        com.skalda.core.model.InkStroke(
+                            id = "s1",
+                            points = listOf(
+                                com.skalda.core.model.InkPoint(10f, 20f, 0.7f, 0.1f, 100L),
+                                com.skalda.core.model.InkPoint(60f, 35f, 0.8f, 0.1f, 120L)
+                            )
+                        )
+                    ),
+                    previewAsset = "asset:$assetHash",
+                    previewHash = assetHash,
+                    recognizedText = "Привет мир"
+                )
+                db.insertBlock(
+                    pageId = page.id,
+                    type = BlockType.INK,
+                    propsJson = com.skalda.core.model.InkDocumentSerializer.encode(inkDoc)
+                )
+
+                exportedMd = MarkdownService.exportPageMarkdown(page.id, db)
+                VaultBackupService.exportBackup(vaultDir, db, zipBytes)
+            }
+
+            // 1. Verify .skalda.zip backup -> restore preserves cover:* and ink block + PNG asset
+            VaultBackupService.restoreBackup(ByteArrayInputStream(zipBytes.toByteArray()), restoreDir)
+            StorageTestJdbcDriver(File(restoreDir, "skalda.db").absolutePath).use { restoredDriver ->
+                val restoredDb = WorkspaceDatabase(restoredDriver)
+                val restoredPage = restoredDb.getPageTree().first { it.page.title == "Nordic Notes" }.page
+                assertEquals("cover:fjord-mist", restoredPage.cover)
+                assertEquals("cream", restoredPage.background)
+                val inkBlock = restoredDb.getPageBlocks(restoredPage.id).first { it.type == BlockType.INK }
+                val decoded = com.skalda.core.model.InkDocumentSerializer.decode(inkBlock.propsJson)
+                assertEquals(1, decoded.strokes.size)
+                assertEquals("asset:$assetHash", decoded.previewAsset)
+                assertEquals("Привет мир", decoded.recognizedText)
+                assertTrue(AssetStore(restoreDir).findAssetFile(assetHash)?.exists() == true)
+
+                // 2. Verify Markdown export -> import round-trip ALSO preserves cover:* and ink block
+                val imported = MarkdownService.importMarkdown("Nordic Notes", exportedMd, restoredDb)
+                assertEquals("cover:fjord-mist", imported.cover)
+                assertEquals("cream", imported.background)
+                val importedInk = restoredDb.getPageBlocks(imported.id).first { it.type == BlockType.INK }
+                val importedDecoded = com.skalda.core.model.InkDocumentSerializer.decode(importedInk.propsJson)
+                assertEquals(1, importedDecoded.strokes.size)
+                assertEquals("asset:$assetHash", importedDecoded.previewAsset)
+                assertEquals("Привет мир", importedDecoded.recognizedText)
+            }
+        } finally {
+            vaultDir.deleteRecursively()
+            restoreDir.deleteRecursively()
+        }
+    }
 }

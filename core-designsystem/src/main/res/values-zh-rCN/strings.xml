@@ -343,4 +343,9 @@
     <string name="cover_cat_forest_berry">森林与浆果</string>
     <string name="cover_cat_geometry">几何</string>
     <string name="editor_cover_art_gallery">精选封面</string>
+    <string name="settings_share_logs_title">分享日志</string>
+    <string name="settings_share_logs_desc">导出 P2P、手写笔与离线识别诊断日志（不含个人笔记）</string>
+    <string name="settings_finger_tap_undo_redo_title">双指 / 三指轻点：撤销 / 重做</string>
+    <string name="settings_finger_tap_undo_redo_desc">即使在“仅手写笔”模式下，双指轻点撤销、三指轻点重做</string>
+    <string name="ink_model_banner_prompt_fmt">离线手写识别（%1$s，约 %2$d MB）</string>
 </resources>

@@ -198,7 +198,7 @@ object FormulaEngine {
 
         private fun asNumber(v: FormulaValue): Double = when (v) {
             is FormulaValue.Number -> v.value
-            is FormulaValue.Text -> v.value.toDoubleOrNull() ?: 0.0
+            is FormulaValue.Text -> DatabaseNumberFormat.tryParseFlexibleNumber(v.value) ?: 0.0
             is FormulaValue.Bool -> if (v.value) 1.0 else 0.0
             else -> 0.0
         }

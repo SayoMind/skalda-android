@@ -423,6 +423,7 @@ fun StylusFloatingToolbar(
 fun StylusOnlyStatusBadge(
     stylusOnlyMode: Boolean,
     onClick: () -> Unit,
+    compact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalSkaldaPalette.current
@@ -431,42 +432,55 @@ fun StylusOnlyStatusBadge(
     } else {
         stringResource(DsR.string.ink_stylus_only_off)
     }
+    val shape = RoundedCornerShape(if (compact) 14.dp else 18.dp)
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = shape,
         color = if (stylusOnlyMode) palette.accentContainer else palette.tonalSurface,
         border = BorderStroke(
             width = if (stylusOnlyMode) 1.5.dp else 1.dp,
             color = if (stylusOnlyMode) palette.accentFill else palette.borderSubtle
         ),
         modifier = modifier
-            .height(44.dp)
-            .clip(RoundedCornerShape(18.dp))
+            .height(if (compact) 38.dp else 44.dp)
+            .then(if (compact) Modifier.width(38.dp) else Modifier)
+            .clip(shape)
             .clickable(onClick = onClick)
             .semantics { contentDescription = desc }
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            Icon(
-                imageVector = if (stylusOnlyMode) Icons.Outlined.DoNotTouch else Icons.Outlined.TouchApp,
-                contentDescription = null,
-                tint = if (stylusOnlyMode) palette.onAccentContainer else palette.inkSecondary,
-                modifier = Modifier.size(18.dp)
-            )
-            Text(
-                text = if (stylusOnlyMode) {
-                    stringResource(DsR.string.ink_stylus_only_pill_short)
-                } else {
-                    stringResource(DsR.string.ink_finger_allowed_pill_short)
-                },
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = if (stylusOnlyMode) palette.onAccentContainer else palette.inkSecondary,
-                maxLines = 1,
-                softWrap = false
-            )
+        if (compact) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = if (stylusOnlyMode) Icons.Outlined.DoNotTouch else Icons.Outlined.TouchApp,
+                    contentDescription = null,
+                    tint = if (stylusOnlyMode) palette.onAccentContainer else palette.inkSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(
+                    imageVector = if (stylusOnlyMode) Icons.Outlined.DoNotTouch else Icons.Outlined.TouchApp,
+                    contentDescription = null,
+                    tint = if (stylusOnlyMode) palette.onAccentContainer else palette.inkSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = if (stylusOnlyMode) {
+                        stringResource(DsR.string.ink_stylus_only_pill_short)
+                    } else {
+                        stringResource(DsR.string.ink_finger_allowed_pill_short)
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (stylusOnlyMode) palette.onAccentContainer else palette.inkSecondary,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
         }
     }
 }

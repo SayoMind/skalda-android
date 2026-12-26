@@ -759,8 +759,10 @@ fun PageEditorScreen(
                         pagePalette = pagePalette,
                         stylusSettings = stylusSettings,
                         activeLanguageTag = activeLanguageTag,
+                        languageModels = languageModels,
                         liveInkDoc = liveInkDocuments[block.id],
                         onUpdateStylusSettings = onUpdateStylusSettings,
+                        onDownloadLanguageModel = onDownloadLanguageModel,
                         onUpdateInkDocument = { doc -> if (!isReadOnly) onUpdateInkDocument(block.id, doc) },
                         onExpandInkFullscreen = { liveDoc ->
                             fullscreenInkInitialDoc = liveDoc
@@ -1996,8 +1998,10 @@ private fun BlockRowItem(
     pagePalette: PagePalette = PageColors.defaultPalette(false),
     stylusSettings: StylusSettings = StylusSettings(),
     activeLanguageTag: String = "en-US",
+    languageModels: List<InkLanguageModelInfo> = emptyList(),
     liveInkDoc: InkDocument? = null,
     onUpdateStylusSettings: (StylusSettings) -> Unit = {},
+    onDownloadLanguageModel: (String) -> Unit = {},
     onUpdateInkDocument: (InkDocument) -> Unit = {},
     onExpandInkFullscreen: (InkDocument) -> Unit = {},
     onRecognizeInkBlock: (List<InkStroke>) -> Unit = {}
@@ -2217,9 +2221,11 @@ private fun BlockRowItem(
                                 pagePalette = pagePalette,
                                 stylusSettings = stylusSettings,
                                 activeLanguageTag = activeLanguageTag,
+                                languageModels = languageModels,
                                 readOnly = readOnly,
                                 onDocumentChanged = onUpdateInkDocument,
                                 onUpdateStylusSettings = onUpdateStylusSettings,
+                                onDownloadLanguageModel = onDownloadLanguageModel,
                                 onExpandFullscreen = onExpandInkFullscreen,
                                 onRecognizeBlock = onRecognizeInkBlock,
                                 modifier = Modifier.weight(1f)

@@ -343,4 +343,9 @@
     <string name="cover_cat_forest_berry">Forest &amp; Berry</string>
     <string name="cover_cat_geometry">Geometry</string>
     <string name="editor_cover_art_gallery">Curated Covers</string>
+    <string name="settings_share_logs_title">Share logs</string>
+    <string name="settings_share_logs_desc">Export P2P, stylus &amp; offline recognition diagnostics (no personal notes)</string>
+    <string name="settings_finger_tap_undo_redo_title">2- &amp; 3-finger tap Undo / Redo</string>
+    <string name="settings_finger_tap_undo_redo_desc">Tap with 2 fingers to Undo and 3 fingers to Redo even in Stylus Only mode</string>
+    <string name="ink_model_banner_prompt_fmt">Offline handwriting (%1$s, ~%2$d MB)</string>
 </resources>

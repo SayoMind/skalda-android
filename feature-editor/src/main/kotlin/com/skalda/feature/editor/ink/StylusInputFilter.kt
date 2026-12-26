@@ -60,7 +60,7 @@ object StylusInputFilter {
             return StylusInputDecision.ERASE
         }
 
-        // Stylus tip (S Pen / USI / MPP)
+        // Stylus tip (active stylus / USI / MPP)
         if (input.toolKind == PointerToolKind.STYLUS) {
             if (input.primaryStylusButtonPressed) {
                 return when (input.primaryButtonAction) {
@@ -108,4 +108,116 @@ object StylusInputFilter {
 
     fun isPrimaryStylusButtonPressed(event: MotionEvent): Boolean =
         (event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0
+}
+
+enum class MultiFingerTapAction {
+    NONE,
+    TWO_FINGER_UNDO,
+    THREE_FINGER_REDO
+}
+
+data class MultiFingerPointerSnapshot(
+    val pointerId: Int,
+    val toolKind: PointerToolKind,
+    val x: Float,
+    val y: Float
+)
+
+/**
+ * Pure state machine recognizing crisp simultaneous 2-finger tap (Undo) and 3-finger tap (Redo)
+ * on handwriting canvases:
+ * - Works identically when `stylusOnlyMode == true` without leaving any ink dots
+ * - Rejects stylus/eraser pointers, 4+ fingers, gestures lasting longer than [maxDurationMs],
+ *   and drags/pinches moving further than [maxSlopPx]
+ */
+class MultiFingerTapDetector(
+    private val maxDurationMs: Long = 340L,
+    private val maxSlopPx: Float = 48f
+) {
+    private var tracking = false
+    private var invalidated = false
+    private var downTimestampMs = 0L
+    private var maxFingerCount = 0
+    private val downPositions = HashMap<Int, Pair<Float, Float>>()
+
+    val isMultiTouchCandidate: Boolean
+        get() = tracking && !invalidated && maxFingerCount >= 2
+
+    fun reset() {
+        tracking = false
+        invalidated = false
+        downTimestampMs = 0L
+        maxFingerCount = 0
+        downPositions.clear()
+    }
+
+    fun onDown(timestampMs: Long, pointers: List<MultiFingerPointerSnapshot>): MultiFingerTapAction {
+        reset()
+        if (pointers.any { it.toolKind != PointerToolKind.FINGER }) {
+            invalidated = true
+            return MultiFingerTapAction.NONE
+        }
+        tracking = true
+        downTimestampMs = timestampMs
+        maxFingerCount = pointers.size
+        pointers.forEach { downPositions[it.pointerId] = it.x to it.y }
+        return MultiFingerTapAction.NONE
+    }
+
+    fun onPointerDown(timestampMs: Long, pointers: List<MultiFingerPointerSnapshot>): MultiFingerTapAction {
+        if (!tracking || invalidated) return MultiFingerTapAction.NONE
+        if (timestampMs - downTimestampMs > maxDurationMs || pointers.size > 3 || pointers.any { it.toolKind != PointerToolKind.FINGER }) {
+            invalidated = true
+            return MultiFingerTapAction.NONE
+        }
+        if (pointers.size > maxFingerCount) {
+            maxFingerCount = pointers.size
+        }
+        for (p in pointers) {
+            if (!downPositions.containsKey(p.pointerId)) {
+                downPositions[p.pointerId] = p.x to p.y
+            }
+        }
+        return MultiFingerTapAction.NONE
+    }
+
+    fun onMove(timestampMs: Long, pointers: List<MultiFingerPointerSnapshot>): MultiFingerTapAction {
+        if (!tracking || invalidated) return MultiFingerTapAction.NONE
+        if (timestampMs - downTimestampMs > maxDurationMs) {
+            invalidated = true
+            return MultiFingerTapAction.NONE
+        }
+        val slopSq = maxSlopPx * maxSlopPx
+        for (p in pointers) {
+            val origin = downPositions[p.pointerId] ?: continue
+            val dx = p.x - origin.first
+            val dy = p.y - origin.second
+            if (dx * dx + dy * dy > slopSq) {
+                invalidated = true
+                return MultiFingerTapAction.NONE
+            }
+        }
+        return MultiFingerTapAction.NONE
+    }
+
+    fun onUp(timestampMs: Long, allFingersLifted: Boolean): MultiFingerTapAction {
+        if (!tracking) return MultiFingerTapAction.NONE
+        if (!allFingersLifted) return MultiFingerTapAction.NONE
+        val elapsed = timestampMs - downTimestampMs
+        val action = if (!invalidated && elapsed in 0L..maxDurationMs) {
+            when (maxFingerCount) {
+                2 -> MultiFingerTapAction.TWO_FINGER_UNDO
+                3 -> MultiFingerTapAction.THREE_FINGER_REDO
+                else -> MultiFingerTapAction.NONE
+            }
+        } else {
+            MultiFingerTapAction.NONE
+        }
+        reset()
+        return action
+    }
+
+    fun onCancel() {
+        reset()
+    }
 }

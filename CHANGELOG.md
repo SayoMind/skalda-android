@@ -4,6 +4,13 @@ All notable changes to **Skalda for Android** are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **Stage 3 P2P, Reliability & Stylus Improvements:**
+  - Added clean RFC 6455 WebSocket close handshake (`closeGracefully`), per-section P2P asset authorization (`isAssetAuthorizedForSession`), `IncludeSubpages=false` & authenticated peer author enforcement on incoming CRDT ops, Concept A Presence palette alignment, and non-silent TLS/SNI failure logging.
+  - Ported cross-locale database number parsing (`12,5`, `50%` → `0.5` in `ru-RU`/`en-US`) and `Count` calculation formatting (`DatabaseNumberFormat`), plus lossless `cover:*` and `"ink"` round-trip across `.skalda.zip` backups and Markdown export/import.
+  - Added bounded PII-redacted diagnostic ring-buffer log (`SkaldaDiagnosticsLog`) with **Settings → About → Share logs**, corrupt settings/DataStore backup + silent fallback to defaults, **2-finger tap Undo / 3-finger tap Redo** canvas gestures (with Settings toggle, compatible with Stylus-Only mode), and a quiet dismissible ML Kit offline model download banner (localized across all 12 languages).
+  - Fixed narrow-viewport inline handwriting toolbar clipping (actual-width responsive layout + 2-row fallback `< 300 dp` so the color circle never clips) and removed duplicate language chips in the `Aa` recognition sheet.
+
 ### Fixed
 - **Handwriting Stroke Persistence (`LowLatencyInkView`, `InkDocumentStateGuard`, `InkGeometryEngine`):**
   - Disabled Scratch-out by default and tightened detection (`>= 5` wide reversals, `>= 3` polyline crossings, `1200 ms` fresh-stroke guard) so Russian cursive loops never erase strokes.

@@ -105,6 +105,12 @@ class CrdtWorkspaceBridge(
             P2PForkService.buildSectionTree(db, sectionId, includeSubpages = includeSubpages)
         }
         coordinator.localSectionForkProvider = { pageId, includeSubpages -> P2PForkService.buildForkResponse(db, pageId, includeSubpages) }
+        coordinator.localSectionAssetHashesProvider = { sectionId ->
+            val includeSubpages = coordinator.getSharedSections()
+                .firstOrNull { it.sectionPageId == sectionId }
+                ?.includeSubpages ?: true
+            P2PForkService.buildForkResponse(db, sectionId, includeSubpages).assetHashes.toSet()
+        }
         coordinator.onRemoteOperationsBatchApplied = { ops -> onRemoteOperationsBatchApplied(ops) }
         coordinator.onSectionTreeReceived = { tree -> onSectionTreeReceived(tree) }
         coordinator.onSectionDisconnected = { sectionId -> onSectionDisconnected(sectionId) }
@@ -972,6 +978,7 @@ class CrdtWorkspaceBridge(
     override fun close() {
         if (!disposed.compareAndSet(false, true)) return
         coordinator.sectionSeedProvider = null
+        coordinator.localSectionAssetHashesProvider = null
         coordinator.onRemoteOperationsBatchApplied = null
         coordinator.onSectionTreeReceived = null
         coordinator.onSectionDisconnected = null

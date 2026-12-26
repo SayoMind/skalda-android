@@ -343,4 +343,9 @@
     <string name="cover_cat_forest_berry">Wald &amp; Beeren</string>
     <string name="cover_cat_geometry">Geometrie</string>
     <string name="editor_cover_art_gallery">Kuratierte Cover</string>
+    <string name="settings_share_logs_title">Protokolle teilen</string>
+    <string name="settings_share_logs_desc">P2P-, Stift- &amp; Offline-Erkennungsdiagnose exportieren (ohne persönliche Notizen)</string>
+    <string name="settings_finger_tap_undo_redo_title">2- &amp; 3-Finger-Tippen: Rückgängig / Wiederholen</string>
+    <string name="settings_finger_tap_undo_redo_desc">Mit 2 Fingern rückgängig, mit 3 wiederholen – auch im Nur-Stift-Modus</string>
+    <string name="ink_model_banner_prompt_fmt">Offline-Handschrift (%1$s, ~%2$d MB)</string>
 </resources>

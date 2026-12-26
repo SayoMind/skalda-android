@@ -282,4 +282,45 @@ class StylusInputFilterAndGeometryTest {
         assertEquals(25L, guard.localRevision)
         assertEquals("Привет мир", guard.current.recognizedText)
     }
+
+    @Test
+    fun multiFingerTapDetector_triggersTwoFingerUndoAndThreeFingerRedo_andRejectsPinchOrStylus() {
+        val detector = MultiFingerTapDetector(maxDurationMs = 340L, maxSlopPx = 40f)
+
+        // 1. Crisp 2-finger tap -> TWO_FINGER_UNDO
+        val f1 = MultiFingerPointerSnapshot(1, PointerToolKind.FINGER, 200f, 300f)
+        val f2 = MultiFingerPointerSnapshot(2, PointerToolKind.FINGER, 320f, 310f)
+        assertEquals(MultiFingerTapAction.NONE, detector.onDown(1000L, listOf(f1)))
+        assertEquals(MultiFingerTapAction.NONE, detector.onPointerDown(1020L, listOf(f1, f2)))
+        assertTrue(detector.isMultiTouchCandidate)
+        assertEquals(MultiFingerTapAction.NONE, detector.onMove(1050L, listOf(f1.copy(x = 205f), f2.copy(y = 314f))))
+        assertEquals(MultiFingerTapAction.NONE, detector.onUp(1110L, allFingersLifted = false))
+        assertEquals(MultiFingerTapAction.TWO_FINGER_UNDO, detector.onUp(1125L, allFingersLifted = true))
+
+        // 2. Crisp 3-finger tap -> THREE_FINGER_REDO
+        val f3 = MultiFingerPointerSnapshot(3, PointerToolKind.FINGER, 420f, 305f)
+        assertEquals(MultiFingerTapAction.NONE, detector.onDown(2000L, listOf(f1)))
+        assertEquals(MultiFingerTapAction.NONE, detector.onPointerDown(2015L, listOf(f1, f2)))
+        assertEquals(MultiFingerTapAction.NONE, detector.onPointerDown(2030L, listOf(f1, f2, f3)))
+        assertEquals(MultiFingerTapAction.NONE, detector.onUp(2120L, allFingersLifted = false))
+        assertEquals(MultiFingerTapAction.NONE, detector.onUp(2130L, allFingersLifted = false))
+        assertEquals(MultiFingerTapAction.THREE_FINGER_REDO, detector.onUp(2145L, allFingersLifted = true))
+
+        // 3. 2-finger pinch/drag moving > 40px MUST NOT trigger Undo
+        assertEquals(MultiFingerTapAction.NONE, detector.onDown(3000L, listOf(f1)))
+        assertEquals(MultiFingerTapAction.NONE, detector.onPointerDown(3015L, listOf(f1, f2)))
+        assertEquals(MultiFingerTapAction.NONE, detector.onMove(3080L, listOf(f1.copy(x = 120f), f2.copy(x = 420f))))
+        assertEquals(MultiFingerTapAction.NONE, detector.onUp(3150L, allFingersLifted = true))
+
+        // 4. Long press (> 340ms) MUST NOT trigger Undo
+        assertEquals(MultiFingerTapAction.NONE, detector.onDown(4000L, listOf(f1)))
+        assertEquals(MultiFingerTapAction.NONE, detector.onPointerDown(4020L, listOf(f1, f2)))
+        assertEquals(MultiFingerTapAction.NONE, detector.onUp(4500L, allFingersLifted = true))
+
+        // 5. Stylus pointer MUST NOT trigger finger tap gesture
+        val stylus = MultiFingerPointerSnapshot(1, PointerToolKind.STYLUS, 200f, 300f)
+        assertEquals(MultiFingerTapAction.NONE, detector.onDown(5000L, listOf(stylus)))
+        assertEquals(MultiFingerTapAction.NONE, detector.onPointerDown(5015L, listOf(stylus, f2)))
+        assertEquals(MultiFingerTapAction.NONE, detector.onUp(5100L, allFingersLifted = true))
+    }
 }
