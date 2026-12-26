@@ -4,6 +4,8 @@ import com.skalda.core.database.WorkspaceDatabase
 import com.skalda.core.model.*
 import com.skalda.core.storage.AssetStore
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import java.io.Closeable
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -35,6 +37,7 @@ class CrdtWorkspaceBridge(
     companion object {
         private val assetPrefixRegex = Regex("""asset:([0-9a-fA-F]{64})""")
         private val assetHashPropRegex = Regex(""""hash"\s*:\s*"([0-9a-fA-F]{64})"""")
+        private val validationJson = Json { ignoreUnknownKeys = true; encodeDefaults = false }
 
         fun extractAssetHashes(vararg values: String?): Set<String> {
             val found = LinkedHashSet<String>()
@@ -45,6 +48,35 @@ class CrdtWorkspaceBridge(
             }
             return found
         }
+
+        fun isValidPropsJson(raw: String?): Boolean {
+            if (raw.isNullOrBlank()) return true
+            return runCatching { validationJson.parseToJsonElement(raw) is JsonObject }.getOrDefault(false)
+        }
+
+        fun isValidContentJson(raw: String?): Boolean {
+            if (raw.isNullOrBlank()) return true
+            return runCatching {
+                val el = validationJson.parseToJsonElement(raw)
+                if (el !is JsonArray) return false
+                validationJson.decodeFromString<List<RichTextSpan>>(raw)
+                true
+            }.getOrDefault(false)
+        }
+
+        fun sanitizePropsJson(raw: String?, context: String): String {
+            if (raw.isNullOrBlank()) return "{}"
+            if (isValidPropsJson(raw)) return raw
+            P2PLog.w("Rejected/sanitized malformed PropsJson ($context) to '{}'")
+            return "{}"
+        }
+
+        fun sanitizeContentJson(raw: String?, context: String): String {
+            if (raw.isNullOrBlank()) return "[]"
+            if (isValidContentJson(raw)) return raw
+            P2PLog.w("Rejected/sanitized malformed ContentJson ($context) to '[]'")
+            return "[]"
+        }
     }
 
     private val knownText = ConcurrentHashMap<String, String>()
@@ -52,6 +84,8 @@ class CrdtWorkspaceBridge(
     private val knownProps = ConcurrentHashMap<String, String>()
     private val knownPosition = ConcurrentHashMap<String, Pair<String?, String>>()
     private val knownMeta = ConcurrentHashMap<String, Triple<String, String?, String?>>()
+    private val knownDbProps = ConcurrentHashMap<String, Triple<String, String, String>>()
+    private val knownDbCells = ConcurrentHashMap<Pair<String, String>, String>()
     private val pagesWaitingForAsset = ConcurrentHashMap<String, MutableSet<String>>()
     private val blocksWaitingForAsset = ConcurrentHashMap<String, MutableSet<String>>()
     private val applyingRemote = object : ThreadLocal<AtomicInteger>() {
@@ -212,6 +246,17 @@ class CrdtWorkspaceBridge(
                     emitMetaIfChanged(b.id, "title", meta?.title)
                     emitMetaIfChanged(b.id, "icon", safeIcon)
                     emitMetaIfChanged(b.id, "cover", safeCover)
+                    if (b.type == BlockType.DATABASE) {
+                        syncDatabasePropertiesToCrdt(sectionPageId, b.id, profile!!)
+                    } else if (b.type == BlockType.PAGE) {
+                        val bParent = b.parentId
+                        if (!bParent.isNullOrBlank()) {
+                            val parentBlock = db.getBlock(bParent)
+                            if (parentBlock?.type == BlockType.DATABASE) {
+                                syncDatabaseRowCellsToCrdt(sectionPageId, b.id, profile!!)
+                            }
+                        }
+                    }
                 }
             } else {
                 val plain = b.plainText
@@ -311,6 +356,80 @@ class CrdtWorkspaceBridge(
                     coordinator.syncTextDelta(sectionId, pageId, b.id, oldText, newText)
                 }
             }
+
+            if (b.type == BlockType.DATABASE) {
+                syncDatabasePropertiesToCrdt(sectionId, b.id, profile)
+            } else if (b.type == BlockType.PAGE) {
+                val bParent = b.parentId
+                if (!bParent.isNullOrBlank()) {
+                    val parentBlock = db.getBlock(bParent)
+                    if (parentBlock?.type == BlockType.DATABASE) {
+                        syncDatabaseRowCellsToCrdt(sectionId, b.id, profile)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun syncDatabasePropertiesToCrdt(sectionId: String, databaseId: String, profile: UserProfile) {
+        val props = db.getDbProperties(databaseId)
+        for (p in props) {
+            val cur = Triple(p.name, p.type.wireName, p.configJson)
+            if (knownDbProps[p.id] != cur) {
+                knownDbProps[p.id] = cur
+                coordinator.crdt.createDatabasePropertyUpsert(
+                    sectionPageId = sectionId,
+                    databaseId = databaseId,
+                    propertyId = p.id,
+                    propertyName = p.name,
+                    propertyType = p.type.wireName,
+                    configJson = p.configJson,
+                    authorId = profile.id,
+                    authorName = profile.displayName,
+                    authorDomainAccount = profile.domainAccount,
+                    authorPublicKey = profile.publicKeyBase64
+                )
+            }
+        }
+    }
+
+    private fun syncDatabaseRowCellsToCrdt(sectionId: String, rowPageId: String, profile: UserProfile) {
+        val rows = db.driver.query(
+            "SELECT property_id, value FROM db_values WHERE page_id = ?",
+            arrayOf(rowPageId)
+        ) { r -> (r.getString(0) ?: "") to (r.getString(1) ?: "") }
+        for ((propId, valJson) in rows) {
+            if (propId.isEmpty()) continue
+            val key = rowPageId to propId
+            if (knownDbCells[key] != valJson) {
+                knownDbCells[key] = valJson
+                coordinator.crdt.createDatabaseCellSet(
+                    sectionId, rowPageId, propId, valJson,
+                    profile.id, profile.displayName, profile.domainAccount, profile.publicKeyBase64
+                )
+            }
+        }
+    }
+
+    fun onLocalDbPropertyChanged(databaseId: String, propertyId: String, name: String, type: String, configJson: String) {
+        if (disposed.get() || applyingRemote.get().get() > 0 || !coordinator.isAuthenticatedProfile) return
+        val profile = profileProvider() ?: return
+        synchronized(gate) {
+            val sectionId = coordinator.isSectionSharedOrRemote(databaseId) ?: return
+            val cur = Triple(name, type, configJson)
+            knownDbProps[propertyId] = cur
+            coordinator.crdt.createDatabasePropertyUpsert(
+                sectionPageId = sectionId,
+                databaseId = databaseId,
+                propertyId = propertyId,
+                propertyName = name,
+                propertyType = type,
+                configJson = configJson,
+                authorId = profile.id,
+                authorName = profile.displayName,
+                authorDomainAccount = profile.domainAccount,
+                authorPublicKey = profile.publicKeyBase64
+            )
         }
     }
 
@@ -323,6 +442,7 @@ class CrdtWorkspaceBridge(
             val sectionId = coordinator.isSectionSharedOrRemote(rowPageId)
                 ?: coordinator.isSectionSharedOrRemote(ownerId)
                 ?: return
+            knownDbCells[rowPageId to propertyId] = valueJson
             coordinator.crdt.createDatabaseCellSet(
                 sectionId, rowPageId, propertyId, valueJson,
                 profile.id, profile.displayName, profile.domainAccount, profile.publicKeyBase64
@@ -356,6 +476,7 @@ class CrdtWorkspaceBridge(
                     sectionId, pageId, "title", meta.title,
                     profile.id, profile.displayName, profile.domainAccount, profile.publicKeyBase64
                 )
+                coordinator.updateSectionOrPageTitle(pageId, meta.title)
             }
             if (prev?.second != safeIcon) {
                 coordinator.crdt.createPageMetaUpdate(
@@ -381,9 +502,24 @@ class CrdtWorkspaceBridge(
             try {
                 val now = System.currentTimeMillis()
                 val remoteProps = """{"p2p_remote":"${tree.sectionPageId}"}"""
+                // Topologically order pages (parents before children) so self-referencing parent_id FK never fails
+                val byId = tree.pages.associateBy { it.pageId }
+                val orderedPages = ArrayList<RemotePageNode>(tree.pages.size)
+                val visited = HashSet<String>(tree.pages.size)
+                fun visitPage(node: RemotePageNode) {
+                    if (!visited.add(node.pageId)) return
+                    val parentId = node.parentPageId
+                    if (!parentId.isNullOrEmpty()) {
+                        byId[parentId]?.let { visitPage(it) }
+                    }
+                    orderedPages.add(node)
+                }
+                tree.pages.forEach { visitPage(it) }
+
                 db.driver.inTransaction {
-                    for (p in tree.pages) {
+                    for (p in orderedPages) {
                         val blockType = if (p.isDatabase) BlockType.DATABASE.wireName else BlockType.PAGE.wireName
+                        val validParent = p.parentPageId?.takeIf { it.isNotEmpty() && byId.containsKey(it) }
                         db.driver.exec(
                             """
                             INSERT INTO blocks(id, type, parent_id, page_id, sort_key, content, props, created_at, updated_at, deleted_at, deleted_root)
@@ -398,8 +534,8 @@ class CrdtWorkspaceBridge(
                             arrayOf(
                                 p.pageId,
                                 blockType,
-                                p.parentPageId,
-                                p.parentPageId,
+                                validParent,
+                                validParent,
                                 p.sortKey.ifEmpty { "a0" },
                                 remoteProps,
                                 now,
@@ -436,7 +572,14 @@ class CrdtWorkspaceBridge(
 
     private fun onSectionDisconnected(sectionPageId: String) {
         if (disposed.get() || sectionPageId.isBlank()) return
+        if (!coordinator.isSectionShared(sectionPageId) && !coordinator.hasActiveRemoteSectionOrSession(sectionPageId)) {
+            coordinator.crdt.forgetSection(sectionPageId)
+        }
         synchronized(gate) {
+            // Guard against a fast reconnect race before cleanup runs
+            if (coordinator.isSectionShared(sectionPageId) || coordinator.hasActiveRemoteSectionOrSession(sectionPageId)) {
+                return
+            }
             applyingRemote.get().incrementAndGet()
             try {
                 val marker = """"p2p_remote":"$sectionPageId""""
@@ -444,21 +587,63 @@ class CrdtWorkspaceBridge(
                     "SELECT id FROM blocks WHERE props LIKE ?",
                     arrayOf("%$marker%")
                 ) { it.getString(0) ?: "" }.filter { it.isNotEmpty() }
-                if (remoteRoots.isEmpty()) return
+                if (remoteRoots.isEmpty()) {
+                    coordinator.crdt.forgetSection(sectionPageId)
+                    return
+                }
 
-                val allToRemove = linkedSetOf<String>()
+                val seen = linkedSetOf<String>()
                 fun collect(id: String) {
-                    if (!allToRemove.add(id)) return
+                    if (!seen.add(id)) return
                     db.driver.query("SELECT id FROM blocks WHERE parent_id = ?", arrayOf(id)) {
                         it.getString(0) ?: ""
                     }.filter { it.isNotEmpty() }.forEach { collect(it) }
                 }
                 remoteRoots.forEach { collect(it) }
 
-                // Delete leaf-first so self-referencing blocks.parent_id FK never fails
-                val orderedDelete = allToRemove.toList().reversed()
+                // Strict topological bottom-up (leaves before parents) delete order via Kahn's algorithm
+                // so self-referencing blocks.parent_id FK never fails regardless of scan/UUID order.
+                val parentOf = HashMap<String, String?>(seen.size)
+                val childCount = HashMap<String, Int>(seen.size)
+                for (id in seen) childCount[id] = 0
+
+                for (id in seen) {
+                    val par = db.driver.scalarString("SELECT parent_id FROM blocks WHERE id = ?", arrayOf(id))
+                    parentOf[id] = par
+                    if (par != null && childCount.containsKey(par)) {
+                        childCount[par] = (childCount[par] ?: 0) + 1
+                    }
+                }
+
+                val orderedLeavesFirst = ArrayList<String>(seen.size)
+                val ready = ArrayDeque<String>()
+                for ((id, deg) in childCount) {
+                    if (deg == 0) ready.addLast(id)
+                }
+                while (ready.isNotEmpty()) {
+                    val leaf = ready.removeFirst()
+                    orderedLeavesFirst.add(leaf)
+                    val par = parentOf[leaf]
+                    if (par != null && childCount.containsKey(par)) {
+                        val rem = (childCount[par] ?: 1) - 1
+                        childCount[par] = rem
+                        if (rem == 0) ready.addLast(par)
+                    }
+                }
+                val hasCycleRemainder = orderedLeavesFirst.size < seen.size
+                if (hasCycleRemainder) {
+                    for (id in seen) {
+                        if (!orderedLeavesFirst.contains(id)) orderedLeavesFirst.add(id)
+                    }
+                }
+
                 db.driver.inTransaction {
-                    for (id in orderedDelete) {
+                    if (hasCycleRemainder) {
+                        for (id in orderedLeavesFirst) {
+                            db.driver.exec("UPDATE blocks SET parent_id = NULL WHERE id = ?", arrayOf(id))
+                        }
+                    }
+                    for (id in orderedLeavesFirst) {
                         db.driver.exec("DELETE FROM search WHERE block_id = ?", arrayOf(id))
                         db.driver.exec("DELETE FROM blocks WHERE id = ?", arrayOf(id))
                         knownType.remove(id)
@@ -468,6 +653,17 @@ class CrdtWorkspaceBridge(
                         knownMeta.remove(id)
                     }
                 }
+
+                for (key in knownDbCells.keys.toList()) {
+                    if (seen.contains(key.first)) knownDbCells.remove(key)
+                }
+                for ((_, waitingPages) in pagesWaitingForAsset) {
+                    waitingPages.removeAll(seen)
+                }
+                for ((_, waitingBlocks) in blocksWaitingForAsset) {
+                    waitingBlocks.removeAll(seen)
+                }
+                coordinator.crdt.forgetSection(sectionPageId)
             } finally {
                 applyingRemote.get().decrementAndGet()
             }
@@ -533,6 +729,10 @@ class CrdtWorkspaceBridge(
         val now = if (op.timestampUtcMs > 0) op.timestampUtcMs else System.currentTimeMillis()
         when (op.kind) {
             CrdtOpKind.BLOCK_INSERT -> {
+                if (!op.propsJson.isNullOrBlank() && !isValidPropsJson(op.propsJson)) {
+                    P2PLog.w("Rejected incoming CRDT BlockInsert with malformed PropsJson for block=${op.blockId} page=${op.pageId}")
+                    return
+                }
                 val converged = coordinator.crdt.getBlock(op.blockId) ?: return
                 ensureRemotePagePlaceholder(op.sectionPageId, op.pageId, now)
                 val effectiveParent = converged.parentId ?: op.pageId
@@ -541,18 +741,21 @@ class CrdtWorkspaceBridge(
                 }
 
                 val bType = converged.blockType
-                val propsJson = converged.propsJson
+                val propsJson = sanitizePropsJson(converged.propsJson, "CRDT BlockInsert block=${op.blockId}")
                 val sortKey = converged.sortKey
+                val crdtText = coordinator.crdt.getBlockText(op.blockId)
+                val contentJson = if (crdtText.isEmpty()) "[]" else json.encodeToString(listOf(RichTextSpan(crdtText)))
                 val deletedAtVal: Long? = if (converged.isDeleted) now else null
                 val deletedRootVal = if (converged.isDeleted) 1 else 0
                 db.driver.exec(
                     """
                     INSERT INTO blocks(id, type, parent_id, page_id, sort_key, content, props, created_at, updated_at, deleted_at, deleted_root)
-                    VALUES(?, ?, ?, ?, ?, '[]', ?, ?, ?, ?, ?)
+                    VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(id) DO UPDATE SET
                         type=excluded.type,
                         parent_id=excluded.parent_id,
                         sort_key=excluded.sort_key,
+                        content=CASE WHEN excluded.content <> '[]' THEN excluded.content ELSE blocks.content END,
                         props=excluded.props,
                         deleted_at=excluded.deleted_at,
                         deleted_root=excluded.deleted_root,
@@ -564,6 +767,7 @@ class CrdtWorkspaceBridge(
                         effectiveParent.ifBlank { null },
                         op.pageId.ifBlank { null },
                         sortKey,
+                        contentJson,
                         propsJson,
                         now,
                         now,
@@ -582,7 +786,7 @@ class CrdtWorkspaceBridge(
                     knownType[op.blockId] = bType
                     knownProps[op.blockId] = propsJson
                     knownPosition[op.blockId] = effectiveParent.ifBlank { null } to sortKey
-                    knownText.putIfAbsent(op.blockId, "")
+                    knownText[op.blockId] = crdtText
                 }
                 insertRemoteRevision(op, RevisionAction.CREATED, null, bType)
 
@@ -607,6 +811,14 @@ class CrdtWorkspaceBridge(
             }
             CrdtOpKind.BLOCK_MOVE -> {
                 val converged = coordinator.crdt.getBlock(op.blockId) ?: return
+                val targetParent = converged.parentId
+                if (!targetParent.isNullOrBlank()) {
+                    if (targetParent == op.pageId) {
+                        ensureRemotePagePlaceholder(op.sectionPageId, op.pageId, now)
+                    } else {
+                        ensureRemoteBlockPlaceholder(targetParent, op.pageId, now)
+                    }
+                }
                 db.driver.exec(
                     "UPDATE blocks SET parent_id = ?, sort_key = ?, updated_at = ? WHERE id = ?",
                     arrayOf(converged.parentId, converged.sortKey, now, op.blockId)
@@ -650,35 +862,68 @@ class CrdtWorkspaceBridge(
                 if (col != null) {
                     val convergedMeta = coordinator.crdt.getPageMeta(op.pageId, col)
                     val effectiveVal = if (convergedMeta != null) convergedMeta.first else op.metaValue
+                    val dbVal = if (col == "title") (effectiveVal ?: "") else effectiveVal
                     ensureRemotePagePlaceholder(op.sectionPageId, op.pageId, now)
                     db.driver.exec(
                         "UPDATE pages SET $col = ? WHERE id = ?",
-                        arrayOf(effectiveVal, op.pageId)
+                        arrayOf(dbVal, op.pageId)
                     )
                     val prev = knownMeta[op.pageId] ?: Triple("", null, null)
                     knownMeta[op.pageId] = when (col) {
-                        "title" -> Triple(effectiveVal ?: "", prev.second, prev.third)
-                        "icon" -> Triple(prev.first, effectiveVal, prev.third)
-                        "cover" -> Triple(prev.first, prev.second, effectiveVal)
+                        "title" -> Triple(dbVal ?: "", prev.second, prev.third)
+                        "icon" -> Triple(prev.first, dbVal, prev.third)
+                        "cover" -> Triple(prev.first, prev.second, dbVal)
                         else -> prev
                     }
-                    insertRemoteRevision(op, RevisionAction.PROPERTY_CHANGED, col, effectiveVal)
+                    if (col == "title") {
+                        coordinator.updateSectionOrPageTitle(op.pageId, dbVal ?: "")
+                    }
+                    insertRemoteRevision(op, RevisionAction.PROPERTY_CHANGED, col, dbVal)
 
-                    for (hash in extractAssetHashes(effectiveVal)) {
+                    for (hash in extractAssetHashes(dbVal)) {
                         if (!hasLocalAsset(hash)) {
                             missingAssets.add(MissingAssetRef(op.sectionPageId, hash, op.pageId, null))
                         }
                     }
                 }
             }
+            CrdtOpKind.DATABASE_PROPERTY_UPSERT -> {
+                val propId = op.propertyId?.takeIf { it.isNotBlank() } ?: return
+                if (op.pageId.isBlank()) return
+                val convergedProp = coordinator.crdt.getDatabaseProperty(propId)
+                val propName = convergedProp?.name ?: op.propertyName ?: ""
+                val propType = convergedProp?.type ?: op.propertyType ?: "text"
+                val rawConfig = convergedProp?.configJson ?: op.propertyConfigJson ?: "{}"
+                val propConfig = sanitizePropsJson(rawConfig, "CRDT DatabasePropertyUpsert prop=$propId")
+                ensureRemotePagePlaceholder(op.sectionPageId, op.pageId, now)
+                db.driver.exec(
+                    """
+                    INSERT INTO db_properties(id, database_id, name, type, config, sort_key)
+                    VALUES(?, ?, ?, ?, ?, 'a0')
+                    ON CONFLICT(id) DO UPDATE SET name=excluded.name, type=excluded.type, config=excluded.config
+                    """.trimIndent(),
+                    arrayOf(propId, op.pageId, propName, propType, propConfig)
+                )
+                knownDbProps[propId] = Triple(propName, propType, propConfig)
+                insertRemoteRevision(op, RevisionAction.PROPERTY_CHANGED, propId, propName)
+            }
             CrdtOpKind.DATABASE_CELL_SET -> {
-                val propId = op.propertyId ?: return
+                val propId = op.propertyId?.takeIf { it.isNotBlank() } ?: return
+                if (op.pageId.isBlank()) return
+                // Guard FK constraints so out-of-order DatabaseCellSet never aborts the whole batch transaction
+                val propExists = db.driver.scalarLong(
+                    "SELECT 1 FROM db_properties WHERE id = ? LIMIT 1",
+                    arrayOf(propId)
+                ) != null
+                if (!propExists) return
+                ensureRemotePagePlaceholder(op.sectionPageId, op.pageId, now)
                 val convergedCell = coordinator.crdt.getDbCell(op.pageId, propId)
                 val effectiveVal = convergedCell?.valueJson ?: op.cellValueJson ?: ""
                 db.driver.exec(
                     "INSERT OR REPLACE INTO db_values(page_id, property_id, value) VALUES(?, ?, ?)",
                     arrayOf(op.pageId, propId, effectiveVal)
                 )
+                knownDbCells[op.pageId to propId] = effectiveVal
                 insertRemoteRevision(op, RevisionAction.PROPERTY_CHANGED, propId, effectiveVal)
             }
             CrdtOpKind.COMMENT_ADD -> {

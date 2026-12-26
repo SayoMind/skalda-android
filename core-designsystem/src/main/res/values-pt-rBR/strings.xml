@@ -170,6 +170,7 @@
     <string name="p2p_profile_name_label">Seu nome</string>
     <string name="p2p_continue">Continuar</string>
     <string name="p2p_invite_sent_fmt">Convite enviado para %1$s</string>
+    <string name="p2p_invite_declined_fmt">%1$s recusou o convite</string>
     <string name="p2p_connected_to_fmt">Conectado a %1$s</string>
     <string name="p2p_connect_failed_vpn">Não foi possível conectar. A VPN pode estar bloqueando a rede Wi-Fi local.</string>
     <string name="p2p_connect_failed_lan">Dispositivo inacessível no Wi-Fi. Verifique se ambos estão na mesma rede.</string>

@@ -194,7 +194,83 @@ object P2PNetworkInterfaceHelper {
         return filterAndRankCandidates(collectRawSystemInterfaces())
     }
 
+    fun getAllActiveLanIps(): List<String> =
+        getActiveLanEndpoints().map { it.ip }.filter { it != "127.0.0.1" }.distinct()
+
     fun getPrimaryLanIp(): String = getActiveLanEndpoints().first().ip
+
+    fun isLikelyTunnelSubnet(ip: String): Boolean {
+        val parts = ip.split('.')
+        if (parts.size != 4) return false
+        val b0 = parts[0].toIntOrNull() ?: return false
+        val b1 = parts[1].toIntOrNull() ?: return false
+        if (b0 == 100 && (b1 and 0xC0) == 64) return true // 100.64.0.0/10 CGNAT/VPN
+        if (b0 == 198 && (b1 == 18 || b1 == 19)) return true // 198.18.0.0/15 TUN fake-IP
+        return false
+    }
+
+    /**
+     * Orders candidate remote hosts so addresses on the same /24 LAN subnet as our active physical
+     * interfaces are tried first, matching Windows `P2PNetworkInterfaceHelper.OrderCandidateHostsForLan`.
+     */
+    fun orderCandidateHostsForLan(
+        candidateHosts: Iterable<String?>,
+        localLanIps: Iterable<String>? = null
+    ): List<String> {
+        val localList = (localLanIps ?: getAllActiveLanIps())
+            .filter { it.isNotBlank() && it != "127.0.0.1" }
+        val localPrefixes24 = localList.mapNotNull { subnet24Prefix(it) }.toSet()
+        val localPrefixes16 = localList.mapNotNull { subnet16Prefix(it) }.toSet()
+
+        fun score(host: String): Int {
+            if (host == "127.0.0.1" || host.equals("localhost", ignoreCase = true)) return 1
+            val parts = host.split('.')
+            if (parts.size != 4) return 50
+            val b0 = parts[0].toIntOrNull() ?: return 50
+            val b1 = parts[1].toIntOrNull() ?: return 50
+            if (parts[2].toIntOrNull() == null || parts[3].toIntOrNull() == null) return 50
+            if (host == "0.0.0.0") return 999
+            if (isLikelyTunnelSubnet(host)) return 80
+            val p24 = subnet24Prefix(host)
+            if (p24 != null && localPrefixes24.contains(p24)) return 0
+            val p16 = subnet16Prefix(host)
+            if (p16 != null && localPrefixes16.contains(p16)) return 10
+            if (b0 == 192 && b1 == 168) return 20
+            if (b0 == 172 && b1 in 16..31) return 25
+            if (b0 == 10) return 35
+            return 60
+        }
+
+        val seen = LinkedHashSet<String>()
+        val deduped = mutableListOf<String>()
+        for (raw in candidateHosts) {
+            val h = raw?.trim().orEmpty()
+            if (h.isEmpty() || h == "0.0.0.0") continue
+            if (seen.add(h.lowercase())) deduped.add(h)
+        }
+        return deduped.sortedBy { score(it) }
+    }
+
+    fun pickBestLocalIpForTarget(targetHost: String): String {
+        if (targetHost == "127.0.0.1" || targetHost.equals("localhost", ignoreCase = true)) return "127.0.0.1"
+        val localIps = getAllActiveLanIps()
+        if (localIps.isEmpty()) return getPrimaryLanIp()
+        val target24 = subnet24Prefix(targetHost)
+        if (target24 != null) {
+            localIps.firstOrNull { subnet24Prefix(it) == target24 }?.let { return it }
+        }
+        return localIps.first()
+    }
+
+    private fun subnet24Prefix(ip: String): String? {
+        val parts = ip.split('.')
+        return if (parts.size == 4) "${parts[0]}.${parts[1]}.${parts[2]}" else null
+    }
+
+    private fun subnet16Prefix(ip: String): String? {
+        val parts = ip.split('.')
+        return if (parts.size == 4) "${parts[0]}.${parts[1]}" else null
+    }
 
     fun findLanNetworkInterface(preferredIp: String? = null): NetworkInterface? = runCatching {
         val targetIp = preferredIp ?: getPrimaryLanIp()

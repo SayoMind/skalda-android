@@ -170,6 +170,7 @@
     <string name="p2p_profile_name_label">الاسم</string>
     <string name="p2p_continue">متابعة</string>
     <string name="p2p_invite_sent_fmt">تم إرسال الدعوة إلى %1$s</string>
+    <string name="p2p_invite_declined_fmt">رفض %1$s الدعوة</string>
     <string name="p2p_connected_to_fmt">تم الاتصال بـ %1$s</string>
     <string name="p2p_connect_failed_vpn">تعذر الوصول للجهاز. قد يمنع VPN الاتصال عبر الشبكة المحلية.</string>
     <string name="p2p_connect_failed_lan">الجهاز غير متاح على الشبكة المحلية. تأكد من الاتصال بنفس شبكة Wi-Fi.</string>

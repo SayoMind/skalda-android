@@ -170,6 +170,7 @@
     <string name="p2p_profile_name_label">Ваше имя</string>
     <string name="p2p_continue">Продолжить</string>
     <string name="p2p_invite_sent_fmt">Приглашение отправлено: %1$s</string>
+    <string name="p2p_invite_declined_fmt">%1$s отклонил(а) приглашение</string>
     <string name="p2p_connected_to_fmt">Подключено: %1$s</string>
     <string name="p2p_connect_failed_vpn">Не удалось подключиться: VPN может блокировать локальную сеть Wi-Fi.</string>
     <string name="p2p_connect_failed_lan">Устройство недоступно по Wi-Fi. Проверьте, что оба устройства в одной сети.</string>

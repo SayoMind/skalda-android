@@ -170,6 +170,7 @@
     <string name="p2p_profile_name_label">表示名</string>
     <string name="p2p_continue">続行</string>
     <string name="p2p_invite_sent_fmt">%1$s に招待を送信しました</string>
+    <string name="p2p_invite_declined_fmt">%1$s が招待を辞退しました</string>
     <string name="p2p_connected_to_fmt">%1$s に接続しました</string>
     <string name="p2p_connect_failed_vpn">接続できませんでした。VPN がローカル Wi-Fi 通信を遮断している可能性があります。</string>
     <string name="p2p_connect_failed_lan">ローカル Wi-Fi で端末が見つかりません。同じネットワークに接続されているか確認してください。</string>

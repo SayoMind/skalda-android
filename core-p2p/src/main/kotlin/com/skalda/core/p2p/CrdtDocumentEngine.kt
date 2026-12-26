@@ -196,6 +196,7 @@ class RgaTextBuffer {
 }
 
 class CrdtBlockState(val blockId: String) {
+    var sectionPageId: String = ""
     var pageId: String = ""
     var parentId: String? = null
     var sortKey: String = "a0"
@@ -273,8 +274,71 @@ class CrdtDocumentEngine(private val localPeerId: String) {
     fun getPageMeta(pageId: String, metaKey: String): Pair<String?, CrdtOpId>? =
         synchronized(gate) { pageMeta[pageId to metaKey] }
 
+    fun getDatabaseProperty(propertyId: String): CrdtDbPropertyState? =
+        synchronized(gate) { dbProperties[propertyId] }
+
     fun getDbCell(pageId: String, propertyId: String): CrdtDbCellState? =
         synchronized(gate) { dbCells[pageId to propertyId] }
+
+    /**
+     * Clears all CRDT operations, deduplication history (`seenOpIds`), and in-memory state
+     * belonging to `sectionPageId` so a subsequent reconnect and `CrdtSnapshotResponse`
+     * fully restores all blocks and metadata instead of dropping them as duplicates.
+     * Matches Windows `CrdtDocumentEngine.ForgetSection`.
+     */
+    fun forgetSection(sectionPageId: String) {
+        if (sectionPageId.isBlank()) return
+        synchronized(gate) {
+            val pageIds = hashSetOf(sectionPageId)
+            val blockIds = HashSet<String>()
+            val propIds = HashSet<String>()
+            val commentIds = HashSet<String>()
+
+            for (i in log.lastIndex downTo 0) {
+                val op = log[i]
+                if (op.sectionPageId != sectionPageId) continue
+                seenOpIds.remove(op.id)
+                if (op.pageId.isNotEmpty()) pageIds.add(op.pageId)
+                if (op.blockId.isNotEmpty()) blockIds.add(op.blockId)
+                if (!op.propertyId.isNullOrEmpty()) propIds.add(op.propertyId)
+                if (!op.commentId.isNullOrEmpty()) commentIds.add(op.commentId)
+                log.removeAt(i)
+            }
+
+            for (key in blocks.keys.toList()) {
+                val b = blocks[key] ?: continue
+                if (b.sectionPageId == sectionPageId || blockIds.contains(key) || pageIds.contains(b.pageId)) {
+                    blocks.remove(key)
+                }
+            }
+
+            for (key in pageMeta.keys.toList()) {
+                if (pageIds.contains(key.first)) {
+                    pageMeta.remove(key)
+                }
+            }
+
+            for (key in dbProperties.keys.toList()) {
+                val p = dbProperties[key] ?: continue
+                if (propIds.contains(key) || pageIds.contains(p.databaseId)) {
+                    dbProperties.remove(key)
+                }
+            }
+
+            for (key in dbCells.keys.toList()) {
+                if (pageIds.contains(key.first) || propIds.contains(key.second)) {
+                    dbCells.remove(key)
+                }
+            }
+
+            for (key in comments.keys.toList()) {
+                val c = comments[key] ?: continue
+                if (commentIds.contains(key) || pageIds.contains(c.pageId)) {
+                    comments.remove(key)
+                }
+            }
+        }
+    }
 
     fun nextOpId(): CrdtOpId = synchronized(gate) {
         lamport++
@@ -459,7 +523,7 @@ class CrdtDocumentEngine(private val localPeerId: String) {
         if (text.isEmpty()) return emptyList()
         val generated = mutableListOf<CrdtOperation>()
         synchronized(gate) {
-            val block = getOrCreateBlock(pageId, blockId)
+            val block = getOrCreateBlock(sectionPageId, pageId, blockId)
             var anchor = if (visibleIndex <= 0) null else block.text.getOpIdAtVisibleIndex(visibleIndex - 1)
             val caretRef = intArrayOf(visibleIndex)
             for (ch in text) {
@@ -502,7 +566,7 @@ class CrdtDocumentEngine(private val localPeerId: String) {
         if (length <= 0) return emptyList()
         val generated = mutableListOf<CrdtOperation>()
         synchronized(gate) {
-            val block = getOrCreateBlock(pageId, blockId)
+            val block = getOrCreateBlock(sectionPageId, pageId, blockId)
             val caretRef = intArrayOf(visibleIndex)
             for (i in 0 until length) {
                 val target = block.text.getOpIdAtVisibleIndex(visibleIndex) ?: break
@@ -527,6 +591,42 @@ class CrdtDocumentEngine(private val localPeerId: String) {
         }
         if (generated.isNotEmpty()) onLocalOperationsGenerated?.invoke(generated)
         return generated
+    }
+
+    fun createDatabasePropertyUpsert(
+        sectionPageId: String,
+        databaseId: String,
+        propertyId: String,
+        propertyName: String,
+        propertyType: String,
+        configJson: String,
+        authorId: String,
+        authorName: String,
+        authorDomainAccount: String? = null,
+        authorPublicKey: String? = null
+    ): CrdtOperation {
+        val op = synchronized(gate) {
+            val id = nextOpId()
+            CrdtOperation(
+                id = id,
+                kind = CrdtOpKind.DATABASE_PROPERTY_UPSERT,
+                sectionPageId = sectionPageId,
+                pageId = databaseId,
+                blockId = databaseId,
+                authorId = authorId,
+                authorName = authorName,
+                authorDomainAccount = authorDomainAccount,
+                authorPublicKey = authorPublicKey,
+                timestampUtcMs = System.currentTimeMillis(),
+                propertyId = propertyId,
+                propertyName = propertyName,
+                propertyType = propertyType,
+                propertyConfigJson = configJson,
+                vectorClock = vectorClock.snapshot()
+            ).also { applyOperation(it, isRemote = false) }
+        }
+        onLocalOperationsGenerated?.invoke(listOf(op))
+        return op
     }
 
     fun createDatabaseCellSet(
@@ -631,22 +731,28 @@ class CrdtDocumentEngine(private val localPeerId: String) {
 
             when (op.kind) {
                 CrdtOpKind.BLOCK_INSERT -> {
-                    val b = getOrCreateBlock(op.pageId, op.blockId)
+                    val b = getOrCreateBlock(op.sectionPageId, op.pageId, op.blockId)
                     if (op.id >= b.insertClock) {
                         b.pageId = op.pageId
-                        b.parentId = op.parentId
-                        b.sortKey = op.sortKey ?: b.sortKey
-                        b.blockType = op.blockType ?: b.blockType
                         b.propsJson = op.propsJson ?: b.propsJson
                         b.insertClock = op.id
-                        b.moveClock = op.id
-                        b.typeClock = op.id
                         if (op.id > b.deleteClock) b.isDeleted = false
+                    }
+                    // Independent LWW registers for position and block type so concurrent
+                    // BlockInsert (e.g. props/checkbox update) never rolls back newer BlockMove/BlockTypeChange
+                    if (op.id >= b.moveClock) {
+                        b.parentId = op.parentId
+                        b.sortKey = op.sortKey ?: b.sortKey
+                        b.moveClock = op.id
+                    }
+                    if (op.id >= b.typeClock && op.blockType != null) {
+                        b.blockType = op.blockType
+                        b.typeClock = op.id
                     }
                     revision = makeRevision(op, RevisionAction.CREATED, null, b.blockType)
                 }
                 CrdtOpKind.BLOCK_MOVE -> {
-                    val b = getOrCreateBlock(op.pageId, op.blockId)
+                    val b = getOrCreateBlock(op.sectionPageId, op.pageId, op.blockId)
                     if (op.id >= b.moveClock) {
                         b.parentId = op.parentId
                         b.sortKey = op.sortKey ?: b.sortKey
@@ -655,7 +761,7 @@ class CrdtDocumentEngine(private val localPeerId: String) {
                     revision = makeRevision(op, RevisionAction.MOVED, null, b.sortKey)
                 }
                 CrdtOpKind.BLOCK_DELETE -> {
-                    val b = getOrCreateBlock(op.pageId, op.blockId)
+                    val b = getOrCreateBlock(op.sectionPageId, op.pageId, op.blockId)
                     if (op.id >= b.deleteClock) {
                         b.isDeleted = true
                         b.deleteClock = op.id
@@ -663,7 +769,7 @@ class CrdtDocumentEngine(private val localPeerId: String) {
                     revision = makeRevision(op, RevisionAction.DELETED, null, null)
                 }
                 CrdtOpKind.BLOCK_TYPE_CHANGE -> {
-                    val b = getOrCreateBlock(op.pageId, op.blockId)
+                    val b = getOrCreateBlock(op.sectionPageId, op.pageId, op.blockId)
                     val prev = b.blockType
                     if (op.id >= b.typeClock && op.blockType != null) {
                         b.blockType = op.blockType
@@ -672,7 +778,7 @@ class CrdtDocumentEngine(private val localPeerId: String) {
                     revision = makeRevision(op, RevisionAction.UPDATED, prev, b.blockType)
                 }
                 CrdtOpKind.TEXT_INSERT -> {
-                    val b = getOrCreateBlock(op.pageId, op.blockId)
+                    val b = getOrCreateBlock(op.sectionPageId, op.pageId, op.blockId)
                     val prevText = b.text.getText()
                     val textVal = op.textValue
                     if (!textVal.isNullOrEmpty()) {
@@ -686,7 +792,7 @@ class CrdtDocumentEngine(private val localPeerId: String) {
                     revision = makeRevision(op, RevisionAction.UPDATED, prevText, b.text.getText())
                 }
                 CrdtOpKind.TEXT_DELETE -> {
-                    val b = getOrCreateBlock(op.pageId, op.blockId)
+                    val b = getOrCreateBlock(op.sectionPageId, op.pageId, op.blockId)
                     val prevText = b.text.getText()
                     val target = op.targetOpId
                     if (target != null) {
@@ -761,8 +867,20 @@ class CrdtDocumentEngine(private val localPeerId: String) {
         return true
     }
 
-    private fun getOrCreateBlock(pageId: String, blockId: String): CrdtBlockState =
-        blocks.getOrPut(blockId) { CrdtBlockState(blockId).also { it.pageId = pageId } }
+    private fun getOrCreateBlock(sectionPageId: String, pageId: String, blockId: String): CrdtBlockState {
+        val existing = blocks[blockId]
+        if (existing != null) {
+            if (existing.sectionPageId.isEmpty() && sectionPageId.isNotEmpty()) {
+                existing.sectionPageId = sectionPageId
+            }
+            return existing
+        }
+        return CrdtBlockState(blockId).also {
+            it.sectionPageId = sectionPageId
+            it.pageId = pageId
+            blocks[blockId] = it
+        }
+    }
 
     private fun makeRevision(op: CrdtOperation, action: RevisionAction, prev: String?, next: String?): RevisionEntry =
         RevisionEntry(

@@ -433,6 +433,14 @@ class MainActivity : ComponentActivity() {
                     coordinator.onShareInviteReceived = {
                         scope.launch(Dispatchers.Main) { p2pVersion++ }
                     }
+                    coordinator.onShareInviteDeclined = { ev ->
+                        scope.launch(Dispatchers.Main) {
+                            val msg = ctx.getString(DsR.string.p2p_invite_declined_fmt, ev.peer.displayName)
+                            p2pStatusSubtitle = msg
+                            p2pVersion++
+                            Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
+                        }
+                    }
                     coordinator.onKickedFromHost = { _, _ ->
                         scope.launch(Dispatchers.Main) {
                             p2pVersion++
@@ -842,7 +850,10 @@ class MainActivity : ComponentActivity() {
                                         ctx.getString(DsR.string.untitled)
                                     ),
                                     accessLevel = access,
-                                    localHostIpOverride = networkSnapshot.primaryIp
+                                    localHostIpOverride = networkSnapshot.primaryIp,
+                                    includeSubpages = includeBranch,
+                                    expectedPeerFingerprint = peer.keyFingerprint.takeIf { it.isNotBlank() },
+                                    targetCandidateHosts = peer.candidateHosts
                                 )
                             }.onSuccess { remoteId ->
                                 withContext(Dispatchers.Main) {

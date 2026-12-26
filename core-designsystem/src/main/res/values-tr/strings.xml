@@ -170,6 +170,7 @@
     <string name="p2p_profile_name_label">Adınız</string>
     <string name="p2p_continue">Devam Et</string>
     <string name="p2p_invite_sent_fmt">%1$s cihazına davet gönderildi</string>
+    <string name="p2p_invite_declined_fmt">%1$s daveti reddetti</string>
     <string name="p2p_connected_to_fmt">%1$s ile bağlandı</string>
     <string name="p2p_connect_failed_vpn">Cihaza ulaşılamadı. VPN yerel Wi-Fi bağlantısını engelliyor olabilir.</string>
     <string name="p2p_connect_failed_lan">Cihaza Wi-Fi üzerinden ulaşılamıyor. İki cihazın da aynı ağda olduğunu kontrol edin.</string>

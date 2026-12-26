@@ -6,6 +6,11 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.time.Instant
 
+object P2PConstants {
+    /** Special Presence blockId emitted while a peer is focusing or editing a page's title. */
+    const val TITLE_PRESENCE_BLOCK_ID = "__title__"
+}
+
 object P2PMessageType {
     const val HANDSHAKE_HELLO = 1
     const val HANDSHAKE_CHALLENGE = 2
@@ -141,7 +146,8 @@ data class DiscoveredPeer(
     val sharedSectionIds: List<String> = emptyList(),
     val deviceName: String = "",
     val sharedSectionTitles: List<String> = emptyList(),
-    val lastSeenUtcMs: Long = System.currentTimeMillis()
+    val lastSeenUtcMs: Long = System.currentTimeMillis(),
+    val candidateHosts: List<String> = emptyList()
 )
 
 @Serializable
@@ -258,13 +264,17 @@ data class ShareInvitePayload(
     val hostPort: Int,
     val hostDisplayName: String,
     val hostDeviceName: String = "",
-    val accessLevel: Int = ShareAccessLevel.EDIT.wireValue
+    val accessLevel: Int = ShareAccessLevel.EDIT.wireValue,
+    val candidateHosts: List<String>? = null
 )
 
 @Serializable
 data class ShareInviteAckPayload(
     val inviteId: String,
-    val received: Boolean = true
+    val received: Boolean = true,
+    val accepted: Boolean? = null,
+    val status: String? = null,
+    val sectionPageId: String? = null
 )
 
 @Serializable
@@ -277,7 +287,14 @@ data class IncomingShareInvite(
     val hostPort: Int,
     val hostDeviceName: String,
     val accessLevel: ShareAccessLevel,
-    val receivedAtUtcMs: Long = System.currentTimeMillis()
+    val receivedAtUtcMs: Long = System.currentTimeMillis(),
+    val candidateHosts: List<String> = emptyList()
+)
+
+data class ShareInviteDeclinedEvent(
+    val inviteId: String,
+    val sectionPageId: String,
+    val peer: PeerIdentity
 )
 
 @Serializable

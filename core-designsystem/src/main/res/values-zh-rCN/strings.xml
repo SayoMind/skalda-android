@@ -170,6 +170,7 @@
     <string name="p2p_profile_name_label">您的名字</string>
     <string name="p2p_continue">继续</string>
     <string name="p2p_invite_sent_fmt">已向 %1$s 发送协作邀请</string>
+    <string name="p2p_invite_declined_fmt">%1$s 已拒绝邀请</string>
     <string name="p2p_connected_to_fmt">已连接到 %1$s</string>
     <string name="p2p_connect_failed_vpn">无法连接设备，VPN 可能拦截了局域网 Wi-Fi 通信。</string>
     <string name="p2p_connect_failed_lan">局域网内无法连接该设备，请确认两台设备处于同一 Wi-Fi。</string>

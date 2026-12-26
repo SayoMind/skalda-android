@@ -81,7 +81,8 @@ object P2PForkService {
             }
             for (child in db.getChildren(b.id)) {
                 if (child.deletedAt != null) continue
-                if (!includeSubpages && child.type.isPageLike && child.id != rootPageId) continue
+                val isDirectDbRow = b.type == BlockType.DATABASE && child.type == BlockType.PAGE
+                if (!includeSubpages && child.type.isPageLike && child.id != rootPageId && !isDirectDbRow) continue
                 collectBlockTree(child)
             }
         }
@@ -195,8 +196,14 @@ object P2PForkService {
                 val newParent = if (isRoot) targetParentPageId else b.parentId?.let { idMap[it] ?: targetParentPageId }
                 val newPageId = if (isRoot) targetParentPageId else b.pageId?.let { idMap[it] }
                 val sortKey = if (isRoot) rootSortKey else b.sortKey
-                val remappedContent = remapString(b.contentJson) ?: "[]"
-                val remappedProps = remapString(b.propsJson) ?: "{}"
+                val remappedContent = CrdtWorkspaceBridge.sanitizeContentJson(
+                    remapString(b.contentJson),
+                    "Fork block=${b.id}"
+                )
+                val remappedProps = CrdtWorkspaceBridge.sanitizePropsJson(
+                    remapString(b.propsJson),
+                    "Fork block=${b.id}"
+                )
 
                 db.driver.exec(
                     """

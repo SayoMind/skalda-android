@@ -586,7 +586,7 @@ fun PageEditorScreen(
                         }
 
                         Spacer(Modifier.height(14.dp))
-                        val titlePresencePeers = presenceByBlock["__title__"].orEmpty()
+                        val titlePresencePeers = presenceByBlock[P2PConstants.TITLE_PRESENCE_BLOCK_ID].orEmpty()
                         val titlePeerRgb = titlePresencePeers.firstOrNull()?.let {
                             ConceptATokens.resolvePresenceColor(it.baseColorHex, effectiveSheetRgb, isDark)
                         }
@@ -640,9 +640,9 @@ fun PageEditorScreen(
                                 if (!isReadOnly) {
                                     titleState = it
                                     lastSentTitle = it
-                                    focusedBlockId = "__title__"
+                                    focusedBlockId = P2PConstants.TITLE_PRESENCE_BLOCK_ID
                                     onTitleChange(it)
-                                    onBlockPresenceChanged("__title__", it.length)
+                                    onBlockPresenceChanged(P2PConstants.TITLE_PRESENCE_BLOCK_ID, it.length)
                                 }
                             },
                             readOnly = isReadOnly,
@@ -668,9 +668,9 @@ fun PageEditorScreen(
                                 .onFocusChanged {
                                     isEditorTextFocused = it.isFocused
                                     if (it.isFocused) {
-                                        focusedBlockId = "__title__"
-                                        onBlockPresenceChanged("__title__", titleState.length)
-                                    } else if (focusedBlockId == "__title__") {
+                                        focusedBlockId = P2PConstants.TITLE_PRESENCE_BLOCK_ID
+                                        onBlockPresenceChanged(P2PConstants.TITLE_PRESENCE_BLOCK_ID, titleState.length)
+                                    } else if (focusedBlockId == P2PConstants.TITLE_PRESENCE_BLOCK_ID) {
                                         focusedBlockId = null
                                         onBlockPresenceChanged(null, 0)
                                     }
@@ -1509,7 +1509,9 @@ fun PageEditorScreen(
                     SkaldaPrimaryButton(
                         text = stringResource(DsR.string.common_post),
                         onClick = {
-                            val targetBlock = focusedBlockId ?: blocks.firstOrNull()?.id ?: page.id
+                            val targetBlock = focusedBlockId?.takeUnless { it == P2PConstants.TITLE_PRESENCE_BLOCK_ID }
+                                ?: blocks.firstOrNull()?.id
+                                ?: page.id
                             if (commentInput.isNotBlank()) {
                                 onAddComment(targetBlock, commentInput)
                                 commentInput = ""

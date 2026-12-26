@@ -83,7 +83,10 @@ class AssetStore(private val vaultRoot: File) {
         val ext = originalName.substringAfterLast('.', "").lowercase().let { if (it.isEmpty()) "bin" else it }
         val target = assetFile(hash, ext)
         target.parentFile?.mkdirs()
-        if (!target.exists()) {
+        if (!isValidOnDisk(target, hash, totalBytes)) {
+            if (target.exists()) {
+                target.delete()
+            }
             if (!tempFile.renameTo(target)) {
                 tempFile.copyTo(target, overwrite = true)
                 tempFile.delete()
@@ -99,6 +102,24 @@ class AssetStore(private val vaultRoot: File) {
             originalName = originalName,
             createdAt = System.currentTimeMillis()
         )
+    }
+
+    private fun isValidOnDisk(file: File, expectedHash: String, expectedSize: Long): Boolean {
+        return runCatching {
+            if (!file.exists() || !file.isFile) return false
+            if (file.length() != expectedSize) return false
+            val md = MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { inp ->
+                val buf = ByteArray(16 * 1024)
+                while (true) {
+                    val r = inp.read(buf)
+                    if (r <= 0) break
+                    md.update(buf, 0, r)
+                }
+            }
+            val actual = md.digest().joinToString("") { "%02x".format(it) }
+            actual.equals(expectedHash, ignoreCase = true)
+        }.getOrDefault(false)
     }
 
     fun assetFile(hash: String, ext: String): File {

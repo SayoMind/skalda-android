@@ -4,13 +4,18 @@ import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
+import android.util.Log
 import com.skalda.core.storage.AssetStore
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.bouncycastle.asn1.x500.X500Name
 import org.bouncycastle.asn1.x509.AlgorithmIdentifier
+import org.bouncycastle.asn1.x509.Extension
+import org.bouncycastle.asn1.x509.GeneralName
+import org.bouncycastle.asn1.x509.GeneralNames
 import org.bouncycastle.asn1.x9.X9ObjectIdentifiers
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder
 import org.bouncycastle.operator.ContentSigner
@@ -33,6 +38,44 @@ import java.util.*
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.ssl.*
+
+/**
+ * Structured P2P logger routed to `android.util.Log` (`SkaldaP2P`) on Android
+ * with a safe JVM fallback and an internal test hook for deterministic verification.
+ */
+internal object P2PLog {
+    const val TAG = "SkaldaP2P"
+
+    @Volatile
+    var testSink: ((level: String, tag: String, message: String, error: Throwable?) -> Unit)? = null
+
+    fun i(message: String) {
+        testSink?.invoke("I", TAG, message, null)
+        try {
+            Log.i(TAG, message)
+        } catch (_: RuntimeException) {
+            // Host JVM unit test without Android runtime Log implementation
+        }
+    }
+
+    fun w(message: String, error: Throwable? = null) {
+        testSink?.invoke("W", TAG, message, error)
+        try {
+            if (error != null) Log.w(TAG, message, error) else Log.w(TAG, message)
+        } catch (_: RuntimeException) {
+            System.err.println("W/$TAG: $message${error?.let { " ($it)" } ?: ""}")
+        }
+    }
+
+    fun e(message: String, error: Throwable? = null) {
+        testSink?.invoke("E", TAG, message, error)
+        try {
+            if (error != null) Log.e(TAG, message, error) else Log.e(TAG, message)
+        } catch (_: RuntimeException) {
+            System.err.println("E/$TAG: $message${error?.let { " ($it)" } ?: ""}")
+        }
+    }
+}
 
 /**
  * Dual LAN discovery combining Android `NsdManager` (`_skalda-p2p._tcp.`) AND UDP multicast mDNS
@@ -225,14 +268,21 @@ class AndroidNsdDiscovery(private val context: Context) {
         val key = canonicalFp.ifBlank { "${peer.host}:${peer.port}" }
         val existing = discoveredMap[key]
         val merged = if (existing != null) {
+            val combinedCandidates = P2PNetworkInterfaceHelper.orderCandidateHostsForLan(
+                listOf(peer.host, existing.host) + peer.candidateHosts + existing.candidateHosts
+            )
             peer.copy(
                 keyFingerprint = canonicalFp.ifBlank { existing.keyFingerprint },
                 deviceName = peer.deviceName.ifBlank { existing.deviceName },
                 sharedSectionIds = peer.sharedSectionIds.ifEmpty { existing.sharedSectionIds },
-                sharedSectionTitles = peer.sharedSectionTitles.ifEmpty { existing.sharedSectionTitles }
+                sharedSectionTitles = peer.sharedSectionTitles.ifEmpty { existing.sharedSectionTitles },
+                candidateHosts = combinedCandidates
             )
         } else {
-            peer.copy(keyFingerprint = canonicalFp)
+            val initialCandidates = P2PNetworkInterfaceHelper.orderCandidateHostsForLan(
+                listOf(peer.host) + peer.candidateHosts
+            )
+            peer.copy(keyFingerprint = canonicalFp, candidateHosts = initialCandidates)
         }
         // Remove duplicate ip:port entry if we upgraded from NSD (no fingerprint) to full mDNS (with fingerprint)
         if (merged.keyFingerprint.isNotBlank()) {
@@ -578,7 +628,7 @@ internal object EphemeralTlsCertGenerator {
         val now = System.currentTimeMillis()
         val notBefore = Date(now - 5 * 60_000L)
         val notAfter = Date(now + 7L * 24 * 3600_000L)
-        val subject = X500Name("CN=Skalda-P2P")
+        val subject = X500Name("CN=${P2PTransportHost.TLS_SNI_HOST}")
         val serial = BigInteger(64, rng).abs().max(BigInteger.ONE)
 
         val builder = JcaX509v3CertificateBuilder(
@@ -588,6 +638,11 @@ internal object EphemeralTlsCertGenerator {
             notAfter,
             subject,
             kp.public
+        )
+        builder.addExtension(
+            Extension.subjectAlternativeName,
+            false,
+            GeneralNames(GeneralName(GeneralName.dNSName, P2PTransportHost.TLS_SNI_HOST))
         )
 
         val platformSigner = object : ContentSigner {
@@ -635,16 +690,22 @@ class P2PConnection internal constructor(
     val remotePeer: PeerIdentity,
     val isIncoming: Boolean,
     val pingIntervalMs: Long = DEFAULT_PING_INTERVAL_MS,
-    val pongTimeoutMs: Long = DEFAULT_PONG_TIMEOUT_MS
+    val pongTimeoutMs: Long = DEFAULT_PONG_TIMEOUT_MS,
+    val negotiatedSni: String? = null
 ) : Closeable {
     companion object {
         const val DEFAULT_PING_INTERVAL_MS = 5_000L
         const val DEFAULT_PONG_TIMEOUT_MS = 13_000L
     }
 
+    private data class PendingRpcEntry(
+        val deferred: CompletableDeferred<P2PMessage>,
+        val startedNanoTime: Long
+    )
+
     val connectionId: String = UUID.randomUUID().toString().replace("-", "")
     private val sendMutex = Mutex()
-    private val pendingRpc = ConcurrentHashMap<String, CompletableDeferred<P2PMessage>>()
+    private val pendingRpc = ConcurrentHashMap<String, PendingRpcEntry>()
     private val closed = AtomicBoolean(false)
     private val closeFrameSent = AtomicBoolean(false)
     private val disconnectedRaised = AtomicBoolean(false)
@@ -665,8 +726,9 @@ class P2PConnection internal constructor(
 
     private fun raiseDisconnectedOnce(reason: String?) {
         if (!disconnectedRaised.compareAndSet(false, true)) return
-        for ((_, deferred) in pendingRpc) {
-            deferred.cancel()
+        P2PLog.i("Disconnected peer=${remotePeer.displayName} (${remotePeer.host}:${remotePeer.port}) fp=${remotePeer.keyFingerprint} reason=${reason ?: "closed"}")
+        for ((_, pending) in pendingRpc) {
+            pending.deferred.cancel()
         }
         pendingRpc.clear()
         onDisconnected?.invoke(this, reason)
@@ -738,9 +800,9 @@ class P2PConnection internal constructor(
                     touchInboundActivity()
                     val corr = msg.correlationId
                     if (!corr.isNullOrEmpty()) {
-                        val deferred = pendingRpc.remove(corr)
-                        if (deferred != null) {
-                            deferred.complete(msg)
+                        val pending = pendingRpc.remove(corr)
+                        if (pending != null) {
+                            pending.deferred.complete(msg)
                             continue
                         }
                     }
@@ -838,11 +900,13 @@ class P2PConnection internal constructor(
     }
 
     suspend fun request(request: P2PMessage, timeoutMs: Long = 30_000L): P2PMessage {
+        if (!isOpen) throw IOException("P2P connection is closed.")
         val corr = request.correlationId?.takeIf { it.isNotEmpty() } ?: UUID.randomUUID().toString().replace("-", "")
         val envelope = request.copy(correlationId = corr)
         val deferred = CompletableDeferred<P2PMessage>()
-        pendingRpc[corr] = deferred
+        pendingRpc[corr] = PendingRpcEntry(deferred, System.nanoTime())
         try {
+            if (!isOpen) throw IOException("P2P connection is closed.")
             send(envelope)
             return withTimeout(timeoutMs) { deferred.await() }
         } finally {
@@ -888,6 +952,32 @@ class P2PTransportHost(
     private val identityProvider: () -> PeerIdentity,
     private val privateSeedProvider: () -> ByteArray
 ) : Closeable {
+    companion object {
+        /**
+         * RFC 6066-compliant multi-label FQDN used for TLS SNI and the ephemeral X.509 certificate CN/SAN.
+         * Synchronized 1:1 with Skalda Windows `P2PTransportHost.TlsSniHost`.
+         */
+        const val TLS_SNI_HOST = "skalda.p2p.local"
+
+        /**
+         * Legacy single-label SNI sent by older Skalda builds; accepted on the server only during migration
+         * with an explicit warning log and mandatory Ed25519 mutual authentication (1:1 with Windows).
+         */
+        const val LEGACY_TLS_SNI_HOST = "Skalda-P2P"
+
+        internal fun extractRequestedSni(session: SSLSession?): String? {
+            val extended = session as? ExtendedSSLSession ?: return null
+            val names = runCatching { extended.requestedServerNames }.getOrNull() ?: return null
+            for (name in names) {
+                if (name is SNIHostName) {
+                    val host = name.asciiName?.trim()
+                    if (!host.isNullOrEmpty()) return host
+                }
+            }
+            return null
+        }
+    }
+
     private val tlsMaterial = EphemeralTlsCertGenerator.generateServerTls()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var serverSocket: SSLServerSocket? = null
@@ -921,10 +1011,32 @@ class P2PTransportHost(
     }
 
     private fun handleIncomingClient(socket: SSLSocket) {
+        val remoteIp = socket.inetAddress?.hostAddress ?: "unknown"
         try {
             socket.tcpNoDelay = true
             socket.soTimeout = 15_000
             socket.startHandshake()
+
+            val receivedSni = extractRequestedSni(socket.session)
+            if (!receivedSni.isNullOrEmpty()) {
+                when {
+                    receivedSni.equals(LEGACY_TLS_SNI_HOST, ignoreCase = true) -> {
+                        P2PLog.w(
+                            "Incoming TLS connection from $remoteIp used legacy SNI '$receivedSni' " +
+                                "(expected '$TLS_SNI_HOST'); continuing with strict Ed25519 mutual authentication."
+                        )
+                    }
+                    !receivedSni.equals(TLS_SNI_HOST, ignoreCase = true) -> {
+                        P2PLog.e(
+                            "Rejected incoming TLS connection from $remoteIp: SNI mismatch " +
+                                "(received='$receivedSni', expected='$TLS_SNI_HOST')."
+                        )
+                        runCatching { socket.close() }
+                        return
+                    }
+                }
+            }
+
             val input = BufferedInputStream(socket.inputStream, 16 * 1024)
             val output = BufferedOutputStream(socket.outputStream, 16 * 1024)
 
@@ -948,8 +1060,16 @@ class P2PTransportHost(
                 return
             }
 
-            // 2. Send HandshakeChallenge signed with host Ed25519 key
+            // 2. Reject self-connection (identical Ed25519 fingerprint) before issuing challenge
             val hostId = identityProvider()
+            val canonicalClientFp = P2PHandshake.computeWireFingerprintFromBase64(hello.identity.publicKeyBase64)
+            val canonicalHostFp = P2PHandshake.computeWireFingerprintFromBase64(hostId.publicKeyBase64)
+            if (canonicalClientFp.equals(canonicalHostFp, ignoreCase = true)) {
+                reject(socket, output, "Self-connection is not allowed")
+                return
+            }
+
+            // 3. Send HandshakeChallenge signed with host Ed25519 key
             val challenge = P2PHandshake.buildHostChallenge(
                 hostIdentity = hostId,
                 hostPrivateSeed = privateSeedProvider(),
@@ -962,7 +1082,7 @@ class P2PTransportHost(
                 maskPayload = false
             )
 
-            // 3. Verify client's Ed25519 signature over challenge
+            // 4. Verify client's Ed25519 signature over challenge
             val proofMsg = RawWebSocketFraming.readMessage(
                 input,
                 isClient = false,
@@ -996,7 +1116,7 @@ class P2PTransportHost(
             socket.soTimeout = 0
             val remoteAddr = socket.inetAddress?.hostAddress ?: ""
             val verifiedPeer = hello.identity.copy(
-                keyFingerprint = P2PHandshake.computeWireFingerprintFromBase64(hello.identity.publicKeyBase64),
+                keyFingerprint = canonicalClientFp,
                 host = remoteAddr,
                 port = socket.port
             )
@@ -1007,11 +1127,14 @@ class P2PTransportHost(
                 remotePeer = verifiedPeer,
                 isIncoming = true,
                 pingIntervalMs = pingIntervalMs,
-                pongTimeoutMs = pongTimeoutMs
+                pongTimeoutMs = pongTimeoutMs,
+                negotiatedSni = receivedSni
             )
+            P2PLog.i("Accepted incoming peer=${verifiedPeer.displayName} ip=$remoteAddr fp=$canonicalClientFp sni=${receivedSni ?: "<none>"}")
             onClientConnected?.invoke(conn)
             conn.startReceiveLoop()
-        } catch (_: Exception) {
+        } catch (ex: Exception) {
+            P2PLog.w("Incoming handshake failed from $remoteIp (expected SNI='$TLS_SNI_HOST'): ${ex.javaClass.simpleName}: ${ex.message}", ex)
             runCatching { socket.close() }
         }
     }
@@ -1039,7 +1162,24 @@ class P2PTransportHost(
  * Binds outgoing TCP sockets to the active Wi-Fi/Ethernet `Network` when a VPN is active on Android.
  */
 object P2PPeerClient {
-    const val TLS_SNI_HOST = "Skalda-P2P"
+    const val TLS_SNI_HOST = P2PTransportHost.TLS_SNI_HOST
+    const val LEGACY_TLS_SNI_HOST = P2PTransportHost.LEGACY_TLS_SNI_HOST
+
+    internal fun configureClientSni(socket: SSLSocket, sniHost: String, peerHost: String) {
+        try {
+            val sni = SNIHostName(sniHost)
+            val params = socket.sslParameters
+            params.serverNames = listOf(sni)
+            socket.sslParameters = params
+        } catch (ex: Exception) {
+            P2PLog.e(
+                "Failed to configure TLS SNI for peer $peerHost (actual='$sniHost', expected='$TLS_SNI_HOST'): " +
+                    "${ex.javaClass.simpleName}: ${ex.message}",
+                ex
+            )
+            throw ex
+        }
+    }
 
     suspend fun connect(
         host: String,
@@ -1049,7 +1189,9 @@ object P2PPeerClient {
         connectTimeoutMs: Int = 8_000,
         pingIntervalMs: Long = P2PConnection.DEFAULT_PING_INTERVAL_MS,
         pongTimeoutMs: Long = P2PConnection.DEFAULT_PONG_TIMEOUT_MS,
-        socketBinder: ((Socket) -> Unit)? = P2PNetworkInterfaceHelper.defaultSocketBinder
+        socketBinder: ((Socket) -> Unit)? = P2PNetworkInterfaceHelper.defaultSocketBinder,
+        expectedPeerFingerprint: String? = null,
+        sniHostOverride: String = TLS_SNI_HOST
     ): P2PConnection = withContext(Dispatchers.IO) {
         require(localIdentity.publicKeyBase64.isNotBlank()) {
             "Cannot connect anonymously: local Ed25519 identity is required."
@@ -1099,18 +1241,14 @@ object P2PPeerClient {
                     throw e
                 }
             }
-            // Always pass DNS-valid CN "Skalda-P2P" for TLS SNI (RFC 6066 §3 forbids raw IPv4 literals in SNI,
-            // guaranteeing 100% TLS 1.2/1.3 interoperability between Android Conscrypt/BoringSSL and Windows SChannel).
-            val socket = sslCtx.socketFactory.createSocket(rawSocket, TLS_SNI_HOST, port, true) as SSLSocket
+            // Always pass RFC 6066 multi-label FQDN "skalda.p2p.local" for TLS SNI (RFC 6066 §3 forbids raw IPv4
+            // literals and Android Conscrypt strips single-label names lacking a dot).
+            val socket = sslCtx.socketFactory.createSocket(rawSocket, sniHostOverride, port, true) as SSLSocket
             sslSocket = socket
             socket.tcpNoDelay = true
             socket.soTimeout = 15_000
             socket.enabledProtocols = socket.supportedProtocols.filter { it == "TLSv1.3" || it == "TLSv1.2" }.toTypedArray()
-            runCatching {
-                val params = socket.sslParameters
-                params.serverNames = listOf(SNIHostName(TLS_SNI_HOST))
-                socket.sslParameters = params
-            }
+            configureClientSni(socket, sniHostOverride, host)
             socket.startHandshake()
 
             val expectedThumb = serverThumbprint?.takeIf { it.isNotBlank() }
@@ -1137,6 +1275,16 @@ object P2PPeerClient {
                 throw SecurityException("Host did not send HandshakeChallenge.")
             }
             val chal = chalMsg.deserialize<HandshakeChallengePayload>()
+            val canonicalHostFp = P2PHandshake.computeWireFingerprintFromBase64(chal.hostIdentity.publicKeyBase64)
+            if (canonicalHostFp.equals(wireLocalId.keyFingerprint, ignoreCase = true)) {
+                throw SecurityException("Self-connection is not allowed (matching Ed25519 fingerprint).")
+            }
+            if (!expectedPeerFingerprint.isNullOrBlank() &&
+                !P2PHandshake.fingerprintMatches(chal.hostIdentity.publicKeyBase64, expectedPeerFingerprint)
+            ) {
+                throw SecurityException("Connected peer Ed25519 fingerprint does not match expected peer.")
+            }
+
             val proof = P2PHandshake.verifyHostChallengeAndBuildProof(
                 clientIdentity = wireLocalId,
                 clientPrivateSeed = privateSeed,
@@ -1163,7 +1311,7 @@ object P2PPeerClient {
 
             socket.soTimeout = 0
             val verifiedHost = chal.hostIdentity.copy(
-                keyFingerprint = P2PHandshake.computeWireFingerprintFromBase64(chal.hostIdentity.publicKeyBase64),
+                keyFingerprint = canonicalHostFp,
                 host = host,
                 port = port
             )
@@ -1174,14 +1322,104 @@ object P2PPeerClient {
                 remotePeer = verifiedHost,
                 isIncoming = false,
                 pingIntervalMs = pingIntervalMs,
-                pongTimeoutMs = pongTimeoutMs
+                pongTimeoutMs = pongTimeoutMs,
+                negotiatedSni = sniHostOverride
             )
         } catch (e: Exception) {
+            P2PLog.w("Connect failed to $host:$port (sni='$sniHostOverride', expected='$TLS_SNI_HOST'): ${e.javaClass.simpleName}: ${e.message}", e)
             runCatching { sslSocket?.close() }
             runCatching { rawSocket.close() }
             throw e
         } finally {
             cancelHandle?.dispose()
+        }
+    }
+
+    /**
+     * Connects across all candidate IPv4 hosts (ordered by physical LAN subnet affinity) using a
+     * staggered parallel race matching Windows `P2PPeerClient.ConnectToAnyHostAsync`.
+     */
+    suspend fun connectToAnyHost(
+        candidateHosts: List<String>,
+        port: Int,
+        localIdentity: PeerIdentity,
+        privateSeed: ByteArray,
+        connectTimeoutMs: Int = 8_000,
+        pingIntervalMs: Long = P2PConnection.DEFAULT_PING_INTERVAL_MS,
+        pongTimeoutMs: Long = P2PConnection.DEFAULT_PONG_TIMEOUT_MS,
+        socketBinder: ((Socket) -> Unit)? = P2PNetworkInterfaceHelper.defaultSocketBinder,
+        expectedPeerFingerprint: String? = null
+    ): P2PConnection {
+        val ordered = P2PNetworkInterfaceHelper.orderCandidateHostsForLan(candidateHosts)
+        require(ordered.isNotEmpty()) { "At least one candidate host is required." }
+        if (ordered.size == 1) {
+            return connect(
+                host = ordered[0],
+                port = port,
+                localIdentity = localIdentity,
+                privateSeed = privateSeed,
+                connectTimeoutMs = connectTimeoutMs,
+                pingIntervalMs = pingIntervalMs,
+                pongTimeoutMs = pongTimeoutMs,
+                socketBinder = socketBinder,
+                expectedPeerFingerprint = expectedPeerFingerprint
+            )
+        }
+
+        return coroutineScope {
+            val attempts = ordered.take(6)
+            val results = Channel<Result<P2PConnection>>(Channel.UNLIMITED)
+            val jobs = attempts.mapIndexed { idx, h ->
+                launch(Dispatchers.IO) {
+                    val staggerMs = if (idx == 0) 0L else 280L + (idx - 1) * 120L
+                    if (staggerMs > 0L) delay(staggerMs)
+                    val res = runCatching {
+                        connect(
+                            host = h,
+                            port = port,
+                            localIdentity = localIdentity,
+                            privateSeed = privateSeed,
+                            connectTimeoutMs = connectTimeoutMs,
+                            pingIntervalMs = pingIntervalMs,
+                            pongTimeoutMs = pongTimeoutMs,
+                            socketBinder = socketBinder,
+                            expectedPeerFingerprint = expectedPeerFingerprint
+                        )
+                    }
+                    if (!results.trySend(res).isSuccess) {
+                        res.getOrNull()?.close()
+                    }
+                }
+            }
+
+            var winner: P2PConnection? = null
+            var lastFailure: Throwable? = null
+            var received = 0
+            try {
+                while (received < jobs.size) {
+                    val res = results.receive()
+                    received++
+                    val conn = res.getOrNull()
+                    if (conn != null) {
+                        winner = conn
+                        break
+                    } else {
+                        val err = res.exceptionOrNull()
+                        if (err != null && err !is CancellationException) {
+                            lastFailure = err
+                        }
+                    }
+                }
+            } finally {
+                jobs.forEach { it.cancel() }
+                results.close()
+                while (true) {
+                    val extra = results.tryReceive().getOrNull() ?: break
+                    extra.getOrNull()?.close()
+                }
+            }
+
+            winner ?: throw (lastFailure ?: IOException("Unable to connect to any candidate host: $ordered"))
         }
     }
 }
