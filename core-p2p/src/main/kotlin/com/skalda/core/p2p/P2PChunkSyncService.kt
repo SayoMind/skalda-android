@@ -128,7 +128,7 @@ class P2PChunkSyncService(
         }
 
         val ext = (manifestResp.ext ?: manifestResp.originalName?.substringAfterLast('.', "") ?: "bin")
-            .trimStart('.').ifBlank { "bin" }
+            .trimStart('.').lowercase().takeIf { it.matches(Regex("[a-z0-9]{1,16}")) } ?: "bin"
         val rawName = File(manifestResp.originalName ?: "$hash.$ext").name.ifBlank { "$hash.$ext" }
         val originalName = if (rawName.contains('.') && rawName.substringAfterLast('.').isNotBlank()) {
             rawName

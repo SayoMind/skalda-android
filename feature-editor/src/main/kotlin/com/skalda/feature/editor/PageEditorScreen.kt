@@ -154,6 +154,7 @@ private fun serializeSketchStrokes(strokes: List<List<Offset>>): String {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PageEditorScreen(
+    onFullscreenChange: (Boolean) -> Unit,
     page: PageMeta,
     blocks: List<BlockRecord>,
     backlinks: List<PageMeta>,
@@ -254,7 +255,11 @@ fun PageEditorScreen(
     var showCoverSheet by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
     var showInkLibrarySheet by remember { mutableStateOf(false) }
-    var fullscreenInkBlockId by remember { mutableStateOf<String?>(null) }
+    var fullscreenInkBlockId by remember(page.id) { mutableStateOf<String?>(null) }
+    androidx.compose.runtime.DisposableEffect(fullscreenInkBlockId, page.id) {
+        onFullscreenChange(fullscreenInkBlockId != null)
+        onDispose { onFullscreenChange(false) }
+    }
     var fullscreenInkInitialDoc by remember { mutableStateOf<InkDocument?>(null) }
     var inlineRecognitionTargetBlockId by remember { mutableStateOf<String?>(null) }
     var inlineRecognitionStrokes by remember { mutableStateOf<List<InkStroke>>(emptyList()) }
@@ -472,17 +477,16 @@ fun PageEditorScreen(
                                 modifier = Modifier.weight(1f),
                                 contentAlignment = Alignment.CenterEnd
                             ) {
-                                val showInlineCoverShortcut = !hasRenderableCover && maxWidth >= 340.dp
+                                val compact = maxWidth < 328.dp && !isReadOnly && remoteMeta == null
+                                val showInlineCoverShortcut = !hasRenderableCover && maxWidth >= 368.dp
                                 Surface(
                                     shape = RoundedCornerShape(24.dp),
                                     color = pageElevatedCardColor,
-                                    border = BorderStroke(1.dp, pageBorderColor)
+                                    border = null
                                 ) {
-                                    Row(
+                                    FlowRow(
                                         modifier = Modifier
-                                            .horizontalScroll(rememberScrollState())
-                                            .padding(horizontal = 4.dp, vertical = 2.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                                            .padding(horizontal = 4.dp, vertical = 2.dp)
                                     ) {
                                         if (!isReadOnly) {
                                             CapsuleActionIcon(
@@ -516,24 +520,26 @@ fun PageEditorScreen(
                                                 onClick = { showLiveInkStrip = !showLiveInkStrip }
                                             )
                                         }
-                                        CapsuleActionIcon(
-                                            icon = if (page.favoriteKey != null) Icons.Outlined.Star else Icons.Outlined.StarBorder,
-                                            contentDescription = stringResource(DsR.string.editor_favorite),
-                                            tint = if (page.favoriteKey != null) pageAccentColor else inkColor,
-                                            onClick = onToggleFavorite
-                                        )
-                                        CapsuleActionIcon(
-                                            icon = Icons.Outlined.ChatBubbleOutline,
-                                            contentDescription = stringResource(DsR.string.editor_comments),
-                                            tint = inkColor,
-                                            onClick = { showCommentsSheet = true }
-                                        )
-                                        CapsuleActionIcon(
-                                            icon = Icons.Outlined.History,
-                                            contentDescription = stringResource(DsR.string.editor_history),
-                                            tint = inkColor,
-                                            onClick = { showHistorySheet = true }
-                                        )
+                                        if (!compact) {
+                                            CapsuleActionIcon(
+                                                icon = if (page.favoriteKey != null) Icons.Outlined.Star else Icons.Outlined.StarBorder,
+                                                contentDescription = stringResource(DsR.string.editor_favorite),
+                                                tint = if (page.favoriteKey != null) pageAccentColor else inkColor,
+                                                onClick = onToggleFavorite
+                                            )
+                                            CapsuleActionIcon(
+                                                icon = Icons.Outlined.ChatBubbleOutline,
+                                                contentDescription = stringResource(DsR.string.editor_comments),
+                                                tint = inkColor,
+                                                onClick = { showCommentsSheet = true }
+                                            )
+                                            CapsuleActionIcon(
+                                                icon = Icons.Outlined.History,
+                                                contentDescription = stringResource(DsR.string.editor_history),
+                                                tint = inkColor,
+                                                onClick = { showHistorySheet = true }
+                                            )
+                                        }
                                         CapsuleActionIcon(
                                             icon = Icons.Outlined.IosShare,
                                             contentDescription = stringResource(DsR.string.editor_share),
@@ -553,6 +559,23 @@ fun PageEditorScreen(
                                                     onDismissRequest = { showMoreMenu = false },
                                                     containerColor = palette.elevatedMenuSurface
                                                 ) {
+                                                    if (compact) {
+                                                        DropdownMenuItem(
+                                                            leadingIcon = { Icon(Icons.Outlined.StarBorder, null) },
+                                                            text = { Text(stringResource(DsR.string.editor_favorite)) },
+                                                            onClick = { showMoreMenu = false; onToggleFavorite() }
+                                                        )
+                                                        DropdownMenuItem(
+                                                            leadingIcon = { Icon(Icons.Outlined.ChatBubbleOutline, null) },
+                                                            text = { Text(stringResource(DsR.string.editor_comments)) },
+                                                            onClick = { showMoreMenu = false; showCommentsSheet = true }
+                                                        )
+                                                        DropdownMenuItem(
+                                                            leadingIcon = { Icon(Icons.Outlined.History, null) },
+                                                            text = { Text(stringResource(DsR.string.editor_history)) },
+                                                            onClick = { showMoreMenu = false; showHistorySheet = true }
+                                                        )
+                                                    }
                                                     DropdownMenuItem(
                                                         leadingIcon = { Icon(Icons.Outlined.Palette, contentDescription = null, tint = palette.inkPrimary) },
                                                         text = { Text(stringResource(DsR.string.editor_page_style_title), color = palette.inkPrimary) },
@@ -1038,6 +1061,10 @@ fun PageEditorScreen(
 
     // Fullscreen expansion overlay for any embedded Ink Field (Mode B -> Fullscreen -> Instant Return)
     fullscreenInkBlockId?.let { targetId ->
+        androidx.activity.compose.BackHandler {
+            fullscreenInkBlockId = null
+            fullscreenInkInitialDoc = null
+        }
         val targetBlock = blocks.firstOrNull { it.id == targetId }
         if (targetBlock != null) {
             val decoded = remember(targetBlock.id, targetBlock.propsJson) {
@@ -1254,10 +1281,9 @@ fun PageEditorScreen(
                     fontWeight = FontWeight.SemiBold,
                     color = palette.inkSecondary
                 )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     val cats = listOf(
@@ -1278,10 +1304,9 @@ fun PageEditorScreen(
                 val categoryCovers = remember(selectedCoverCategory) {
                     ConceptACovers.byCategory(selectedCoverCategory)
                 }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     categoryCovers.forEach { def ->
@@ -1338,10 +1363,9 @@ fun PageEditorScreen(
                     fontWeight = FontWeight.SemiBold,
                     color = palette.inkSecondary
                 )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     ConceptATokens.Accents.forEach { preset ->
@@ -1496,7 +1520,7 @@ fun PageEditorScreen(
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                Row(
+                if (!isReadOnly) Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {

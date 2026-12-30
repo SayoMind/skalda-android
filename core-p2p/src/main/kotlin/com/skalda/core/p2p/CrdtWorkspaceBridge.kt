@@ -378,15 +378,24 @@ class CrdtWorkspaceBridge(
     }
 
     private fun syncDatabasePropertiesToCrdt(sectionId: String, databaseId: String, profile: UserProfile) {
+        for (v in db.getDbViews(databaseId)) {
+            val view = DatabaseViewPayload(v.id, v.ownerBlockId, v.name, v.type.wireName, v.configJson, v.sortKey)
+            if (coordinator.crdt.getDatabaseView(databaseId, v.id) != view) {
+                coordinator.crdt.createDatabaseViewUpsert(
+                    sectionId, databaseId, view, profile.id, profile.displayName, profile.domainAccount, profile.publicKeyBase64
+                )
+            }
+        }
         val props = db.getDbProperties(databaseId)
         for (p in props) {
             val cur = Triple(p.name, p.type.wireName, p.configJson)
-            if (knownDbProps[p.id] != cur) {
+            if (knownDbProps[p.id] != cur || coordinator.crdt.getDatabaseProperty(p.id)?.sortKey != p.sortKey) {
                 knownDbProps[p.id] = cur
                 coordinator.crdt.createDatabasePropertyUpsert(
                     sectionPageId = sectionId,
                     databaseId = databaseId,
                     propertyId = p.id,
+                    sortKey = p.sortKey,
                     propertyName = p.name,
                     propertyType = p.type.wireName,
                     configJson = p.configJson,
@@ -542,7 +551,7 @@ class CrdtWorkspaceBridge(
                                 blockType,
                                 validParent,
                                 validParent,
-                                p.sortKey.ifEmpty { "a0" },
+                                safeSortKey(p.sortKey),
                                 remoteProps,
                                 now,
                                 now
@@ -650,6 +659,7 @@ class CrdtWorkspaceBridge(
                         }
                     }
                     for (id in orderedLeavesFirst) {
+                        db.getDbProperties(id).forEach { knownDbProps.remove(it.id) }
                         db.driver.exec("DELETE FROM search WHERE block_id = ?", arrayOf(id))
                         db.driver.exec("DELETE FROM blocks WHERE id = ?", arrayOf(id))
                         knownType.remove(id)
@@ -713,7 +723,7 @@ class CrdtWorkspaceBridge(
         db.driver.exec(
             """
             INSERT OR IGNORE INTO blocks(id, type, parent_id, page_id, sort_key, content, props, created_at, updated_at, deleted_at, deleted_root)
-            VALUES(?, 'page', NULL, NULL, 'a0', '[]', ?, ?, ?, NULL, 0)
+            VALUES(?, 'page', NULL, NULL, 'V', '[]', ?, ?, ?, NULL, 0)
             """.trimIndent(),
             arrayOf(pageId, remoteProps, now, now)
         )
@@ -725,7 +735,7 @@ class CrdtWorkspaceBridge(
         db.driver.exec(
             """
             INSERT OR IGNORE INTO blocks(id, type, parent_id, page_id, sort_key, content, props, created_at, updated_at, deleted_at, deleted_root)
-            VALUES(?, 'paragraph', ?, ?, 'a0', '[]', '{}', ?, ?, NULL, 0)
+            VALUES(?, 'paragraph', ?, ?, 'V', '[]', '{}', ?, ?, NULL, 0)
             """.trimIndent(),
             arrayOf(blockId, pageId.ifBlank { null }, pageId.ifBlank { null }, now, now)
         )
@@ -748,7 +758,7 @@ class CrdtWorkspaceBridge(
 
                 val bType = converged.blockType
                 val propsJson = sanitizePropsJson(converged.propsJson, "CRDT BlockInsert block=${op.blockId}")
-                val sortKey = converged.sortKey
+                val sortKey = safeSortKey(converged.sortKey)
                 val crdtText = coordinator.crdt.getBlockText(op.blockId)
                 val contentJson = if (crdtText.isEmpty()) "[]" else json.encodeToString(listOf(RichTextSpan(crdtText)))
                 val deletedAtVal: Long? = if (converged.isDeleted) now else null
@@ -893,22 +903,45 @@ class CrdtWorkspaceBridge(
                     }
                 }
             }
-            CrdtOpKind.DATABASE_PROPERTY_UPSERT -> {
+            CrdtOpKind.DATABASE_VIEW_UPSERT -> {
+                val view = coordinator.crdt.getDatabaseView(op.pageId, op.view?.id ?: return) ?: return
+                if (view.ownerBlock != null && db.getBlock(view.ownerBlock) == null) return
+                ensureRemotePagePlaceholder(op.sectionPageId, op.pageId, now)
+                db.driver.exec(
+                    """
+                    INSERT INTO db_views(id, database_id, owner_block, name, type, config, sort_key)
+                    VALUES(?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(id) DO UPDATE SET owner_block=excluded.owner_block, name=excluded.name,
+                        type=excluded.type, config=excluded.config, sort_key=excluded.sort_key
+                    WHERE db_views.database_id=excluded.database_id
+                    """.trimIndent(),
+                    arrayOf(view.id, op.pageId, view.ownerBlock, view.name, view.type,
+                        sanitizePropsJson(view.config, "view"), safeSortKey(view.sortKey))
+                )
+            }
+            CrdtOpKind.DATABASE_PROPERTY_DELETE, CrdtOpKind.DATABASE_PROPERTY_UPSERT -> {
                 val propId = op.propertyId?.takeIf { it.isNotBlank() } ?: return
                 if (op.pageId.isBlank()) return
                 val convergedProp = coordinator.crdt.getDatabaseProperty(propId)
-                val propName = convergedProp?.name ?: op.propertyName ?: ""
-                val propType = convergedProp?.type ?: op.propertyType ?: "text"
-                val rawConfig = convergedProp?.configJson ?: op.propertyConfigJson ?: "{}"
+                if (convergedProp?.databaseId != op.pageId) return
+                if (convergedProp.isDeleted) {
+                    db.driver.exec("DELETE FROM db_properties WHERE database_id=? AND id=? AND type <> 'title'", arrayOf(op.pageId, propId))
+                    knownDbProps.remove(propId)
+                    return
+                }
+                val propName = convergedProp.name
+                val propType = convergedProp.type
+                val rawConfig = convergedProp.configJson
                 val propConfig = sanitizePropsJson(rawConfig, "CRDT DatabasePropertyUpsert prop=$propId")
                 ensureRemotePagePlaceholder(op.sectionPageId, op.pageId, now)
                 db.driver.exec(
                     """
                     INSERT INTO db_properties(id, database_id, name, type, config, sort_key)
-                    VALUES(?, ?, ?, ?, ?, 'a0')
-                    ON CONFLICT(id) DO UPDATE SET name=excluded.name, type=excluded.type, config=excluded.config
+                    VALUES(?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(id) DO UPDATE SET name=excluded.name, type=excluded.type, config=excluded.config, sort_key=excluded.sort_key
+                    WHERE db_properties.database_id=excluded.database_id
                     """.trimIndent(),
-                    arrayOf(propId, op.pageId, propName, propType, propConfig)
+                    arrayOf(propId, op.pageId, propName, propType, propConfig, safeSortKey(convergedProp.sortKey))
                 )
                 knownDbProps[propId] = Triple(propName, propType, propConfig)
                 insertRemoteRevision(op, RevisionAction.PROPERTY_CHANGED, propId, propName)
@@ -934,7 +967,7 @@ class CrdtWorkspaceBridge(
             }
             CrdtOpKind.COMMENT_ADD -> {
                 val cid = op.commentId ?: return
-                val threadId = "p2p_thread_${op.blockId}"
+                val threadId = "p2p_thread_$cid"
                 db.driver.exec(
                     "INSERT OR IGNORE INTO comment_threads(id, page_id, block_id, status, created_at) VALUES(?, ?, ?, 'open', ?)",
                     arrayOf(threadId, op.pageId, op.blockId, now)
@@ -985,3 +1018,6 @@ class CrdtWorkspaceBridge(
         coordinator.onAssetDownloaded = null
     }
 }
+
+internal fun safeSortKey(value: String?): String =
+    value?.takeIf { it.isNotEmpty() && !it.endsWith('0') && it.all { c -> c in '0'..'9' || c in 'a'..'z' || c in 'A'..'Z' } } ?: "V"

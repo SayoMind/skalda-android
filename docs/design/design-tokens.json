@@ -8,6 +8,16 @@
     "nameRu": "Тактильная картотека",
     "platforms": ["windows-winui3", "android-compose-oneui95"]
   },
+  "componentMetricsDp": {
+    "cardRadius": 8,
+    "cardGap": 8,
+    "boardLanePadding": 8,
+    "boardLaneWidth": 212,
+    "boardLaneGap": 12,
+    "pickerRowHeight": 50,
+    "pickerMaxHeight": 310,
+    "tabFadeWidth": 12
+  },
   "surfaces": {
     "light": {
       "windowBackdrop": { "hex": "#E9E2D7", "oklch": [0.916, 0.015, 78] },

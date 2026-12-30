@@ -110,7 +110,7 @@ object P2PForkService {
                 smallText = meta.smallText,
                 fullWidth = meta.fullWidth,
                 background = meta.background,
-                headingSpacing = meta.headingSpacing?.wireName ?: "normal"
+                headingSpacing = meta.headingSpacing?.wireName ?: "standard"
             )
         }
 
@@ -143,6 +143,7 @@ object P2PForkService {
             }
             db.getDbRows(dbId).forEach { row ->
                 row.cells.forEach { (propId, valJson) ->
+                    collectHashes(valJson)
                     dbVals.add(SectionForkDbValDto(row.page.id, propId, valJson))
                 }
             }
@@ -210,7 +211,7 @@ object P2PForkService {
                     INSERT INTO blocks(id, type, parent_id, page_id, sort_key, content, props, created_at, updated_at)
                     VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """.trimIndent(),
-                    arrayOf(newId, b.type, newParent, newPageId, sortKey, remappedContent, remappedProps, now, now)
+                    arrayOf(newId, b.type, newParent, newPageId, sortKey, remappedContent, remappedProps, b.createdAt.takeIf { it > 0 } ?: now, now)
                 )
             }
 

@@ -18,6 +18,6 @@ class SessionStateStore(private val sessionFile: File) {
         sessionFile.parentFile?.mkdirs()
         val tmp = File(sessionFile.parentFile, "${sessionFile.name}.tmp")
         tmp.writeText(json.encodeToString(state))
-        tmp.renameTo(sessionFile)
+        java.nio.file.Files.move(tmp.toPath(), sessionFile.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
     }
 }

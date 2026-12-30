@@ -561,7 +561,7 @@ class InkDocumentStateGuard(initial: com.skalda.core.model.InkDocument) {
             current = incoming
             return true
         }
-        if (!hasLocalMutations && incoming != current) {
+        if (!hasLocalMutations && incomingRev == localRevision && incoming != current) {
             localRevision = max(localRevision, incomingRev)
             current = incoming
             return true

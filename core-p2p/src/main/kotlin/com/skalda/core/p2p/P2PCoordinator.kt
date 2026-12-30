@@ -39,7 +39,7 @@ class P2PCoordinator(
         private val assetHashPropRegex = Regex(""""hash"\s*:\s*"([0-9a-fA-F]{64})"""")
 
         fun colorForPeer(peerId: String): String =
-            presencePalette[abs(peerId.hashCode()) % presencePalette.size]
+            presencePalette[abs(peerId.hashCode() % presencePalette.size)]
     }
 
     private data class ActiveSessionEntry(
@@ -47,7 +47,19 @@ class P2PCoordinator(
         val connection: P2PConnection,
         @Volatile var accessLevel: ShareAccessLevel,
         @Volatile var sectionPageId: String
-    )
+    ) {
+        private var lastSend: Job? = null
+
+        // Reserve the send order on the producer thread, before dispatching socket work.
+        @Synchronized
+        fun enqueue(scope: CoroutineScope, message: P2PMessage): Job {
+            val previous = lastSend
+            return scope.launch {
+                previous?.join()
+                if (connection.isOpen) runCatching { connection.send(message) }
+            }.also { lastSend = it }
+        }
+    }
 
     private data class PendingRequestEntry(
         val request: PendingAccessRequest,
@@ -217,6 +229,7 @@ class P2PCoordinator(
             markIntentionalDisconnect(entry.connection.connectionId)
             entry.connection.close()
         }
+        pendingRequests.values.forEach { it.connection.close() }
         pendingRequests.clear()
         incomingInvites.clear()
         sentInvites.clear()
@@ -778,7 +791,7 @@ class P2PCoordinator(
         val msg = P2PMessage.create(P2PMessageType.PRESENCE_UPDATE, PresenceUpdatePayload(state))
         for ((_, entry) in sessions) {
             if (entry.sectionPageId == targetSectionId && entry.connection.isOpen) {
-                runCatching { entry.connection.send(msg) }
+                entry.enqueue(scope, msg).join()
             }
         }
     }
@@ -821,6 +834,16 @@ class P2PCoordinator(
             while (currentCoroutineContext().isActive && !disposed.get()) {
                 val pollMs = (presenceInactivityTimeoutMs / 4L).coerceIn(80L, 400L)
                 delay(pollMs)
+                val cutoff = System.currentTimeMillis() - 300_000L
+                val expired = incomingInvites.entries.removeIf { it.value.receivedAtUtcMs < cutoff }
+                var removedRequest = false
+                for ((id, pending) in pendingRequests) {
+                    if (pending.request.requestedAtUtcMs < cutoff && pendingRequests.remove(id, pending)) {
+                        pending.connection.close()
+                        removedRequest = true
+                    }
+                }
+                if (expired || removedRequest) onStateChanged?.invoke()
                 if (presenceByPeer.isEmpty()) continue
 
                 val nowMs = System.currentTimeMillis()
@@ -1203,6 +1226,7 @@ class P2PCoordinator(
                 P2PMessageType.ACCESS_DECISION -> {
                     val dec = msg.deserialize<AccessDecisionPayload>()
                     sessions[conn.connectionId]?.let { entry ->
+                        if (entry.info.isIncoming || entry.sectionPageId != dec.sectionPageId || !dec.granted) return
                         entry.accessLevel = ShareAccessLevel.fromWire(dec.accessLevel)
                         remoteSections[dec.sectionPageId]?.let { cur ->
                             remoteSections[dec.sectionPageId] = cur.copy(accessLevel = dec.accessLevel)
@@ -1228,17 +1252,13 @@ class P2PCoordinator(
                     if (scopedOps.isEmpty()) return
                     applyIncomingCrdtBatch(scopedOps)
                     if (session.info.isIncoming) {
-                        val scopedMsg = if (scopedOps.size == payload.operations.size && payload.sectionPageId == session.sectionPageId) {
-                            msg
-                        } else {
-                            P2PMessage.create(
-                                P2PMessageType.CRDT_OPERATIONS,
-                                CrdtOperationsPayload(session.sectionPageId, scopedOps)
-                            )
-                        }
+                        val scopedMsg = P2PMessage.create(
+                            P2PMessageType.CRDT_OPERATIONS,
+                            CrdtOperationsPayload(session.sectionPageId, scopedOps)
+                        )
                         for ((otherId, other) in sessions) {
                             if (otherId != conn.connectionId && other.sectionPageId == session.sectionPageId && other.connection.isOpen) {
-                                runCatching { other.connection.send(scopedMsg) }
+                                other.enqueue(scope, scopedMsg)
                             }
                         }
                     }
@@ -1262,6 +1282,7 @@ class P2PCoordinator(
                     pendingOutgoingSessions[conn.connectionId]?.await()
                     val session = sessions[conn.connectionId] ?: return
                     val snap = msg.deserialize<CrdtSnapshotResponsePayload>()
+                    if (session.info.isIncoming || snap.sectionPageId != session.sectionPageId) return
                     val scopedOps = filterAndValidateIncomingOps(session, snap.operations)
                     applyIncomingCrdtBatch(scopedOps)
                     for (hash in snap.referencedAssetHashes) {
@@ -1277,6 +1298,7 @@ class P2PCoordinator(
                     val verified: PeerPresenceState
 
                     if (session.info.isIncoming) {
+                        if (p.state.pageId.isNotBlank() && p.state.pageId !in getAllowedHostPages(session.sectionPageId)) return
                         // Host receiving directly from a guest: enforce authenticated guest identity and access level
                         cacheDeviceName(conn.remotePeer.keyFingerprint, p.state.deviceName)
                         val devName = p.state.deviceName.takeIf { it.isNotBlank() }
@@ -1340,14 +1362,17 @@ class P2PCoordinator(
                         val relayMsg = P2PMessage.create(P2PMessageType.PRESENCE_UPDATE, PresenceUpdatePayload(verified))
                         for ((otherId, other) in sessions) {
                             if (otherId != conn.connectionId && other.sectionPageId == session.sectionPageId && other.connection.isOpen) {
-                                runCatching { other.connection.send(relayMsg) }
+                                other.enqueue(scope, relayMsg)
                             }
                         }
                     }
                 }
                 P2PMessageType.SECTION_TREE_SYNC -> {
                     pendingOutgoingSessions[conn.connectionId]?.await()
-                    val tree = msg.deserialize<SectionTreeSyncPayload>()
+                    val session = sessions[conn.connectionId] ?: return
+                    val payload = msg.deserialize<SectionTreeSyncPayload>()
+                    if (session.info.isIncoming || payload.sectionPageId != session.sectionPageId) return
+                    val tree = payload.copy(accessLevel = session.accessLevel.wireValue)
                     cacheDeviceName(conn.remotePeer.keyFingerprint, tree.hostMachineName)
                     remoteSections[tree.sectionPageId] = tree
                     remoteSectionStatuses[tree.sectionPageId] = RemoteSectionStatus.ONLINE
@@ -1439,6 +1464,10 @@ class P2PCoordinator(
                         accessLevel = ShareAccessLevel.fromWire(payload.accessLevel),
                         candidateHosts = inviteCandidates
                     )
+                    if (incomingInvites.size >= 64 && !incomingInvites.containsKey(invite.inviteId)) {
+                        conn.close()
+                        return
+                    }
                     incomingInvites[invite.inviteId] = invite
                     conn.send(
                         P2PMessage.create(
@@ -1669,6 +1698,10 @@ class P2PCoordinator(
             sectionPageId = resolvedSectionId,
             sectionTitle = policy.sectionTitle
         )
+        if (pendingRequests.size >= 64) {
+            conn.close()
+            return
+        }
         pendingRequests[pending.requestId] = PendingRequestEntry(pending, conn, correlationId ?: "")
         onAccessRequested?.invoke(pending)
         onStateChanged?.invoke()
@@ -1766,11 +1799,9 @@ class P2PCoordinator(
         if (ops.isEmpty() || sessions.isEmpty()) return
         val sectionId = ops.first().sectionPageId
         val msg = P2PMessage.create(P2PMessageType.CRDT_OPERATIONS, CrdtOperationsPayload(sectionId, ops))
-        scope.launch {
-            for ((_, entry) in sessions) {
-                if (entry.sectionPageId == sectionId && entry.connection.isOpen) {
-                    runCatching { entry.connection.send(msg) }
-                }
+        for ((_, entry) in sessions) {
+            if (entry.sectionPageId == sectionId && entry.connection.isOpen) {
+                entry.enqueue(scope, msg)
             }
         }
     }

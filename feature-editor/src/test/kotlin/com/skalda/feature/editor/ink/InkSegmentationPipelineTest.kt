@@ -114,7 +114,7 @@ class InkSegmentationPipelineTest {
     }
 
     @Test
-    fun recognize_passesRollingPreContext_cleansPunctuation_andBuildsTop3WordChips() = runTest {
+    fun recognize_passesRollingPreContext_cleansPunctuation_andBuildsTop5WordChips() = runTest {
         val capturedPreContexts = mutableListOf<String>()
         val backend = object : RawInkBackend {
             var callIdx = 0
@@ -131,7 +131,9 @@ class InkSegmentationPipelineTest {
                     0 -> listOf(
                         RecognitionCandidate("Привет , мир !", 0.3f),
                         RecognitionCandidate("Привет , миг !", 0.7f),
-                        RecognitionCandidate("Привет , мяч !", 1.1f)
+                        RecognitionCandidate("Привет , мяч !", 1.1f),
+                        RecognitionCandidate("Привет , март !", 1.2f),
+                        RecognitionCandidate("Привет , май !", 1.3f)
                     )
                     else -> listOf(
                         RecognitionCandidate("Вторая строка", 0.2f),
@@ -158,7 +160,7 @@ class InkSegmentationPipelineTest {
 
         val secondWord = output.lines[0].words[1]
         assertEquals("мир!", secondWord.text)
-        assertEquals(listOf("миг!", "мяч!"), secondWord.alternatives)
+        assertEquals(listOf("миг!", "мяч!", "март!", "май!"), secondWord.alternatives)
         assertEquals(RecognitionStatus.SUCCESS, output.status)
     }
 
@@ -268,5 +270,14 @@ class InkSegmentationPipelineTest {
             writingAreaHeight: Float,
             preContext: String
         ): List<RecognitionCandidate> = emptyList()
+    }
+
+    @Test
+    fun replacingAlternativePreservesManualEditsAroundWord() {
+        val text = "Edited prefix: word and suffix"
+        val words = listOf(RecognizedWord("word", listOf("world", "ward", "work", "wood"), 0.8f))
+        val (range, choices) = requireNotNull(wordSuggestions(text, text.indexOf("word"), words))
+        assertEquals(4, choices.size)
+        assertEquals("Edited prefix: world and suffix", text.replaceRange(range, choices.first()))
     }
 }

@@ -348,4 +348,6 @@
     <string name="settings_finger_tap_undo_redo_title">双指 / 三指轻点：撤销 / 重做</string>
     <string name="settings_finger_tap_undo_redo_desc">即使在“仅手写笔”模式下，双指轻点撤销、三指轻点重做</string>
     <string name="ink_model_banner_prompt_fmt">离线手写识别（%1$s，约 %2$d MB）</string>
+    <string name="db_column_status">状态</string>
+    <string name="db_column_date">日期</string>
 </resources>

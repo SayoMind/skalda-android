@@ -37,7 +37,7 @@ class ProfileStore(
         file.parentFile?.mkdirs()
         val tmp = File(file.parentFile, "${file.name}.tmp")
         tmp.writeText(json.encodeToString(ProfilesFile(activeProfileId, profiles)))
-        tmp.renameTo(file)
+        java.nio.file.Files.move(tmp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
     }
 
     fun createLocalProfile(

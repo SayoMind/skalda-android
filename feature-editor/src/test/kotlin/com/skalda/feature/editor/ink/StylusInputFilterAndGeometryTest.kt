@@ -323,4 +323,12 @@ class StylusInputFilterAndGeometryTest {
         assertEquals(MultiFingerTapAction.NONE, detector.onPointerDown(5015L, listOf(stylus, f2)))
         assertEquals(MultiFingerTapAction.NONE, detector.onUp(5100L, allFingersLifted = true))
     }
+
+    @Test
+    fun restoredInkRejectsOlderSnapshotsEvenBeforeFirstLocalStroke() {
+        val saved = com.skalda.core.model.InkDocument(revision = 8L)
+        val guard = InkDocumentStateGuard(saved)
+        assertFalse(guard.tryApplyExternalSnapshot(saved.copy(revision = 7L)))
+        assertEquals(saved, guard.current)
+    }
 }

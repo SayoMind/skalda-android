@@ -84,8 +84,7 @@ class InkSegmentationPipeline(
         for (s in textStrokes) {
             val b = boundsMap.getValue(s.id)
             val isSmallDiacritic = b.height < medianHeight * 0.62f &&
-                b.width < medianHeight * 0.95f &&
-                b.height < 24f
+                b.width < medianHeight * 0.95f
             if (isSmallDiacritic) smallMarks.add(s) else bodyStrokes.add(s)
         }
 
@@ -388,7 +387,7 @@ class InkSegmentationPipeline(
                 lastError = exc
                 emptyList()
             }
-            logger.d("Segment #$segIdx ($primaryBcp47) candidates=${primaryCandidates.take(3).map { it.text }}")
+            logger.d("Segment #$segIdx ($primaryBcp47) candidates=${primaryCandidates.size}")
 
             val topPrimary = cleanText(primaryCandidates.firstOrNull()?.text.orEmpty())
             val primaryScore = primaryCandidates.firstOrNull()?.score
@@ -401,7 +400,7 @@ class InkSegmentationPipeline(
                         bcp47Tag = secondaryBcp47!!,
                         writingAreaWidth = seg.writingAreaWidth,
                         writingAreaHeight = seg.writingAreaHeight,
-                        preContext = ""
+                        preContext = preContext
                     )
                 } catch (exc: Throwable) {
                     logger.w("Secondary recognition error ($secondaryBcp47)", exc)
@@ -412,7 +411,7 @@ class InkSegmentationPipeline(
             }
 
             val combinedCandidates = buildList {
-                primaryCandidates.take(3).forEach { c ->
+                primaryCandidates.take(5).forEach { c ->
                     val cleaned = cleanText(c.text)
                     if (cleaned.isNotBlank()) add(c.copy(text = cleaned))
                 }
@@ -459,7 +458,7 @@ class InkSegmentationPipeline(
                 lastError = exc
                 emptyList()
             }
-            val cleanedFallback = fallbackCandidates.take(3).mapNotNull { c ->
+            val cleanedFallback = fallbackCandidates.take(5).mapNotNull { c ->
                 val cleaned = cleanText(c.text)
                 if (cleaned.isNotBlank()) c.copy(text = cleaned) else null
             }
@@ -507,7 +506,7 @@ class InkSegmentationPipeline(
             }
         }
 
-        logger.d("recognize() -> SUCCESS: lines=${recognizedLines.size}, text='$fullText'")
+        logger.d("recognize() -> SUCCESS: lines=${recognizedLines.size}")
         return RecognitionOutput(
             fullText = fullText,
             lines = recognizedLines,
@@ -547,7 +546,7 @@ class InkSegmentationPipeline(
                 if (!aligned.isNullOrBlank() && !aligned.equals(word, ignoreCase = false)) {
                     alts.add(aligned)
                 }
-                if (alts.size >= 2) break
+                if (alts.size >= 4) break
             }
             RecognizedWord(
                 text = word,

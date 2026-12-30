@@ -329,6 +329,12 @@ object ConceptACovers {
                     b = b * (1.0 - a) + glowB * a
                 }
 
+                val edgeDist = kotlin.math.abs(nx - 0.5) * 2.0
+                val sideDepth = edgeDist * edgeDist * 0.085 * topBandFade
+                r = lerp(r, botR * 0.82, sideDepth)
+                g = lerp(g, botG * 0.82, sideDepth)
+                b = lerp(b, botB * 0.82, sideDepth)
+
                 when (def.style) {
                     ConceptACoverStyle.LANDSCAPE_RIDGE -> {
                         val disc = smoothStep(0.22, 0.165, sqrt(discR2)) * 0.21 * topBandFade
@@ -455,13 +461,17 @@ object ConceptACovers {
                 }
 
                 if (ny > 0.72) {
-                    val vig = ((ny - 0.72) / 0.28) * 0.14
-                    r = lerp(r, botR * 0.78, vig); g = lerp(g, botG * 0.78, vig); b = lerp(b, botB * 0.78, vig)
+                    val vig = ((ny - 0.72) / 0.28) * 0.16
+                    r = lerp(r, botR * 0.76, vig); g = lerp(g, botG * 0.76, vig); b = lerp(b, botB * 0.76, vig)
                 }
 
-                val ri = r.roundToInt().coerceIn(0, 255)
-                val gi = g.roundToInt().coerceIn(0, 255)
-                val bi = b.roundToInt().coerceIn(0, 255)
+                // Match Windows' deterministic paper grain, including unsigned shifts.
+                var noise = x * 374761393 + y * 668265263 + def.seed * 1442695041
+                noise = (noise xor (noise ushr 13)) * 1274126177
+                val grain = (((noise xor (noise ushr 16)) and 255) / 255.0 - 0.5) * 3.6
+                val ri = (r + grain).roundToInt().coerceIn(0, 255)
+                val gi = (g + grain).roundToInt().coerceIn(0, 255)
+                val bi = (b + grain).roundToInt().coerceIn(0, 255)
                 px[y * w + x] = (0xFF shl 24) or (ri shl 16) or (gi shl 8) or bi
             }
         }

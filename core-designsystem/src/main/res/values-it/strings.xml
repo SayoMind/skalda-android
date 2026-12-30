@@ -348,4 +348,6 @@
     <string name="settings_finger_tap_undo_redo_title">Tocco 2 e 3 dita: Annulla / Ripeti</string>
     <string name="settings_finger_tap_undo_redo_desc">Tocca con 2 dita per annullare e 3 per ripetere anche in modalità Solo stilo</string>
     <string name="ink_model_banner_prompt_fmt">Riconoscimento offline (%1$s, ~%2$d MB)</string>
+    <string name="db_column_status">Stato</string>
+    <string name="db_column_date">Data</string>
 </resources>

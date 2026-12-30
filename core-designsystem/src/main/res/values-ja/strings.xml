@@ -348,4 +348,6 @@
     <string name="settings_finger_tap_undo_redo_title">2本・3本指タップで元に戻す / やり直す</string>
     <string name="settings_finger_tap_undo_redo_desc">2本指タップで元に戻す、3本指でやり直し（スタイラス専用モードでも有効）</string>
     <string name="ink_model_banner_prompt_fmt">オフライン手書き認識（%1$s・約%2$d MB）</string>
+    <string name="db_column_status">ステータス</string>
+    <string name="db_column_date">日付</string>
 </resources>

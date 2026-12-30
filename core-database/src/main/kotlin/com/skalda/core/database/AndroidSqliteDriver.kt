@@ -50,7 +50,7 @@ class AndroidSqliteDriver(dbPath: String) : SkaldaSqlDriver {
         query(sql, args) { it.getString(0) }.firstOrNull()
 
     override fun <T> inTransaction(block: () -> T): T {
-        db.beginTransaction()
+        db.beginTransactionNonExclusive()
         return try {
             val res = block()
             db.setTransactionSuccessful()

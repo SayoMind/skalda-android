@@ -348,4 +348,6 @@
     <string name="settings_finger_tap_undo_redo_title">두/세 손가락 탭: 실행 취소 / 다시 실행</string>
     <string name="settings_finger_tap_undo_redo_desc">스타일러스 전용 모드에서도 두 손가락 탭으로 취소, 세 손가락 탭으로 다시 실행</string>
     <string name="ink_model_banner_prompt_fmt">오프라인 필기 인식(%1$s, ~%2$d MB)</string>
+    <string name="db_column_status">상태</string>
+    <string name="db_column_date">날짜</string>
 </resources>

@@ -26,6 +26,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -61,9 +63,9 @@ fun InkRecognitionPreviewSheet(
 
     var selectedLangTag by remember(output.languageTag) { mutableStateOf(output.languageTag) }
     var showAllLanguages by remember { mutableStateOf(false) }
-    var editableLines by remember(output) { mutableStateOf(output.lines) }
-    var editedText by remember(output) { mutableStateOf(output.fullText) }
-    var selectedWordForAlternatives by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    val editableLines = output.lines
+    var field by remember(output) { mutableStateOf(TextFieldValue(output.fullText)) }
+    val editedText = field.text
 
     val selectedLangInfo = remember(selectedLangTag) { InkLanguageRegistry.infoFor(selectedLangTag) }
     val selectedModelInfo = remember(languageModels, selectedLangTag) {
@@ -153,12 +155,10 @@ fun InkRecognitionPreviewSheet(
             }
 
             // Unified single-row quick language switcher (RU / EN + active third language, zero duplicates)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
+            if (!showAllLanguages || languageModels.isEmpty()) FlowRow(
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 val quickLangs = remember(selectedLangTag) {
                     val base = mutableListOf("ru", "en")
@@ -379,116 +379,37 @@ fun InkRecognitionPreviewSheet(
                 }
 
                 else -> {
-                    // Interactive Top-3 Word Candidate Chips
-                    val hasAlternatives = editableLines.any { line -> line.words.any { it.alternatives.isNotEmpty() } }
-                    if (hasAlternatives) {
-                        Text(
-                            text = stringResource(DsR.string.ink_candidates_hint),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = palette.inkSecondary
-                        )
-                        OneUiSquircleIsland(containerColor = palette.cardSurface, contentPadding = PaddingValues(12.dp)) {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                editableLines.forEachIndexed { lineIdx, line ->
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        line.words.forEachIndexed { wordIdx, word ->
-                                            val isSelected = selectedWordForAlternatives == (lineIdx to wordIdx)
-                                            val hasAlt = word.alternatives.isNotEmpty()
-                                            Surface(
-                                                shape = RoundedCornerShape(12.dp),
-                                                color = when {
-                                                    isSelected -> palette.accentFill
-                                                    hasAlt -> palette.accentContainer
-                                                    else -> palette.tonalSurface
-                                                },
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(12.dp))
-                                                    .clickable(enabled = hasAlt) {
-                                                        selectedWordForAlternatives = if (isSelected) null else (lineIdx to wordIdx)
-                                                    }
-                                            ) {
-                                                Text(
-                                                    text = word.text,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    fontWeight = if (hasAlt) FontWeight.SemiBold else FontWeight.Normal,
-                                                    color = when {
-                                                        isSelected -> palette.onAccentFill
-                                                        hasAlt -> palette.onAccentContainer
-                                                        else -> palette.inkPrimary
-                                                    },
-                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                                selectedWordForAlternatives?.let { (lIdx, wIdx) ->
-                                    val targetWord = editableLines.getOrNull(lIdx)?.words?.getOrNull(wIdx)
-                                    if (targetWord != null && targetWord.alternatives.isNotEmpty()) {
-                                        HorizontalDivider(color = palette.divider)
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .horizontalScroll(rememberScrollState()),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            targetWord.alternatives.forEach { alt ->
-                                                SkaldaSelectablePill(
-                                                    text = alt,
-                                                    selected = false,
-                                                    cornerRadius = 12.dp,
-                                                    onClick = {
-                                                        val nextLines = editableLines.mapIndexed { idx, ln ->
-                                                            if (idx != lIdx) ln
-                                                            else {
-                                                                val nextWords = ln.words.mapIndexed { wi, w ->
-                                                                    if (wi != wIdx) w
-                                                                    else w.copy(
-                                                                        text = alt,
-                                                                        alternatives = (listOf(w.text) + w.alternatives.filter { it != alt }).take(2)
-                                                                    )
-                                                                }
-                                                                ln.copy(
-                                                                    text = nextWords.joinToString(" ") { it.text },
-                                                                    words = nextWords
-                                                                )
-                                                            }
-                                                        }
-                                                        editableLines = nextLines
-                                                        editedText = nextLines.joinToString("\n") { l ->
-                                                            when (l.suggestedBlockType) {
-                                                                BlockType.TODO -> if (l.checked == true) "[x] ${l.text}" else "[ ] ${l.text}"
-                                                                BlockType.BULLETED -> "• ${l.text}"
-                                                                else -> l.text
-                                                            }
-                                                        }
-                                                        selectedWordForAlternatives = null
-                                                    }
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Editable result box
+                    // Suggestions target only the word at the caret. Never rebuild a manually edited line.
                     OutlinedTextField(
-                        value = editedText,
-                        onValueChange = { editedText = it },
+                        value = field,
+                        onValueChange = { field = it },
                         shape = RoundedCornerShape(18.dp),
                         colors = skaldaOutlinedTextFieldColors(),
-                        minLines = 3,
+                        minLines = 2,
                         maxLines = 8,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    val suggestions = remember(output, field) {
+                        wordSuggestions(editedText, field.selection.start, editableLines.flatMap { it.words })
+                    }
+                    if (suggestions != null) {
+                        val (range, alternatives) = suggestions
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            alternatives.forEach { alt ->
+                                SkaldaSelectablePill(
+                                    text = alt,
+                                    selected = false,
+                                    onClick = {
+                                        val next = editedText.replaceRange(range, alt)
+                                        field = TextFieldValue(next, TextRange(range.first + alt.length))
+                                    }
+                                )
+                            }
+                        }
+                    }
 
                     // Three crisp Concept A action buttons
                     SkaldaPrimaryButton(
@@ -789,4 +710,12 @@ fun InkLibraryPickerSheet(
             }
         }
     }
+}
+
+internal fun wordSuggestions(text: String, caret: Int, words: List<RecognizedWord>): Pair<IntRange, List<String>>? {
+    val token = Regex("""\S+""").findAll(text).firstOrNull { caret in it.range.first..it.range.last + 1 } ?: return null
+    val candidates = words.firstOrNull { it.text == token.value }
+        ?: words.firstOrNull { token.value in it.alternatives } ?: return null
+    val options = (listOf(candidates.text) + candidates.alternatives).distinct().filter { it != token.value }
+    return if (options.isEmpty()) null else token.range to options.take(4)
 }

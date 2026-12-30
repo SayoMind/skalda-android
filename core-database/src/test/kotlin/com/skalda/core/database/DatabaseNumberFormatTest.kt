@@ -1,5 +1,6 @@
 package com.skalda.core.database
 
+import com.skalda.core.model.DbPropertyType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -39,5 +40,18 @@ class DatabaseNumberFormatTest {
         assertEquals("2", DatabaseNumberFormat.formatCalculation(2.0, "count_empty", "dollar", enLocale))
         assertEquals("50%", DatabaseNumberFormat.formatCalculation(0.5, "percent_not_empty", "number", enLocale))
         assertEquals("50%", DatabaseNumberFormat.formatCalculation(0.5, "sum", "percent", enLocale))
+    }
+
+    @Test
+    fun windowsCellsKeepDatesNumbersAndEscapedTextTyped() {
+        val date = DatabaseCells.encode(DbPropertyType.DATE, "2024-02-29", ruLocale)
+        assertEquals("""{"start":"2024-02-29","end":null}""", date)
+        assertEquals(29, DatabaseCells.date(date)?.dayOfMonth)
+        assertNull(DatabaseCells.encode(DbPropertyType.DATE, "2025-02-29", ruLocale))
+        assertEquals("12.5", DatabaseCells.encode(DbPropertyType.NUMBER, "12,5", ruLocale))
+        assertEquals("0.5", DatabaseCells.encode(DbPropertyType.NUMBER, "50%", ruLocale))
+        val text = "A \"quote\""
+        assertEquals(text, DatabaseCells.display(DatabaseCells.encode(DbPropertyType.TEXT, text, enLocale)))
+        assertEquals("legacy", DatabaseCells.display("\"legacy\""))
     }
 }

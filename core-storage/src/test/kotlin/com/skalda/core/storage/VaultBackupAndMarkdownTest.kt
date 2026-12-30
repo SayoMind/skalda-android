@@ -255,6 +255,7 @@ class VaultBackupAndMarkdownTest {
                 val imported = MarkdownService.importMarkdown("Nordic Notes", exportedMd, restoredDb)
                 assertEquals("cover:fjord-mist", imported.cover)
                 assertEquals("cream", imported.background)
+                assertEquals(0, restoredDb.getPageBlocks(imported.id).count { it.plainText == "Привет мир" })
                 val importedInk = restoredDb.getPageBlocks(imported.id).first { it.type == BlockType.INK }
                 val importedDecoded = com.skalda.core.model.InkDocumentSerializer.decode(importedInk.propsJson)
                 assertEquals(1, importedDecoded.strokes.size)
@@ -264,6 +265,28 @@ class VaultBackupAndMarkdownTest {
         } finally {
             vaultDir.deleteRecursively()
             restoreDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun unlistedDatabaseNeverReplacesLiveVault() {
+        val root = Files.createTempDirectory("vault-restore").toFile()
+        try {
+            val db = File(root, "skalda.db").apply { writeText("original") }
+            val wal = File(root, "skalda.db-wal").apply { writeText("pending") }
+            val zip = ByteArrayOutputStream()
+            ZipOutputStream(zip).use {
+                it.putNextEntry(ZipEntry("manifest.json"))
+                it.write("""{"createdAtUtcMs":1,"schemaVersion":4,"files":{}}""".toByteArray())
+                it.closeEntry()
+                it.putNextEntry(ZipEntry("skalda.db"))
+                it.write("replacement".toByteArray())
+            }
+            assertTrue(runCatching { VaultBackupService.restoreBackup(zip.toByteArray().inputStream(), root) }.isFailure)
+            assertEquals("original", db.readText())
+            assertEquals("pending", wal.readText())
+        } finally {
+            root.deleteRecursively()
         }
     }
 }

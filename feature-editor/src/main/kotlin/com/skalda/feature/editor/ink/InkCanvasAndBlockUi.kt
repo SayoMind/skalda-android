@@ -574,9 +574,9 @@ fun InlineInkBlockView(
             // Adaptive concentric Concept A inline ink toolbar (measures ACTUAL block width via onSizeChanged
             // so phones, narrow tablet split-panes, and wide landscapes NEVER clip the color circle)
             var toolbarWidthDp by remember(blockId) { mutableFloatStateOf(320f) }
-            val isUltraNarrowToolbar = toolbarWidthDp < 300f
+            val isUltraNarrowToolbar = toolbarWidthDp < 352f
             val isCompactToolbar = toolbarWidthDp < 420f
-            val toolBtnSize = if (isCompactToolbar) 32.dp else 40.dp
+            val toolBtnSize = if (isCompactToolbar) 36.dp else 40.dp
             val toolIconSize = if (isCompactToolbar) 17.dp else 19.dp
             val activeInkRgb = InkColorPalette.resolveStrokeRgb(
                 colorRole = inlineColorRole.wireName,
@@ -751,7 +751,7 @@ fun InlineInkBlockView(
                     }
                 }
 
-                // Second compact row ONLY on ultra-narrow split panes (<300dp) so Undo/Redo/Aa & Color Circle NEVER clip
+                // Second compact row ONLY on ultra-narrow split panes (<352dp) so Undo/Redo/Aa & Color Circle NEVER clip
                 if (!readOnly && isUltraNarrowToolbar) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1037,8 +1037,6 @@ private fun InkModelQuietDownloadBanner(
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = palette.inkSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
             if (isDownloading) {

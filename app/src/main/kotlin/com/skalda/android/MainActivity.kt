@@ -101,10 +101,23 @@ class MainActivity : ComponentActivity() {
         super.attachBaseContext(SkaldaLocaleManager.wrapContext(newBase, savedSettings.languageTag))
     }
 
+    private var flushEditor: (() -> Unit)? = null
+
+    override fun onPause() {
+        flushEditor?.invoke()
+        super.onPause()
+    }
+
+    override fun onStop() {
+        flushEditor?.invoke()
+        super.onStop()
+    }
+
     override fun onDestroy() {
+        flushEditor?.invoke()
+        super.onDestroy()
         runCatching { activeDbRef?.driver?.close() }
         activeDbRef = null
-        super.onDestroy()
     }
 
     @OptIn(
@@ -256,6 +269,7 @@ class MainActivity : ComponentActivity() {
                     )
                 }
                 val drawerState = rememberDrawerState(DrawerValue.Closed)
+                var inlineFullscreen by remember { mutableStateOf(false) }
 
                 val undoStack = remember { mutableStateListOf<EditorUndoEntry>() }
                 val redoStack = remember { mutableStateListOf<EditorUndoEntry>() }
@@ -264,6 +278,27 @@ class MainActivity : ComponentActivity() {
                 val liveInkDocuments = remember { mutableStateMapOf<String, InkDocument>() }
                 val latestInkRevisions = remember { java.util.concurrent.ConcurrentHashMap<String, Long>() }
                 var textDbRefreshJob by remember { mutableStateOf<Job?>(null) }
+
+                // Only non-suspending primary writes run here. Never wait for ML or the main dispatcher.
+                val writer = remember { CoroutineScope(SupervisorJob() + dbWriteDispatcher) }
+                val pendingRevisions = remember { mutableMapOf<String, () -> Unit>() }
+                fun flushWrites() {
+                    val revisions = pendingRevisions.values.toList()
+                    pendingRevisions.clear()
+                    revisionDebounceJobs.values.forEach { it.cancel() }
+                    revisionDebounceJobs.clear()
+                    revisions.forEach { write -> writer.launch { write() } }
+                    val pending = writer.coroutineContext[Job]!!.children.toList()
+                    if (pending.isNotEmpty()) kotlinx.coroutines.runBlocking { pending.forEach { it.join() } }
+                }
+                DisposableEffect(writer) {
+                    flushEditor = ::flushWrites
+                    onDispose {
+                        flushWrites()
+                        flushEditor = null
+                        writer.cancel()
+                    }
+                }
 
                 val deviceDisplayName = remember {
                     "${Build.MANUFACTURER} ${Build.MODEL}".trim()
@@ -650,11 +685,14 @@ class MainActivity : ComponentActivity() {
                     ActivityResultContracts.OpenDocument()
                 ) { uri: Uri? ->
                     if (uri != null) {
+                        textDbRefreshJob?.cancel()
+                        val previews = inkBackgroundJobs.values.toList()
+                        previews.forEach { it.cancel() }
+                        inkBackgroundJobs.clear()
+                        flushWrites()
                         scope.launch(dbWriteDispatcher) {
+                            previews.forEach { it.join() }
                             runCatching {
-                                // Safely close active bridge & SQLite WAL handle BEFORE replacing skalda.db on disk
-                                revisionDebounceJobs.values.forEach { it.cancel() }
-                                revisionDebounceJobs.clear()
                                 val oldBridge = bridge
                                 val oldDb = db
                                 runCatching { oldBridge.close() }
@@ -682,6 +720,8 @@ class MainActivity : ComponentActivity() {
                                 Triple(reopenedDb, reopenedBridge, firstRestoredId)
                             }.onSuccess { (reopenedDb, reopenedBridge, firstId) ->
                                 withContext(Dispatchers.Main) {
+                                    liveInkDocuments.clear()
+                                    latestInkRevisions.clear()
                                     db = reopenedDb
                                     bridge = reopenedBridge
                                     openTabs = listOfNotNull(firstId)
@@ -988,11 +1028,11 @@ class MainActivity : ComponentActivity() {
                     val saveInkDocumentWithPreviewAndFts: (String, InkDocument) -> Unit = { blockId, doc ->
                         val prevRev = latestInkRevisions[blockId] ?: 0L
                         val stampedRev = maxOf(doc.revision, prevRev + 1L)
-                        val stampedDoc = doc.copy(revision = stampedRev)
+                        val stampedDoc = doc.copy(revision = stampedRev).withoutStaleInkMetadata()
                         latestInkRevisions[blockId] = stampedRev
                         liveInkDocuments[blockId] = stampedDoc
                         val encoded = InkDocumentSerializer.encode(stampedDoc)
-                        scope.launch(dbWriteDispatcher) {
+                        writer.launch {
                             if ((latestInkRevisions[blockId] ?: 0L) <= stampedRev) {
                                 db.updateBlock(blockId, propsJson = encoded)
                                 bridge.onLocalBlockChanged(blockId)
@@ -1026,6 +1066,7 @@ class MainActivity : ComponentActivity() {
                                 // so newer strokes drawn during background processing are NEVER reverted!
                                 withContext(Dispatchers.Main) {
                                     val latest = liveInkDocuments[blockId] ?: stampedDoc
+                                    if (latest.revision != stampedRev) return@withContext
                                     val merged = latest.copy(
                                         previewAsset = previewPair?.first ?: latest.previewAsset,
                                         previewHash = previewPair?.second ?: latest.previewHash,
@@ -1034,7 +1075,7 @@ class MainActivity : ComponentActivity() {
                                     )
                                     liveInkDocuments[blockId] = merged
                                     val mergedEncoded = InkDocumentSerializer.encode(merged)
-                                    scope.launch(dbWriteDispatcher) {
+                                    writer.launch {
                                         if ((latestInkRevisions[blockId] ?: 0L) <= merged.revision) {
                                             db.updateBlock(blockId, propsJson = mergedEncoded)
                                             bridge.onLocalBlockChanged(blockId)
@@ -1306,19 +1347,28 @@ class MainActivity : ComponentActivity() {
                                     val views = remember(pid, dbVersion) { db.getDbViews(pid) }
                                     DatabaseScreen(
                                         databasePage = pageMeta,
+                                        readOnly = remoteMeta?.accessLevel == ShareAccessLevel.READ_ONLY,
                                         properties = props,
                                         rows = rows,
                                         views = views,
                                         hasFloatingBottomBar = hasFloatingBottomBar,
-                                        onAddRow = { title -> db.addDbRow(pid, title); dbVersion++ },
+                                        onAddRow = { title ->
+                                            val row = db.addDbRow(pid, title)
+                                            bridge.onLocalBlockChanged(row.page.id)
+                                            bridge.onLocalPageMetaChanged(row.page.id)
+                                            dbVersion++
+                                        },
                                         onAddInkRow = { title ->
                                             val createdRow = db.addDbRow(pid, title)
+                                            bridge.onLocalBlockChanged(createdRow.page.id)
+                                            bridge.onLocalPageMetaChanged(createdRow.page.id)
                                             val initDoc = InkDocument(paperTemplate = settings.stylus.defaultPaperTemplate)
-                                            db.insertBlock(
+                                            val inkBlock = db.insertBlock(
                                                 pageId = createdRow.page.id,
                                                 type = BlockType.INK,
                                                 propsJson = InkDocumentSerializer.encode(initDoc)
                                             )
+                                            bridge.onLocalBlockChanged(inkBlock.id)
                                             dbVersion++
                                             selectPage(createdRow.page.id)
                                         },
@@ -1376,7 +1426,7 @@ class MainActivity : ComponentActivity() {
                                         hasFloatingBottomBar = hasFloatingBottomBar,
                                         recognizer = inkRecognizer,
                                         onTitleChange = { newTitle ->
-                                            scope.launch(dbWriteDispatcher) {
+                                            writer.launch {
                                                 db.getPageMeta(pid)?.let { cur ->
                                                     db.updatePageMeta(cur.copy(title = newTitle))
                                                     bridge.onLocalPageMetaChanged(pid)
@@ -1422,6 +1472,7 @@ class MainActivity : ComponentActivity() {
                                         } else null
                                     }
                                     PageEditorScreen(
+                                        onFullscreenChange = { inlineFullscreen = it },
                                         page = pageMeta,
                                         blocks = blocks,
                                         backlinks = backlinks,
@@ -1443,7 +1494,7 @@ class MainActivity : ComponentActivity() {
                                             if (prev != newTitle) {
                                                 undoStack.add(EditorUndoEntry(pid, null, true, prev, newTitle))
                                                 redoStack.clear()
-                                                scope.launch(dbWriteDispatcher) {
+                                                writer.launch {
                                                     db.getPageMeta(pid)?.let { cur ->
                                                         db.updatePageMeta(cur.copy(title = newTitle))
                                                         bridge.onLocalPageMetaChanged(pid)
@@ -1461,7 +1512,7 @@ class MainActivity : ComponentActivity() {
                                             val prev = currentBlock?.plainText ?: ""
                                             undoStack.add(EditorUndoEntry(pid, blockId, false, prev, newText))
                                             redoStack.clear()
-                                            scope.launch(dbWriteDispatcher) {
+                                            writer.launch {
                                                 val liveBlock = db.getBlock(blockId)
                                                 val updatedProps = liveBlock?.propsJson?.let { p ->
                                                     if (p.contains("\"starter_slot\"")) stripStarterSlotProp(p) else null
@@ -1477,9 +1528,13 @@ class MainActivity : ComponentActivity() {
                                             val prof = activeProfile
                                             val seed = activeSeed
                                             if (prof != null && seed != null) {
-                                                revisionDebounceJobs[blockId] = scope.launch(dbWriteDispatcher) {
-                                                    delay(450L)
+                                                pendingRevisions[blockId] = {
                                                     db.recordRevision(pid, blockId, RevisionAction.UPDATED, prof, prev, newText, seed)
+                                                }
+                                                revisionDebounceJobs[blockId] = scope.launch {
+                                                    delay(450L)
+                                                    pendingRevisions.remove(blockId)?.let { write -> writer.launch { write() } }
+                                                    revisionDebounceJobs.remove(blockId)
                                                 }
                                             }
                                             textDbRefreshJob?.cancel()
@@ -1591,8 +1646,9 @@ class MainActivity : ComponentActivity() {
                                         onOpenPageLink = selectPage,
                                         onAddComment = { blockId, body ->
                                             activeProfile?.let { prof ->
-                                                val thread = db.createCommentThread(pid, blockId, prof, body)
-                                                bridge.onLocalCommentAdded(pid, blockId, thread.id, body)
+                                                val commentId = java.util.UUID.randomUUID().toString()
+                                                db.createCommentThread(pid, blockId, prof, body, commentId = commentId)
+                                                bridge.onLocalCommentAdded(pid, blockId, commentId, body)
                                                 dbVersion++
                                             }
                                         },
@@ -1648,7 +1704,7 @@ class MainActivity : ComponentActivity() {
                                         },
                                         onBlockPresenceChanged = { blockId, caretOffset ->
                                             if (activePageIdRef.get() == pid) {
-                                                scope.launch(Dispatchers.IO) {
+                                                scope.launch {
                                                     coordinator.broadcastPresence(pid, blockId, caretOffset)
                                                 }
                                             }
@@ -2001,11 +2057,14 @@ class MainActivity : ComponentActivity() {
                         }
                     } else {
                         // COMPACT MODE (< 600dp — Smartphone):
-                        // - Modal Drawer with 3-button footer (Trash, Appearance, Settings — 0 duplicates!)
+                        // - Modal drawer owns navigation while open.
                         // - Floating 24dp 4-corner One UI 9 squircle ContentSheet over ShellBackdrop
                         // - Floating 4-action Glassy Bottom Capsule (Menu, Search, +, Nearby / P2P)
                         val phoneSheetShape = remember { TabletIndexCardGeometry.phoneSheetCorners().toShape() }
 
+                        val drawerVisible = drawerState.isOpen || drawerState.targetValue == DrawerValue.Open ||
+                            drawerState.currentOffset > -with(LocalDensity.current) { 312.dp.toPx() } + 1f
+                        BackHandler(enabled = drawerVisible) { scope.launch { drawerState.close() } }
                         ModalNavigationDrawer(
                             drawerState = drawerState,
                             drawerContent = {
@@ -2099,7 +2158,7 @@ class MainActivity : ComponentActivity() {
                                 floatingInviteOverlay()
 
                                 // Compact Glassy Bottom Bar: STRICTLY 4 thumb-zone actions (hidden when IME is open)
-                                if (destination == MainDestination.EDITOR && !isImeVisible) {
+                                if (destination == MainDestination.EDITOR && !isImeVisible && !drawerVisible && !inlineFullscreen) {
                                     val barCutoutColor = palette.glassyPlateColor.copy(alpha = 1f)
                                     OneUiGlassyBottomBar(
                                         disableTransparency = settings.disableTransparency,
@@ -2486,14 +2545,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun stripStarterSlotProp(propsJson: String): String {
-        val cleaned = propsJson
-            .replace(Regex(""""starter_slot"\s*:\s*"[^"]*"\s*,?\s*"""), "")
-            .replace(Regex(""",\s*}"""), "}")
-            .trim()
-        return if (cleaned.isEmpty() || cleaned == "{,}") "{}" else cleaned
-    }
-
     /**
      * Translates the default starter page & starter blocks live when the user switches languages,
      * without ever overwriting pages or blocks that the user edited or checked.
@@ -2504,8 +2555,8 @@ class MainActivity : ComponentActivity() {
             "Welcome to Skalda for Android (One UI 9 + Android 16)."
         val knownSlashes = collectKnownLocalizedStrings(localizedCtx, DsR.string.starter_todo_slash) +
             "Try typing '/' to insert blocks or open LAN P2P to collaborate with Windows." +
-            "Tap any line or type / to add blocks, checklists, code, or S Pen sketches." +
-            "Нажмите на строку или введите «/», чтобы добавить блоки, задачи, код или набросок S Pen."
+            "Tap any line or type / to add blocks, checklists, code, or stylus sketches." +
+            "Нажмите на строку или введите «/», чтобы добавить блоки, задачи, код или набросок стилусом."
         val knownP2ps = collectKnownLocalizedStrings(localizedCtx, DsR.string.starter_todo_p2p)
 
         var updated = false
@@ -2600,4 +2651,15 @@ class MainActivity : ComponentActivity() {
         }
         return null
     }
+}
+
+
+internal fun InkDocument.withoutStaleInkMetadata(): InkDocument =
+    if (strokes.isEmpty()) copy(previewAsset = null, previewHash = null, recognizedText = "") else this
+
+internal fun stripStarterSlotProp(propsJson: String): String {
+    return runCatching {
+        val obj = kotlinx.serialization.json.Json.parseToJsonElement(propsJson) as kotlinx.serialization.json.JsonObject
+        kotlinx.serialization.json.JsonObject(obj - "starter_slot").toString()
+    }.getOrDefault(propsJson)
 }

@@ -60,7 +60,19 @@ object CrdtOpKind {
     const val DATABASE_CELL_SET = 8
     const val COMMENT_ADD = 9
     const val PAGE_META_UPDATE = 10
+    const val DATABASE_VIEW_UPSERT = 11
+    const val DATABASE_PROPERTY_DELETE = 12
 }
+
+@Serializable
+data class DatabaseViewPayload(
+    val id: String,
+    val ownerBlock: String? = null,
+    val name: String,
+    val type: String,
+    val config: String,
+    val sortKey: String
+)
 
 @Serializable
 data class CrdtOperation(
@@ -81,6 +93,8 @@ data class CrdtOperation(
     val anchorOpId: CrdtOpId? = null,
     val targetOpId: CrdtOpId? = null,
     val textValue: String? = null,
+    val utf16Unit: Int? = null,
+    val view: DatabaseViewPayload? = null,
     val propertyId: String? = null,
     val propertyName: String? = null,
     val propertyType: String? = null,
@@ -181,7 +195,7 @@ class RgaTextBuffer {
                 val op = pendingOrphans[i]
                 val ok = when (op.kind) {
                     CrdtOpKind.TEXT_INSERT -> !op.textValue.isNullOrEmpty() &&
-                        applyInsert(op.id, op.anchorOpId, op.textValue[0], caretRef)
+                        applyInsert(op.id, op.anchorOpId, op.character(), caretRef)
                     CrdtOpKind.TEXT_DELETE -> op.targetOpId != null &&
                         applyDelete(op.targetOpId, caretRef)
                     else -> false
@@ -199,7 +213,7 @@ class CrdtBlockState(val blockId: String) {
     var sectionPageId: String = ""
     var pageId: String = ""
     var parentId: String? = null
-    var sortKey: String = "a0"
+    var sortKey: String = "V"
     var blockType: String = "paragraph"
     var propsJson: String = "{}"
     var isDeleted: Boolean = false
@@ -217,7 +231,9 @@ data class CrdtDbPropertyState(
     val name: String,
     val type: String,
     val configJson: String,
-    val clock: CrdtOpId
+    val clock: CrdtOpId,
+    val sortKey: String? = null,
+    val isDeleted: Boolean = false
 )
 
 data class CrdtDbCellState(
@@ -255,6 +271,7 @@ class CrdtDocumentEngine(private val localPeerId: String) {
     private val log = mutableListOf<CrdtOperation>()
     private val blocks = HashMap<String, CrdtBlockState>()
     private val pageMeta = HashMap<Pair<String, String>, Pair<String?, CrdtOpId>>()
+    private val dbViews = HashMap<Pair<String, String>, CrdtOperation>()
     private val dbProperties = HashMap<String, CrdtDbPropertyState>()
     private val dbCells = HashMap<Pair<String, String>, CrdtDbCellState>()
     private val comments = HashMap<String, CrdtCommentState>()
@@ -318,6 +335,7 @@ class CrdtDocumentEngine(private val localPeerId: String) {
                 }
             }
 
+            dbViews.keys.removeAll { it.first in pageIds }
             for (key in dbProperties.keys.toList()) {
                 val p = dbProperties[key] ?: continue
                 if (propIds.contains(key) || pageIds.contains(p.databaseId)) {
@@ -540,7 +558,8 @@ class CrdtDocumentEngine(private val localPeerId: String) {
                     authorPublicKey = authorPublicKey,
                     timestampUtcMs = System.currentTimeMillis(),
                     anchorOpId = anchor,
-                    textValue = ch.toString(),
+                    textValue = if (ch.isSurrogate()) "\uFFFD" else ch.toString(),
+                    utf16Unit = ch.code.takeIf { ch.isSurrogate() },
                     vectorClock = vectorClock.snapshot()
                 )
                 applyOperation(op, isRemote = false, caretRef = caretRef)
@@ -593,6 +612,25 @@ class CrdtDocumentEngine(private val localPeerId: String) {
         return generated
     }
 
+    fun getDatabaseView(databaseId: String, id: String): DatabaseViewPayload? =
+        synchronized(gate) { dbViews[databaseId to id]?.view }
+
+    fun createDatabaseViewUpsert(
+        sectionPageId: String, databaseId: String, view: DatabaseViewPayload,
+        authorId: String, authorName: String, domain: String? = null, publicKey: String? = null
+    ): CrdtOperation {
+        val op = synchronized(gate) {
+            CrdtOperation(
+                id = nextOpId(), kind = CrdtOpKind.DATABASE_VIEW_UPSERT, sectionPageId = sectionPageId,
+                pageId = databaseId, blockId = databaseId, authorId = authorId, authorName = authorName,
+                authorDomainAccount = domain, authorPublicKey = publicKey, timestampUtcMs = System.currentTimeMillis(),
+                view = view, vectorClock = vectorClock.snapshot()
+            ).also { applyOperation(it, isRemote = false) }
+        }
+        onLocalOperationsGenerated?.invoke(listOf(op))
+        return op
+    }
+
     fun createDatabasePropertyUpsert(
         sectionPageId: String,
         databaseId: String,
@@ -603,13 +641,16 @@ class CrdtDocumentEngine(private val localPeerId: String) {
         authorId: String,
         authorName: String,
         authorDomainAccount: String? = null,
-        authorPublicKey: String? = null
+        authorPublicKey: String? = null,
+        sortKey: String? = null,
+        deleted: Boolean = false
     ): CrdtOperation {
         val op = synchronized(gate) {
             val id = nextOpId()
             CrdtOperation(
                 id = id,
-                kind = CrdtOpKind.DATABASE_PROPERTY_UPSERT,
+                kind = if (deleted) CrdtOpKind.DATABASE_PROPERTY_DELETE else CrdtOpKind.DATABASE_PROPERTY_UPSERT,
+                sortKey = sortKey,
                 sectionPageId = sectionPageId,
                 pageId = databaseId,
                 blockId = databaseId,
@@ -712,7 +753,7 @@ class CrdtDocumentEngine(private val localPeerId: String) {
                 localPeerId, authorName
             ).last()
             CrdtOpKind.BLOCK_DELETE -> createBlockDelete(sectionPageId, pageId, blockId, localPeerId, authorName)
-            else -> createBlockInsert(sectionPageId, pageId, blockId, pageId, "a0", blockType ?: "paragraph", localPeerId, authorName)
+            else -> createBlockInsert(sectionPageId, pageId, blockId, pageId, "V", blockType ?: "paragraph", localPeerId, authorName)
         }
     }
 
@@ -782,7 +823,7 @@ class CrdtDocumentEngine(private val localPeerId: String) {
                     val prevText = b.text.getText()
                     val textVal = op.textValue
                     if (!textVal.isNullOrEmpty()) {
-                        val ch = textVal[0]
+                        val ch = op.character()
                         if (!b.text.applyInsert(op.id, op.anchorOpId, ch, caretRef)) {
                             b.text.queuePending(op)
                         } else {
@@ -815,7 +856,13 @@ class CrdtDocumentEngine(private val localPeerId: String) {
                     }
                     revision = makeRevision(op, RevisionAction.PROPERTY_CHANGED, op.metaKey, op.metaValue)
                 }
-                CrdtOpKind.DATABASE_PROPERTY_UPSERT -> {
+                CrdtOpKind.DATABASE_VIEW_UPSERT -> {
+                    op.view?.let { view ->
+                        val key = op.pageId to view.id
+                        if (op.id >= (dbViews[key]?.id ?: CrdtOpId.ZERO)) dbViews[key] = op
+                    }
+                }
+                CrdtOpKind.DATABASE_PROPERTY_DELETE, CrdtOpKind.DATABASE_PROPERTY_UPSERT -> {
                     val propId = op.propertyId
                     if (propId != null) {
                         val existing = dbProperties[propId]
@@ -826,6 +873,8 @@ class CrdtDocumentEngine(private val localPeerId: String) {
                                 name = op.propertyName ?: "",
                                 type = op.propertyType ?: "text",
                                 configJson = op.propertyConfigJson ?: "{}",
+                                sortKey = op.sortKey ?: existing?.sortKey,
+                                isDeleted = op.kind == CrdtOpKind.DATABASE_PROPERTY_DELETE,
                                 clock = op.id
                             )
                         }
@@ -899,3 +948,6 @@ class CrdtDocumentEngine(private val localPeerId: String) {
             signature = null
         )
 }
+
+private fun CrdtOperation.character(): Char =
+    utf16Unit?.takeIf { it in 0..65535 }?.toChar() ?: textValue!!.first()

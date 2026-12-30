@@ -36,7 +36,7 @@ object InkPreviewRenderer {
         val scale = minOf(
             1.0f,
             maxDimensionPx.toFloat() / max(contentW, contentH)
-        ).coerceAtLeast(0.25f)
+        )
 
         val bmpW = ceil(contentW * scale).toInt().coerceIn(64, maxDimensionPx)
         val bmpH = ceil(contentH * scale).toInt().coerceIn(64, maxDimensionPx)

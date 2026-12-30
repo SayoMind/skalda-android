@@ -98,7 +98,9 @@ object VaultBackupService {
         targetVaultRoot: File,
         onProgress: (BackupProgress) -> Unit = {}
     ): BackupManifest {
-        val tempExtract = File(targetVaultRoot.parentFile ?: targetVaultRoot, ".restore-${System.currentTimeMillis()}").apply { mkdirs() }
+        val parent = targetVaultRoot.absoluteFile.parentFile
+        parent.mkdirs()
+        val tempExtract = java.nio.file.Files.createTempDirectory(parent.toPath(), ".restore-").toFile()
         try {
             var totalBytes = 0L
             var entryCount = 0
@@ -117,10 +119,15 @@ object VaultBackupService {
                     if (entry.isDirectory) continue
 
                     if (name == "manifest.json") {
+                        require(manifest == null) { "Duplicate manifest" }
                         val bytes = zis.readBytes()
                         manifest = json.decodeFromString<BackupManifest>(bytes.toString(Charsets.UTF_8))
                     } else {
+                        require(name == "skalda.db" || name == "vault.json" || name.startsWith("assets/")) {
+                            "Unsupported backup entry"
+                        }
                         val outFile = File(tempExtract, name)
+                        require(!outFile.exists()) { "Duplicate backup entry" }
                         val canonicalRoot = tempExtract.canonicalPath
                         if (!outFile.canonicalPath.startsWith(canonicalRoot)) {
                             throw SecurityException("Zip-slip attempt: $name")
@@ -153,19 +160,41 @@ object VaultBackupService {
                 }
             }
 
+            require(verifiedManifest.formatVersion == 1 && verifiedManifest.files.keys == actualHashes.keys) {
+                "Unsupported or incomplete backup manifest"
+            }
+            val header = File(tempExtract, "skalda.db").inputStream().use { input ->
+                ByteArray(16).also { java.io.DataInputStream(input).readFully(it) }
+            }
+            require(header.decodeToString() == "SQLite format 3\u0000") { "Invalid database header" }
+
+            // Keep the original database, sidecars and assets together until the whole replacement succeeds.
             targetVaultRoot.mkdirs()
-            // Remove stale WAL/SHM sidecars before replacing skalda.db so SQLite never replays old WAL frames over the restored DB
-            listOf("skalda.db-wal", "skalda.db-shm", "skalda.db-journal").forEach { sidecar ->
-                File(targetVaultRoot, sidecar).takeIf { it.exists() }?.delete()
-            }
-            tempExtract.listFiles()?.forEach { child ->
-                val dest = File(targetVaultRoot, child.name)
-                if (dest.exists()) dest.deleteRecursively()
-                if (!child.renameTo(dest)) {
-                    child.copyRecursively(dest, overwrite = true)
-                    child.deleteRecursively()
+            val rollback = java.nio.file.Files.createTempDirectory(parent.toPath(), ".previous-").toFile()
+            val installed = mutableListOf<File>()
+            val staged = requireNotNull(tempExtract.listFiles())
+            val names = staged.map { it.name } + listOf("skalda.db-wal", "skalda.db-shm", "skalda.db-journal")
+            try {
+                for (name in names) {
+                    val original = File(targetVaultRoot, name)
+                    if (original.exists()) check(original.renameTo(File(rollback, name))) { "Cannot stage $name" }
                 }
+                for (child in staged) {
+                    val dest = File(targetVaultRoot, child.name)
+                    check(child.renameTo(dest)) { "Cannot install ${child.name}" }
+                    installed.add(dest)
+                }
+            } catch (failure: Exception) {
+                installed.forEach { it.deleteRecursively() }
+                rollback.listFiles()?.forEach { old ->
+                    if (!old.renameTo(File(targetVaultRoot, old.name))) {
+                        failure.addSuppressed(IllegalStateException("Previous ${old.name} retained in ${rollback.name}"))
+                    }
+                }
+                rollback.delete()
+                throw failure
             }
+            rollback.deleteRecursively()
             return verifiedManifest
         } finally {
             tempExtract.deleteRecursively()

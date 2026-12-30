@@ -239,118 +239,105 @@ fun StylusFloatingToolbar(
                 color = capsuleBg,
                 border = BorderStroke(1.dp, palette.borderSubtle),
                 modifier = Modifier
-                    .fillMaxWidth()
                     .widthIn(max = 640.dp)
+                    .fillMaxWidth()
                     .padding(horizontal = 10.dp)
                     .skaldaAmbientShadow(isDark = palette.isDark, cornerRadius = outerRadius, offsetY = 5.dp, blurRadius = 18.dp)
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 6.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth().padding(6.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Left pinned: Ironclad Stylus-Only 1-tap toggle (always visible!)
                     StylusOnlyStatusBadge(
                         stylusOnlyMode = stylusOnlyMode,
-                        onClick = onToggleStylusOnly
+                        onClick = onToggleStylusOnly,
+                        compact = true
+                    )
+                    ToolbarToolButton(
+                        icon = Icons.Outlined.HistoryEdu,
+                        contentDescription = stringResource(DsR.string.ink_tool_fountain),
+                        selected = activeMode == ActiveInkCanvasMode.DRAW && activeTool == InkTool.FOUNTAIN_PEN,
+                        cornerRadius = innerRadius,
+                        onClick = { onSelectTool(InkTool.FOUNTAIN_PEN) }
+                    )
+                    ToolbarToolButton(
+                        icon = Icons.Outlined.Edit,
+                        contentDescription = stringResource(DsR.string.ink_tool_ballpoint),
+                        selected = activeMode == ActiveInkCanvasMode.DRAW && activeTool == InkTool.BALLPOINT,
+                        cornerRadius = innerRadius,
+                        onClick = { onSelectTool(InkTool.BALLPOINT) }
+                    )
+                    ToolbarToolButton(
+                        icon = Icons.Outlined.Create,
+                        contentDescription = stringResource(DsR.string.ink_tool_pencil),
+                        selected = activeMode == ActiveInkCanvasMode.DRAW && activeTool == InkTool.PENCIL,
+                        cornerRadius = innerRadius,
+                        onClick = { onSelectTool(InkTool.PENCIL) }
+                    )
+                    ToolbarToolButton(
+                        icon = Icons.Outlined.BorderColor,
+                        contentDescription = stringResource(DsR.string.ink_tool_highlighter),
+                        selected = activeMode == ActiveInkCanvasMode.DRAW && activeTool == InkTool.HIGHLIGHTER,
+                        cornerRadius = innerRadius,
+                        onClick = { onSelectTool(InkTool.HIGHLIGHTER) }
+                    )
+                    ToolbarToolButton(
+                        icon = Icons.Outlined.AutoFixNormal,
+                        contentDescription = stringResource(DsR.string.ink_tool_eraser),
+                        selected = activeMode == ActiveInkCanvasMode.ERASE,
+                        cornerRadius = innerRadius,
+                        onClick = onSelectEraser
+                    )
+                    ToolbarToolButton(
+                        icon = Icons.Outlined.SelectAll,
+                        contentDescription = stringResource(DsR.string.ink_tool_lasso),
+                        selected = activeMode == ActiveInkCanvasMode.LASSO,
+                        cornerRadius = innerRadius,
+                        onClick = onSelectLasso
                     )
 
-                    // Center scrollable: Pen Tools, Color/Template drawer, Undo/Redo
-                    Row(
+                    // Color / Width / Paper Template drawer toggle
+                    val activeRgb = InkColorPalette.resolveStrokeRgb(
+                        activeColorRole.wireName,
+                        null,
+                        palette.isDark,
+                        isHighlighter = activeTool == InkTool.HIGHLIGHTER
+                    )
+                    Box(
                         modifier = Modifier
-                            .weight(1f)
-                            .horizontalScroll(rememberScrollState()),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            .size(42.dp)
+                            .clip(RoundedCornerShape(innerRadius))
+                            .background(if (showStyleDrawer) palette.accentContainer else Color.Transparent)
+                            .clickable { showStyleDrawer = !showStyleDrawer },
+                        contentAlignment = Alignment.Center
                     ) {
-                        ToolbarToolButton(
-                            icon = Icons.Outlined.HistoryEdu,
-                            contentDescription = stringResource(DsR.string.ink_tool_fountain),
-                            selected = activeMode == ActiveInkCanvasMode.DRAW && activeTool == InkTool.FOUNTAIN_PEN,
-                            cornerRadius = innerRadius,
-                            onClick = { onSelectTool(InkTool.FOUNTAIN_PEN) }
-                        )
-                        ToolbarToolButton(
-                            icon = Icons.Outlined.Edit,
-                            contentDescription = stringResource(DsR.string.ink_tool_ballpoint),
-                            selected = activeMode == ActiveInkCanvasMode.DRAW && activeTool == InkTool.BALLPOINT,
-                            cornerRadius = innerRadius,
-                            onClick = { onSelectTool(InkTool.BALLPOINT) }
-                        )
-                        ToolbarToolButton(
-                            icon = Icons.Outlined.Create,
-                            contentDescription = stringResource(DsR.string.ink_tool_pencil),
-                            selected = activeMode == ActiveInkCanvasMode.DRAW && activeTool == InkTool.PENCIL,
-                            cornerRadius = innerRadius,
-                            onClick = { onSelectTool(InkTool.PENCIL) }
-                        )
-                        ToolbarToolButton(
-                            icon = Icons.Outlined.BorderColor,
-                            contentDescription = stringResource(DsR.string.ink_tool_highlighter),
-                            selected = activeMode == ActiveInkCanvasMode.DRAW && activeTool == InkTool.HIGHLIGHTER,
-                            cornerRadius = innerRadius,
-                            onClick = { onSelectTool(InkTool.HIGHLIGHTER) }
-                        )
-                        ToolbarToolButton(
-                            icon = Icons.Outlined.AutoFixNormal,
-                            contentDescription = stringResource(DsR.string.ink_tool_eraser),
-                            selected = activeMode == ActiveInkCanvasMode.ERASE,
-                            cornerRadius = innerRadius,
-                            onClick = onSelectEraser
-                        )
-                        ToolbarToolButton(
-                            icon = Icons.Outlined.SelectAll,
-                            contentDescription = stringResource(DsR.string.ink_tool_lasso),
-                            selected = activeMode == ActiveInkCanvasMode.LASSO,
-                            cornerRadius = innerRadius,
-                            onClick = onSelectLasso
-                        )
-
-                        // Color / Width / Paper Template drawer toggle
-                        val activeRgb = InkColorPalette.resolveStrokeRgb(
-                            activeColorRole.wireName,
-                            null,
-                            palette.isDark,
-                            isHighlighter = activeTool == InkTool.HIGHLIGHTER
-                        )
                         Box(
                             modifier = Modifier
-                                .size(42.dp)
-                                .clip(RoundedCornerShape(innerRadius))
-                                .background(if (showStyleDrawer) palette.accentContainer else Color.Transparent)
-                                .clickable { showStyleDrawer = !showStyleDrawer },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(20.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(activeRgb.toComposeInt()))
-                                    .border(2.dp, palette.inkPrimary.copy(alpha = 0.65f), CircleShape)
-                            )
-                        }
-
-                        ToolbarToolButton(
-                            icon = Icons.AutoMirrored.Outlined.Undo,
-                            contentDescription = stringResource(DsR.string.action_undo),
-                            selected = false,
-                            enabled = canUndo,
-                            cornerRadius = innerRadius,
-                            onClick = onUndo
-                        )
-                        ToolbarToolButton(
-                            icon = Icons.AutoMirrored.Outlined.Redo,
-                            contentDescription = stringResource(DsR.string.action_redo),
-                            selected = false,
-                            enabled = canRedo,
-                            cornerRadius = innerRadius,
-                            onClick = onRedo
+                                .size(20.dp)
+                                .clip(CircleShape)
+                                .background(Color(activeRgb.toComposeInt()))
+                                .border(2.dp, palette.inkPrimary.copy(alpha = 0.65f), CircleShape)
                         )
                     }
 
-                    // Right pinned: Recognize "Аа", Language pill, and Collapse (always 1-tap reachable!)
+                    ToolbarToolButton(
+                        icon = Icons.AutoMirrored.Outlined.Undo,
+                        contentDescription = stringResource(DsR.string.action_undo),
+                        selected = false,
+                        enabled = canUndo,
+                        cornerRadius = innerRadius,
+                        onClick = onUndo
+                    )
+                    ToolbarToolButton(
+                        icon = Icons.AutoMirrored.Outlined.Redo,
+                        contentDescription = stringResource(DsR.string.action_redo),
+                        selected = false,
+                        enabled = canRedo,
+                        cornerRadius = innerRadius,
+                        onClick = onRedo
+                    )
                     val recDesc = stringResource(DsR.string.ink_recognize_action)
                     Surface(
                         shape = RoundedCornerShape(innerRadius),

@@ -30,6 +30,10 @@ import com.skalda.core.designsystem.*
 import com.skalda.core.designsystem.R as DsR
 import com.skalda.core.model.*
 import java.util.Locale
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
+import java.time.temporal.WeekFields
+import com.skalda.core.database.DatabaseCells
 
 @Composable
 fun DatabaseScreen(
@@ -38,6 +42,7 @@ fun DatabaseScreen(
     rows: List<DbRow>,
     views: List<DbView>,
     hasFloatingBottomBar: Boolean = true,
+    readOnly: Boolean = false,
     onAddRow: (title: String) -> Unit,
     onAddInkRow: (title: String) -> Unit = onAddRow,
     onUpdateCell: (rowPageId: String, propertyId: String, value: String) -> Unit,
@@ -82,7 +87,7 @@ fun DatabaseScreen(
             ),
             subtitle = stringResource(DsR.string.db_items_count_fmt, filteredRows.size),
             actions = {
-                OneUiTonalIconButton(
+                if (!readOnly) OneUiTonalIconButton(
                     icon = Icons.Outlined.Draw,
                     contentDescription = stringResource(DsR.string.db_new_ink_entry),
                     onClick = { onAddInkRow("") }
@@ -92,7 +97,7 @@ fun DatabaseScreen(
                     contentDescription = stringResource(DsR.string.db_sort),
                     onClick = { sortDesc = !sortDesc }
                 )
-                OneUiTonalIconButton(
+                if (!readOnly) OneUiTonalIconButton(
                     icon = Icons.Outlined.Add,
                     contentDescription = stringResource(DsR.string.db_new_item),
                     onClick = { showNewRowDialog = true }
@@ -100,12 +105,13 @@ fun DatabaseScreen(
             }
         )
 
-        // View switcher pills for all 6 views
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        FlowRow(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            maxItemsInEachRow = 3,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            items(DbViewType.entries) { viewType ->
+            DbViewType.entries.forEach { viewType ->
                 val label = when (viewType) {
                     DbViewType.TABLE -> stringResource(DsR.string.db_view_table)
                     DbViewType.BOARD -> stringResource(DsR.string.db_view_board)
@@ -114,11 +120,18 @@ fun DatabaseScreen(
                     DbViewType.LIST -> stringResource(DsR.string.db_view_list)
                     DbViewType.TIMELINE -> stringResource(DsR.string.db_view_timeline)
                 }
-                SkaldaSelectablePill(
-                    text = label,
-                    selected = activeViewType == viewType,
-                    onClick = { activeViewType = viewType }
-                )
+                val selected = activeViewType == viewType
+                Box(
+                    Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
+                        .background(if (selected) palette.accentContainer else Color.Transparent)
+                        .clickable { activeViewType = viewType }
+                        .heightIn(min = 44.dp).padding(horizontal = 3.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(label, style = MaterialTheme.typography.labelLarge,
+                        color = if (selected) palette.onAccentContainer else palette.inkSecondary,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+                }
             }
         }
 
@@ -137,17 +150,21 @@ fun DatabaseScreen(
 
         Box(modifier = Modifier.weight(1f).padding(bottom = bottomClearance)) {
             when (activeViewType) {
-                DbViewType.TABLE -> TableDbView(properties, filteredRows, onUpdateCell, onOpenRowPage)
-                DbViewType.BOARD -> BoardDbView(properties, filteredRows, onUpdateCell, onOpenRowPage, onAddInkToRow)
-                DbViewType.CALENDAR -> CalendarDbView(filteredRows, onOpenRowPage)
+                DbViewType.TABLE -> BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val columns = properties.count { it.type != DbPropertyType.TITLE } + 1
+                    val width = ((maxWidth - 60.dp) / columns).coerceIn(94.dp, 168.dp)
+                    TableDbView(width, readOnly, properties, filteredRows, onUpdateCell, onOpenRowPage)
+                }
+                DbViewType.BOARD -> BoardDbView(readOnly, properties, filteredRows, onUpdateCell, onOpenRowPage, onAddInkToRow)
+                DbViewType.CALENDAR -> DatedRows(properties, filteredRows, true, onOpenRowPage)
                 DbViewType.GALLERY -> GalleryDbView(filteredRows, onOpenRowPage)
                 DbViewType.LIST -> ListDbView(properties, filteredRows, onOpenRowPage)
-                DbViewType.TIMELINE -> TimelineDbView(filteredRows, onOpenRowPage)
+                DbViewType.TIMELINE -> DatedRows(properties, filteredRows, false, onOpenRowPage)
             }
         }
     }
 
-    if (showNewRowDialog) {
+    if (!readOnly && showNewRowDialog) {
         var rowTitle by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showNewRowDialog = false },
@@ -169,10 +186,8 @@ fun DatabaseScreen(
                 SkaldaPrimaryButton(
                     text = stringResource(DsR.string.common_create),
                     onClick = {
-                        if (rowTitle.isNotBlank()) {
-                            onAddRow(rowTitle.trim())
-                            showNewRowDialog = false
-                        }
+                        onAddRow(rowTitle.trim())
+                        showNewRowDialog = false
                     }
                 )
             },
@@ -185,8 +200,15 @@ fun DatabaseScreen(
     }
 }
 
+private val editableTypes = setOf(
+    DbPropertyType.NUMBER, DbPropertyType.TEXT, DbPropertyType.DATE, DbPropertyType.CHECKBOX,
+    DbPropertyType.STATUS, DbPropertyType.SELECT, DbPropertyType.URL, DbPropertyType.EMAIL, DbPropertyType.PHONE
+)
+
 @Composable
 private fun TableDbView(
+    columnWidth: androidx.compose.ui.unit.Dp,
+    readOnly: Boolean,
     properties: List<DbProperty>,
     rows: List<DbRow>,
     onUpdateCell: (String, String, String) -> Unit,
@@ -194,17 +216,6 @@ private fun TableDbView(
 ) {
     val palette = LocalSkaldaPalette.current
     val untitledStr = stringResource(DsR.string.untitled)
-    val todoLabel = stringResource(DsR.string.db_status_todo)
-    val inProgressLabel = stringResource(DsR.string.db_status_in_progress)
-    val doneLabel = stringResource(DsR.string.db_status_done)
-    val statusCycle = listOf("To Do", "In Progress", "Done")
-    fun displayStatus(wire: String): String = when (wire.lowercase()) {
-        "to do" -> todoLabel
-        "in progress" -> inProgressLabel
-        "done" -> doneLabel
-        else -> wire
-    }
-
     var editingCell by remember { mutableStateOf<Triple<String, DbProperty, String>?>(null) }
 
     val hScroll = rememberScrollState()
@@ -226,14 +237,14 @@ private fun TableDbView(
                     text = stringResource(DsR.string.db_col_title),
                     fontWeight = FontWeight.Bold,
                     color = palette.inkPrimary,
-                    modifier = Modifier.width(168.dp)
+                    modifier = Modifier.width(columnWidth)
                 )
                 properties.filter { it.type != DbPropertyType.TITLE }.forEach { prop ->
                     Text(
-                        text = prop.name,
+                        text = propertyLabel(prop),
                         fontWeight = FontWeight.Bold,
                         color = palette.inkPrimary,
-                        modifier = Modifier.width(136.dp)
+                        modifier = Modifier.width(columnWidth)
                     )
                 }
             }
@@ -255,17 +266,19 @@ private fun TableDbView(
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.width(168.dp)
+                        modifier = Modifier.width(columnWidth)
                     )
                     properties.filter { it.type != DbPropertyType.TITLE }.forEach { prop ->
                         val rawCell = row.cells[prop.id].orEmpty()
-                        val raw = rawCell.trim().trim('"')
+                        val raw = DatabaseCells.display(rawCell)
+                        val options = remember(prop) { DatabaseCells.options(prop) }
+                        val option = options.firstOrNull { it.id == raw || it.name == raw }
                         val isStatusLike = prop.type == DbPropertyType.STATUS || prop.type == DbPropertyType.SELECT
                         val isNumberLike = prop.type == DbPropertyType.NUMBER
-                        val activeLocale = Locale.getDefault()
+                        val activeLocale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
                         val display = when {
                             raw.isBlank() -> "—"
-                            isStatusLike -> displayStatus(raw)
+                            isStatusLike -> option?.let { optionLabel(it) } ?: raw
                             isNumberLike -> {
                                 val parsed = DatabaseNumberFormat.tryParseFlexibleNumber(raw, activeLocale)
                                 if (parsed != null) {
@@ -279,12 +292,15 @@ private fun TableDbView(
                         }
                         Box(
                             modifier = Modifier
-                                .width(136.dp)
-                                .clickable {
+                                .width(columnWidth)
+                                .clickable(enabled = !readOnly && prop.type in editableTypes) {
                                     if (isStatusLike) {
-                                        val curIdx = statusCycle.indexOfFirst { it.equals(raw, ignoreCase = true) }
-                                        val next = statusCycle[(curIdx + 1) % statusCycle.size]
-                                        onUpdateCell(row.page.id, prop.id, "\"$next\"")
+                                        if (options.isNotEmpty()) {
+                                            val next = options[(options.indexOfFirst { it == option } + 1) % options.size]
+                                            onUpdateCell(row.page.id, prop.id, DatabaseCells.encode(prop.type, next.id, activeLocale)!!)
+                                        }
+                                    } else if (prop.type == DbPropertyType.CHECKBOX) {
+                                        onUpdateCell(row.page.id, prop.id, (raw != "true").toString())
                                     } else {
                                         editingCell = Triple(row.page.id, prop, raw)
                                     }
@@ -314,7 +330,8 @@ private fun TableDbView(
                                 Text(
                                     text = display,
                                     color = palette.inkSecondary,
-                                    maxLines = 1,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
@@ -325,14 +342,16 @@ private fun TableDbView(
         }
     }
 
-    editingCell?.let { (rowId, prop, initialVal) ->
+    editingCell?.takeUnless { readOnly }?.let { (rowId, prop, initialVal) ->
         var valueInput by remember(rowId, prop.id) { mutableStateOf(initialVal) }
+        val original = rows.firstOrNull { it.page.id == rowId }?.cells?.get(prop.id)
+        val payload = DatabaseCells.encode(prop.type, valueInput, androidx.compose.ui.platform.LocalConfiguration.current.locales[0], original)
         AlertDialog(
             onDismissRequest = { editingCell = null },
             containerColor = palette.elevatedMenuSurface,
             title = {
                 Text(
-                    text = stringResource(DsR.string.db_edit_value_title_fmt, prop.name),
+                    text = stringResource(DsR.string.db_edit_value_title_fmt, propertyLabel(prop)),
                     color = palette.inkPrimary,
                     fontWeight = FontWeight.Bold
                 )
@@ -340,6 +359,7 @@ private fun TableDbView(
             text = {
                 OutlinedTextField(
                     value = valueInput,
+                    isError = payload == null,
                     onValueChange = { valueInput = it },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
@@ -350,21 +370,10 @@ private fun TableDbView(
             confirmButton = {
                 SkaldaPrimaryButton(
                     text = stringResource(DsR.string.common_save),
+                    enabled = payload != null,
                     onClick = {
-                        val trimmed = valueInput.trim()
-                        val payload = if (prop.type == DbPropertyType.NUMBER) {
-                            val parsed = DatabaseNumberFormat.tryParseFlexibleNumber(trimmed, Locale.getDefault())
-                            if (parsed != null) {
-                                DatabaseNumberFormat.formatJsonNumber(parsed)
-                            } else {
-                                val escaped = trimmed.replace("\\", "\\\\").replace("\"", "\\\"")
-                                "\"$escaped\""
-                            }
-                        } else {
-                            val escaped = trimmed.replace("\\", "\\\\").replace("\"", "\\\"")
-                            "\"$escaped\""
-                        }
-                        onUpdateCell(rowId, prop.id, payload)
+                        if (payload == null) return@SkaldaPrimaryButton
+                        if (valueInput != initialVal) onUpdateCell(rowId, prop.id, payload)
                         editingCell = null
                     }
                 )
@@ -380,6 +389,7 @@ private fun TableDbView(
 
 @Composable
 private fun BoardDbView(
+    readOnly: Boolean,
     properties: List<DbProperty>,
     rows: List<DbRow>,
     onUpdateCell: (String, String, String) -> Unit,
@@ -389,11 +399,8 @@ private fun BoardDbView(
     val palette = LocalSkaldaPalette.current
     val untitledStr = stringResource(DsR.string.untitled)
     val statusProp = properties.firstOrNull { it.type == DbPropertyType.STATUS || it.type == DbPropertyType.SELECT }
-    val groups = listOf(
-        "To Do" to stringResource(DsR.string.db_status_todo),
-        "In Progress" to stringResource(DsR.string.db_status_in_progress),
-        "Done" to stringResource(DsR.string.db_status_done)
-    )
+    val options = statusProp?.let { DatabaseCells.options(it) }.orEmpty()
+    val groups = options.map { it.id to optionLabel(it) }.ifEmpty { listOf("" to stringResource(DsR.string.db_col_title)) }
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -401,8 +408,9 @@ private fun BoardDbView(
         items(groups.size) { gIdx ->
             val (wireGroup, displayGroup) = groups[gIdx]
             val groupRows = rows.filter { row ->
-                val valStr = statusProp?.let { row.cells[it.id]?.trim('"') } ?: "To Do"
-                valStr.equals(wireGroup, ignoreCase = true) || (wireGroup == "To Do" && valStr.isBlank())
+                val raw = DatabaseCells.display(statusProp?.let { row.cells[it.id] })
+                val id = options.firstOrNull { it.id == raw || it.name == raw }?.id ?: groups.first().first
+                id == wireGroup
             }
             Surface(
                 shape = RoundedCornerShape(26.dp),
@@ -436,7 +444,7 @@ private fun BoardDbView(
                                         fontWeight = FontWeight.SemiBold,
                                         color = palette.inkPrimary
                                     )
-                                    if (statusProp != null) {
+                                    if (!readOnly && statusProp != null && options.size > 1) {
                                         val nextPair = groups[(gIdx + 1) % groups.size]
                                         Row(
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -445,7 +453,7 @@ private fun BoardDbView(
                                             SkaldaTonalButton(
                                                 text = stringResource(DsR.string.db_move_to_fmt, nextPair.second),
                                                 onClick = {
-                                                    onUpdateCell(row.page.id, statusProp.id, "\"${nextPair.first}\"")
+                                                    onUpdateCell(row.page.id, statusProp.id, DatabaseCells.encode(statusProp.type, nextPair.first, Locale.getDefault())!!)
                                                 },
                                                 modifier = Modifier.weight(1f)
                                             )
@@ -467,45 +475,18 @@ private fun BoardDbView(
 }
 
 @Composable
-private fun CalendarDbView(rows: List<DbRow>, onOpenRowPage: (String) -> Unit) {
-    val palette = LocalSkaldaPalette.current
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(7),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        items((1..30).toList()) { day ->
-            val dayRows = rows.filterIndexed { idx, _ -> (idx % 30) + 1 == day }
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = palette.tonalSurface.copy(alpha = 0.65f),
-                modifier = Modifier.height(74.dp)
-            ) {
-                Column(modifier = Modifier.padding(6.dp)) {
-                    Text(
-                        text = "$day",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = palette.inkSecondary
-                    )
-                    dayRows.take(2).forEach { r ->
-                        Text(
-                            text = SkaldaLocaleManager.resolveDisplayTitle(
-                                r.page.title,
-                                stringResource(DsR.string.untitled)
-                            ),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = palette.accentText,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.clickable { onOpenRowPage(r.page.id) }
-                        )
-                    }
-                }
-            }
-        }
-    }
+private fun propertyLabel(prop: DbProperty): String = when {
+    prop.type == DbPropertyType.STATUS && prop.name == "Status" -> stringResource(DsR.string.db_column_status)
+    prop.type == DbPropertyType.DATE && prop.name == "Date" -> stringResource(DsR.string.db_column_date)
+    else -> prop.name
+}
+
+@Composable
+private fun optionLabel(option: DbSelectOption): String = when (option.name) {
+    "To Do" -> stringResource(DsR.string.db_status_todo)
+    "In Progress" -> stringResource(DsR.string.db_status_in_progress)
+    "Done" -> stringResource(DsR.string.db_status_done)
+    else -> option.name
 }
 
 @Composable
@@ -578,8 +559,11 @@ private fun ListDbView(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
-                    val tag = properties.firstOrNull { it.type != DbPropertyType.TITLE }
-                        ?.let { row.cells[it.id]?.trim('"') }
+                    val tag = properties.firstOrNull { it.type != DbPropertyType.TITLE }?.let { prop ->
+                        val value = DatabaseCells.display(row.cells[prop.id])
+                        DatabaseCells.options(prop).firstOrNull { it.id == value || it.name == value }
+                            ?.let { optionLabel(it) } ?: value
+                    }
                     if (!tag.isNullOrBlank()) {
                         val (chipBg, chipFg) = ConceptATokens.resolveDatabaseTagColor(
                             tag,
@@ -606,32 +590,59 @@ private fun ListDbView(
 }
 
 @Composable
-private fun TimelineDbView(rows: List<DbRow>, onOpenRowPage: (String) -> Unit) {
+private fun DatedRows(properties: List<DbProperty>, rows: List<DbRow>, calendar: Boolean, onOpen: (String) -> Unit) {
     val palette = LocalSkaldaPalette.current
-    val untitledStr = stringResource(DsR.string.untitled)
-    LazyColumn(
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        items(rows.indices.toList()) { idx ->
-            val row = rows[idx]
-            val offsetDp = ((idx % 4) * 28).dp
-            Row(modifier = Modifier.fillMaxWidth().padding(start = offsetDp)) {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = palette.accentContainer,
-                    modifier = Modifier
-                        .fillMaxWidth(0.78f)
-                        .clickable { onOpenRowPage(row.page.id) }
-                ) {
-                    Text(
-                        text = SkaldaLocaleManager.resolveDisplayTitle(row.page.title, untitledStr),
-                        color = palette.onAccentContainer,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
-                    )
+    val dateId = properties.firstOrNull { it.type == DbPropertyType.DATE }?.id
+    val grouped = remember(rows, dateId) { rows.groupBy { DatabaseCells.date(it.cells[dateId]) } }
+    val dates = grouped.keys.filterNotNull().sorted()
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+    val formatter = DateTimeFormatter.ofPattern("LLLL yyyy", locale)
+    val firstDay = WeekFields.of(locale).firstDayOfWeek.value
+    val untitled = stringResource(DsR.string.untitled)
+    LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (calendar) {
+            val months = dates.map { YearMonth.from(it) }.distinct().ifEmpty { listOf(YearMonth.now()) }
+            items(months) { month ->
+                Text(month.format(formatter), color = palette.inkPrimary, fontWeight = FontWeight.Bold)
+                val offset = (month.atDay(1).dayOfWeek.value - firstDay + 7) % 7
+                Row(Modifier.fillMaxWidth()) {
+                    for (column in 0..6) {
+                        val day = java.time.DayOfWeek.of((firstDay - 1 + column) % 7 + 1)
+                        Text(day.getDisplayName(java.time.format.TextStyle.SHORT, locale),
+                            modifier = Modifier.weight(1f), color = palette.inkSecondary,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+                val count = month.lengthOfMonth()
+                for (week in 0 until (offset + count + 6) / 7) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        for (column in 0..6) {
+                            val day = week * 7 + column - offset + 1
+                            val date = if (day in 1..count) month.atDay(day) else null
+                            val entries = if (date != null) grouped[date].orEmpty() else emptyList()
+                            Column(Modifier.weight(1f).padding(vertical = 2.dp).clip(RoundedCornerShape(10.dp))
+                                .background(if (entries.isEmpty()) Color.Transparent else palette.accentContainer)
+                                .padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                if (date != null) Text(day.toString(), color = palette.inkPrimary)
+                                entries.forEach { row ->
+                                    Text(SkaldaLocaleManager.resolveDisplayTitle(row.page.title, untitled),
+                                        style = MaterialTheme.typography.labelSmall, color = palette.onAccentContainer,
+                                        modifier = Modifier.clickable { onOpen(row.page.id) }.padding(3.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        val entries = if (calendar) grouped[null].orEmpty() else dates.flatMap { grouped[it].orEmpty() } + grouped[null].orEmpty()
+        items(entries, key = { it.page.id }) { row ->
+            OneUiSquircleIsland {
+                Row(Modifier.fillMaxWidth().clickable { onOpen(row.page.id) }.padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(DatabaseCells.display(row.cells[dateId]).ifBlank { "—" }, color = palette.inkSecondary)
+                    Text(SkaldaLocaleManager.resolveDisplayTitle(row.page.title, untitled), color = palette.inkPrimary)
                 }
             }
         }

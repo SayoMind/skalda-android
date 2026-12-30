@@ -47,13 +47,7 @@ import com.skalda.core.model.UserProfile
 import com.skalda.core.p2p.RemoteSectionStatus
 import com.skalda.core.p2p.SectionTreeSyncPayload
 
-/**
- * Compact (`< 600dp` Smartphone) Modal Drawer Content:
- * - Top: Clean Profile Card + single compact Quick New Database button (zero duplicate rows)
- * - Center: Scrollable One UI 9 squircle islands ("Favorites", "Pages", "Shared over network")
- * - Footer: Strictly 3 system buttons (`Trash`, `Appearance / Theme`, `Settings`) — zero overlap
- *   with the 4-action floating bottom capsule (`Menu`, `Search`, `+`, `Nearby / P2P`).
- */
+/** Phone drawer with one scrollable list of pages and workspace tools. */
 @Composable
 fun WorkspaceSidebarContent(
     vaultName: String,
@@ -103,7 +97,7 @@ fun WorkspaceSidebarContent(
             .navigationBarsPadding()
             .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
-        // Top: Clean Profile Card + single compact Quick New Database button
+        // Keep the full row available for the profile and settings.
         OneUiSquircleIsland(
             containerColor = palette.cardSurface,
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
@@ -140,7 +134,7 @@ fun WorkspaceSidebarContent(
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = palette.inkPrimary,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                         Row(
@@ -155,29 +149,15 @@ fun WorkspaceSidebarContent(
                                 text = vaultName,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = palette.inkSecondary,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
                 }
-                if (openTabsCount > 1 && onOpenTabSwitcher != null) {
-                    OneUiTonalIconButton(
-                        icon = Icons.Outlined.Layers,
-                        contentDescription = stringResource(DsR.string.nav_tabs_fmt, openTabsCount),
-                        onClick = onOpenTabSwitcher
-                    )
+                IconButton(onClick = onOpenSettings) {
+                    Icon(Icons.Outlined.Settings, stringResource(DsR.string.nav_settings), tint = palette.inkPrimary)
                 }
-                OneUiTonalIconButton(
-                    icon = Icons.Outlined.Draw,
-                    contentDescription = stringResource(DsR.string.action_new_ink_page),
-                    onClick = { onCreateInkPage(null) }
-                )
-                OneUiTonalIconButton(
-                    icon = Icons.Outlined.TableChart,
-                    contentDescription = stringResource(DsR.string.action_new_database),
-                    onClick = { onCreatePage(null, true) }
-                )
             }
         }
 
@@ -206,64 +186,36 @@ fun WorkspaceSidebarContent(
                 onDuplicatePage = onDuplicatePage,
                 onDisconnectRemoteSection = onDisconnectRemoteSection
             )
-        }
-
-        Spacer(Modifier.height(10.dp))
-
-        // Footer: Compact tonal capsule of STRICTLY 3 system buttons (Trash, Appearance, Settings)
-        val footerCapsuleColor = if (palette.disableTransparency) palette.tonalSurface else palette.glassyPlateColor
-        Surface(
-            shape = RoundedCornerShape(26.dp),
-            color = footerCapsuleColor,
-            border = BorderStroke(1.dp, palette.borderSubtle),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            val footerBtnRadius = concentricInnerRadius(26.dp, 6.dp)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(
-                    onClick = onOpenTrash,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(footerBtnRadius))
+            item {
+                OneUiSquircleIsland(
+                    containerColor = palette.cardSurface,
+                    contentPadding = PaddingValues(vertical = 6.dp)
                 ) {
-                    Icon(
-                        Icons.Outlined.DeleteOutline,
-                        contentDescription = stringResource(DsR.string.nav_trash),
-                        tint = palette.inkPrimary
-                    )
-                }
-                IconButton(
-                    onClick = onOpenAppearance,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(footerBtnRadius))
-                ) {
-                    Icon(
-                        Icons.Outlined.Palette,
-                        contentDescription = stringResource(DsR.string.nav_appearance),
-                        tint = palette.inkPrimary
-                    )
-                }
-                IconButton(
-                    onClick = onOpenSettings,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(footerBtnRadius))
-                ) {
-                    Icon(
-                        Icons.Outlined.Settings,
-                        contentDescription = stringResource(DsR.string.nav_settings),
-                        tint = palette.inkPrimary
-                    )
+                    if (openTabsCount > 1 && onOpenTabSwitcher != null) {
+                        WorkspaceTool(Icons.Outlined.Layers, stringResource(DsR.string.nav_tabs_fmt, openTabsCount), onOpenTabSwitcher)
+                    }
+                    WorkspaceTool(Icons.Outlined.Draw, stringResource(DsR.string.action_new_ink_page)) { onCreateInkPage(null) }
+                    WorkspaceTool(Icons.Outlined.TableChart, stringResource(DsR.string.action_new_database)) { onCreatePage(null, true) }
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = palette.borderSubtle)
+                    WorkspaceTool(Icons.Outlined.DeleteOutline, stringResource(DsR.string.nav_trash), onOpenTrash)
+                    WorkspaceTool(Icons.Outlined.Palette, stringResource(DsR.string.nav_appearance), onOpenAppearance)
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun WorkspaceTool(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    val palette = LocalSkaldaPalette.current
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 50.dp)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Icon(icon, null, Modifier.size(22.dp), tint = palette.inkSecondary)
+        Text(label, color = palette.inkPrimary, style = MaterialTheme.typography.bodyLarge)
     }
 }
 

@@ -750,10 +750,10 @@ class WorkspaceDatabase(
         body: String,
         quotedText: String? = null,
         startOffset: Int? = null,
-        endOffset: Int? = null
+        endOffset: Int? = null,
+        commentId: String = newId()
     ): CommentThread {
         val threadId = newId()
-        val commentId = newId()
         val now = System.currentTimeMillis()
         driver.inTransaction {
             driver.exec(

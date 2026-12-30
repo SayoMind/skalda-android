@@ -51,7 +51,7 @@ object MarkdownService {
             }
         }
 
-        val effectiveTitle = title.ifBlank { fmTitle ?: "" }
+        val effectiveTitle = fmTitle ?: title
         var page = db.createPage(title = effectiveTitle, parentId = parentId, icon = fmIcon)
         if (fmCover != null || fmBackground != null) {
             page = page.copy(
@@ -75,7 +75,8 @@ object MarkdownService {
                 }
                 trimmed.startsWith(INK_META_PREFIX) && trimmed.endsWith(INK_META_SUFFIX) -> {
                     val rawProps = trimmed.removePrefix(INK_META_PREFIX).removeSuffix(INK_META_SUFFIX).trim()
-                    val normalizedProps = InkDocumentSerializer.encode(InkDocumentSerializer.decode(rawProps))
+                    val ink = InkDocumentSerializer.decode(rawProps)
+                    val normalizedProps = InkDocumentSerializer.encode(ink)
                     db.insertBlock(
                         pageId = page.id,
                         type = BlockType.INK,
@@ -86,6 +87,10 @@ object MarkdownService {
                     // Skip the companion rendered preview markdown image emitted by exportPageMarkdown
                     if (i < lines.size && lines[i].trim().startsWith("![ink](asset:")) {
                         i++
+                    }
+                    val transcript = ink.recognizedText.lines()
+                    if (ink.recognizedText.isNotBlank() && lines.subList(i, minOf(i + transcript.size, lines.size)) == transcript) {
+                        i += transcript.size
                     }
                 }
                 trimmed.startsWith("```") -> {
@@ -126,6 +131,10 @@ object MarkdownService {
                 }
                 trimmed.startsWith("- [ ] ") -> {
                     db.insertBlock(pageId = page.id, type = BlockType.TODO, content = parseInline(trimmed.drop(6)), propsJson = """{"checked":false}""")
+                    i++
+                }
+                trimmed.substringBefore(". ").toIntOrNull() != null && ". " in trimmed -> {
+                    db.insertBlock(pageId = page.id, type = BlockType.NUMBERED, content = parseInline(trimmed.substringAfter(". ")))
                     i++
                 }
                 trimmed.startsWith("- ") || trimmed.startsWith("* ") -> {

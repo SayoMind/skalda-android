@@ -225,4 +225,40 @@ class P2PProtocolAndCrdtTest {
         peerA.applyOperation(staleInsert, isRemote = true)
         assertTrue("Deleted block must stay deleted when older BLOCK_INSERT arrives", peerA.getBlock("b_del")!!.isDeleted)
     }
+
+    @Test
+    fun supplementaryCharactersSurviveWindowsWireAndOutOfOrderDelivery() {
+        val sender = CrdtDocumentEngine("a")
+        val receiver = CrdtDocumentEngine("b")
+        val text = "A\uD83D\uDE80Z"
+        val ops = sender.createTextInsert("s", "p", "b", 0, text, "a", "Alice")
+        assertEquals(0xD83D, ops[1].utf16Unit)
+        assertEquals("\uFFFD", ops[2].textValue)
+        ops.reversed().forEach {
+            val wire = P2PMessage.json.encodeToString(it).toByteArray()
+            receiver.applyOperation(P2PMessage.json.decodeFromString<CrdtOperation>(wire.decodeToString()), true)
+        }
+        assertEquals(text, receiver.getBlockText("b"))
+    }
+
+    @Test
+    fun databaseViewsAndTombstonesConvergeAndClearOnDisconnect() {
+        val sender = CrdtDocumentEngine("a")
+        val receiver = CrdtDocumentEngine("b")
+        val view = DatabaseViewPayload("v", null, "Board", "board", "{}", "V")
+        val first = sender.createDatabaseViewUpsert("s", "d", view, "a", "Alice")
+        val last = sender.createDatabaseViewUpsert("s", "d", view.copy(name = "Later"), "a", "Alice")
+        val property = sender.createDatabasePropertyUpsert("s", "d", "p", "Status", "status", "{}", "a", "Alice", sortKey = "aV")
+        val delete = sender.createDatabasePropertyUpsert("s", "d", "p", "Status", "status", "{}", "a", "Alice", deleted = true)
+        assertEquals(11, first.kind)
+        assertEquals(12, delete.kind)
+        listOf(last, first, delete, property).forEach { receiver.applyOperation(it, true) }
+        assertEquals("Later", receiver.getDatabaseView("d", "v")?.name)
+        assertTrue(receiver.getDatabaseProperty("p")!!.isDeleted)
+        assertEquals("V", safeSortKey("a0"))
+        assertEquals("aV", safeSortKey(property.sortKey))
+        receiver.forgetSection("s")
+        assertNull(receiver.getDatabaseView("d", "v"))
+        assertNull(receiver.getDatabaseProperty("p"))
+    }
 }

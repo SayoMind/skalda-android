@@ -8,7 +8,8 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.preferencesDataStoreFile
 import com.skalda.core.model.InkEraserMode
 import com.skalda.core.model.InkPaperTemplate
 import com.skalda.core.model.SkaldaDiagnosticsLog
@@ -36,17 +37,21 @@ internal fun backupCorruptStylusDataStoreFile(filesDir: File, cause: Throwable):
     return backup
 }
 
-private val Context.stylusPrefsDataStore: DataStore<Preferences> by preferencesDataStore(
-    name = STYLUS_DATASTORE_NAME,
-    corruptionHandler = ReplaceFileCorruptionHandler { ex ->
-        SkaldaDiagnosticsLog.w(
-            "SkaldaPrefs",
-            "DataStore ReplaceFileCorruptionHandler triggered; resetting stylus prefs to defaults",
-            ex
-        )
-        emptyPreferences()
+private object StylusDataStore {
+    private var instance: DataStore<Preferences>? = null
+
+    @Synchronized
+    fun get(context: Context): DataStore<Preferences> {
+        val app = context.applicationContext
+        return instance ?: PreferenceDataStoreFactory.create(
+            corruptionHandler = ReplaceFileCorruptionHandler { ex ->
+                backupCorruptStylusDataStoreFile(app.filesDir, ex)
+                emptyPreferences()
+            },
+            produceFile = { app.preferencesDataStoreFile(STYLUS_DATASTORE_NAME) }
+        ).also { instance = it }
     }
-)
+}
 
 /**
  * Jetpack DataStore Preferences persistence for Stylus & Handwriting settings,
@@ -68,7 +73,7 @@ class StylusPreferencesStore(private val context: Context) {
         val SECONDARY_LANG = stringPreferencesKey("secondary_language_tag")
     }
 
-    val stylusSettingsFlow: Flow<StylusSettings> = context.stylusPrefsDataStore.data
+    val stylusSettingsFlow: Flow<StylusSettings> = StylusDataStore.get(context).data
         .catch { ex ->
             backupCorruptStylusDataStoreFile(context.filesDir, ex)
             emit(emptyPreferences())
@@ -77,7 +82,7 @@ class StylusPreferencesStore(private val context: Context) {
 
     suspend fun loadOrFallback(fallback: StylusSettings): StylusSettings {
         return try {
-            val prefs = context.stylusPrefsDataStore.data
+            val prefs = StylusDataStore.get(context).data
                 .catch { ex ->
                     backupCorruptStylusDataStoreFile(context.filesDir, ex)
                     emit(emptyPreferences())
@@ -92,7 +97,7 @@ class StylusPreferencesStore(private val context: Context) {
 
     suspend fun save(settings: StylusSettings) {
         try {
-            context.stylusPrefsDataStore.edit { prefs ->
+            StylusDataStore.get(context).edit { prefs ->
                 prefs[Keys.STYLUS_ONLY] = settings.stylusOnlyMode
                 prefs[Keys.PRIMARY_BUTTON] = settings.primaryButtonAction.wireName
                 prefs[Keys.ERASER_MODE] = settings.eraserMode.wireName

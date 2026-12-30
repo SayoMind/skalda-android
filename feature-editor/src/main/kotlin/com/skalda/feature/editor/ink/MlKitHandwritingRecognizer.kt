@@ -209,14 +209,13 @@ class MlKitHandwritingRecognizer(
 
         Log.d(
             TAG,
-            "ML Kit recognizeSegment(lang=$bcp47Tag, strokes=${ink.strokes.size}, pts=$totalPts, area=${safeW.toInt()}x${safeH.toInt()}, preCtx='${preContext.take(16)}')"
+            "ML Kit recognizeSegment(lang=$bcp47Tag, strokes=${ink.strokes.size}, pts=$totalPts, area=${safeW.toInt()}x${safeH.toInt()}, contextLength=${preContext.length})"
         )
         try {
             val result = recognizer.recognize(ink, recContext).awaitResult()
             val mapped = result.candidates.map { c ->
                 RecognitionCandidate(text = c.text, score = c.score)
             }
-            Log.d(TAG, "ML Kit raw candidates($bcp47Tag): ${mapped.take(5).map { "${it.text}(${it.score})" }}")
             SkaldaDiagnosticsLog.i(TAG, "ML Kit recognize ok: lang=$bcp47Tag strokes=${ink.strokes.size} candidates=${mapped.size}")
             mapped
         } catch (exc: Throwable) {

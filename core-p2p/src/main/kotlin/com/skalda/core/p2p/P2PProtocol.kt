@@ -339,7 +339,7 @@ data class SectionForkPageDto(
     val smallText: Boolean = false,
     val fullWidth: Boolean = false,
     val background: String? = null,
-    val headingSpacing: String = "normal"
+    val headingSpacing: String = "standard"
 )
 
 @Serializable
