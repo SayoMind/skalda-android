@@ -15,3 +15,8 @@ Skalda Android uses the following open-source libraries under permissive license
 | ZXing Core (`com.google.zxing:core`) | Apache-2.0 | QR code generation & camera decoding for LAN P2P pairing |
 | Xerial SQLite JDBC (`org.xerial:sqlite-jdbc`) *(test only)* | Apache-2.0 | JVM unit & E2E testing of SQLite schema, FTS5, and P2P |
 | JUnit 4 (`junit:junit`) *(test only)* | EPL-1.0 | Unit & E2E test runner |
+| Rust `jni` (`0.21`) | MIT / Apache-2.0 | Safe JNI bindings for `libskalda_core.so` |
+| Rust `serde` / `serde_json` (`1.x`) | MIT / Apache-2.0 | Cross-platform JSON serialization & Windows R3 `workspace.json` parsing |
+| Rust `yrs` (`0.24`) | MIT | Yjs-compatible CRDT merge engine ported from Windows R3 |
+| Rust `snow` (`0.10`) | Apache-2.0 / MIT | Noise XX cryptographic handshake support |
+| Rust `base64` (`0.22`) | MIT / Apache-2.0 | CRDT state update transport encoding |

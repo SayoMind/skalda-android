@@ -22,8 +22,8 @@ android {
         applicationId = "com.skalda.android"
         minSdk = 29
         targetSdk = 36
-        versionCode = 20603
-        versionName = "0.2.6-pre-alpha.3"
+        versionCode = 100001
+        versionName = "1.0.0-beta.1"
     }
 
     androidResources {
@@ -86,6 +86,7 @@ android {
 
 dependencies {
     implementation(project(":core-model"))
+    implementation(project(":core-rust"))
     implementation(project(":core-crypto"))
     implementation(project(":core-database"))
     implementation(project(":core-storage"))

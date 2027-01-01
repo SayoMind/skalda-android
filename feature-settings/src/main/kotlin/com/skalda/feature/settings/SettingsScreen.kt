@@ -32,11 +32,13 @@ import androidx.compose.ui.unit.dp
 import com.skalda.core.designsystem.*
 import com.skalda.core.designsystem.R as DsR
 import com.skalda.core.model.AppSettings
+import com.skalda.core.model.AuraMode
 import com.skalda.core.model.InkEraserMode
 import com.skalda.core.model.InkPaperTemplate
 import com.skalda.core.model.StylusButtonAction
 import com.skalda.core.model.ThemeMode
 import com.skalda.core.model.UserProfile
+import com.skalda.core.rust.SkaldaRustBridge
 import com.skalda.core.storage.SmbConnectionConfig
 import com.skalda.feature.editor.ink.InkLanguageModelInfo
 import com.skalda.feature.editor.ink.InkLanguageRegistry
@@ -153,6 +155,35 @@ fun SettingsScreen(
                             Spacer(Modifier.height(2.dp))
                             Text(
                                 text = stringResource(DsR.string.settings_about_desc_fmt, appVersion),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.inkSecondary
+                            )
+                        }
+                    }
+                    OneUiIslandDivider(startIndent = 56.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 52.dp)
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Icon(
+                            Icons.Outlined.Memory,
+                            contentDescription = null,
+                            tint = palette.accentText,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(DsR.string.settings_rust_core_title),
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium,
+                                color = palette.inkPrimary
+                            )
+                            Text(
+                                text = remember { SkaldaRustBridge.engineVersion() },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = palette.inkSecondary
                             )
@@ -290,6 +321,53 @@ fun SettingsScreen(
                                     }
                                 }
                             }
+                        }
+                    }
+
+                    OneUiIslandDivider()
+
+                    // Controllable L0 Ambient Aura (Cover / Accent / Neutral)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 2.dp)) {
+                            Text(
+                                text = stringResource(DsR.string.settings_aura_title),
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium,
+                                color = palette.inkPrimary
+                            )
+                            Text(
+                                text = stringResource(DsR.string.settings_aura_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.inkSecondary
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            SkaldaSelectablePill(
+                                text = stringResource(DsR.string.settings_aura_cover),
+                                selected = settings.auraMode == AuraMode.COVER,
+                                onClick = { onUpdateSettings(settings.copy(auraMode = AuraMode.COVER)) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            SkaldaSelectablePill(
+                                text = stringResource(DsR.string.settings_aura_accent),
+                                selected = settings.auraMode == AuraMode.ACCENT,
+                                onClick = { onUpdateSettings(settings.copy(auraMode = AuraMode.ACCENT)) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            SkaldaSelectablePill(
+                                text = stringResource(DsR.string.settings_aura_neutral),
+                                selected = settings.auraMode == AuraMode.NEUTRAL,
+                                onClick = { onUpdateSettings(settings.copy(auraMode = AuraMode.NEUTRAL)) },
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                     }
 

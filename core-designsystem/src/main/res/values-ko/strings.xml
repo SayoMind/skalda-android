@@ -350,4 +350,11 @@
     <string name="ink_model_banner_prompt_fmt">오프라인 필기 인식(%1$s, ~%2$d MB)</string>
     <string name="db_column_status">상태</string>
     <string name="db_column_date">날짜</string>
+    <string name="b5_tab_active">활성</string>
+    <string name="settings_aura_title">배경 오라 (L0)</string>
+    <string name="settings_aura_desc">시트 뒤 은은한 빛의 기준 색상</string>
+    <string name="settings_aura_cover">커버</string>
+    <string name="settings_aura_accent">강조색</string>
+    <string name="settings_aura_neutral">중립</string>
+    <string name="settings_rust_core_title">네이티브 Rust 코어</string>
 </resources>

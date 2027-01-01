@@ -1,5 +1,20 @@
 # Skalda Android — Progress Log (`PROGRESS.md`)
 
+## 2027-01-01 — `v1.0.0-beta.1` Native Rust Core + Canonical B5 UI (`versionCode = 100001`)
+
+- **Native Rust Core (`rust/skalda-core`, `:core-rust`):**
+  - Installed Rust `1.101.0` (`stable-x86_64-pc-windows-gnu` host + `aarch64-linux-android`, `armv7-linux-androideabi`, `x86_64-linux-android`) and Android NDK `27.2.12479018`.
+  - Ported core logic from Windows R3 into `rust/skalda-core` (`formula.rs`, `crdt.rs` with `yrs 0.24` & `snow 0.10`, `r3_model.rs`, `search.rs`, `aura.rs`, panic-safe JNI `lib.rs`).
+  - Built stripped LTO `libskalda_core.so` for all 3 ABIs with `-Wl,-z,max-page-size=16384` (`arm64-v8a` `897.3 KB`, `armeabi-v7a` `598.7 KB`, `x86_64` `1076.1 KB`), verified `0x4000` ELF `LOAD` alignment via `llvm-readelf`.
+  - Integrated `SkaldaRustBridge` into `MainActivity` (Aura L0 + startup log), `DatabaseScreen` (`FORMULA` evaluation), and `SettingsScreen` (live **Native Rust Core** version row).
+- **Canonical B5 "Шторка-Картотека" UI (4A × One UI 9.5):**
+  - Added `AuraMode` (`COVER` / `ACCENT` / `NEUTRAL`), `AmbientAuraBackdrop`, and `B5PullDownCoverDeck` with `4 dp` phone outer gap, `7 dp` tablet outer gap, uniform `5 dp` cover inset, 2-layer peek hint, spring drag gesture, bottom fade vignette, auto-tucking capsule, and default `54 dp` rail on `Medium`.
+  - Updated all 12 `strings.xml` locales, `ConceptATokens.kt`, `NavigationAndCardStackSpecs.kt`, `docs/design/design-tokens.json`, `THIRD-PARTY-NOTICES.md`, and geometry/token tests.
+- **Verification & Google Play Pre-Release:**
+  - `.\gradlew.bat testDebugUnitTest assembleRelease bundleRelease --no-daemon`: **BUILD SUCCESSFUL** (all tests green including `LocalizationCompletenessTest`, `ConceptATokensTest`, `AdaptiveContrastEngineTest`, `SkaldaRustBridgeTest`).
+  - Signed Release APK (`dist/Skalda-v1.0.0-beta.1-android.apk`, 53.32 MB) and AAB (`dist/Skalda-v1.0.0-beta.1-android.aab`, 29.88 MB) verified via `apksigner verify --verbose` (v2) and `zipalign -c -P 16 -v 4` (all 3 `libskalda_core.so` OK).
+  - Live cold-start on `emulator-5554` (`Medium_Phone_API_37.0`): `PID=4561`, 0 crashes, `nativeloader: Load .../lib/x86_64/libskalda_core.so ...: ok`. Visually verified Main B5, 2-layer peek hint, opened B5 Cover Deck (`Open Tabs (3)`), Modal Drawer, and Settings (`Skalda Rust Core v1.0.0-beta.1 (yrs 0.24, noise-xx)` + `Backdrop Aura (L0)`).
+
 ## 2026-12-26 — `v0.2.6-pre-alpha.3` Final Pre-Release (`versionCode = 20603`)
 
 - **Release Bump & Packaging (JDK 21):**

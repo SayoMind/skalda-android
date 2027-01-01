@@ -350,4 +350,11 @@
     <string name="ink_model_banner_prompt_fmt">الكتابة اليدوية دون اتصال (%1$s، ~%2$d م.ب)</string>
     <string name="db_column_status">الحالة</string>
     <string name="db_column_date">التاريخ</string>
+    <string name="b5_tab_active">نشطة</string>
+    <string name="settings_aura_title">هالة الخلفية (L0)</string>
+    <string name="settings_aura_desc">مصدر التوهج اللطيف خلف ورقة العمل</string>
+    <string name="settings_aura_cover">الغلاف</string>
+    <string name="settings_aura_accent">اللون</string>
+    <string name="settings_aura_neutral">محايد</string>
+    <string name="settings_rust_core_title">نواة Rust الأصلية</string>
 </resources>

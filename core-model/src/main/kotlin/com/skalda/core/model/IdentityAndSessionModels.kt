@@ -131,9 +131,11 @@ data class SessionState(
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
+enum class AuraMode { COVER, ACCENT, NEUTRAL }
+
 @Serializable
 data class ThemeSpec(
-    val colors: List<String> = listOf("#B3434E"),
+    val colors: List<String> = listOf("#356CA6"),
     val harmony: String = "analogous",
     val angle: Float = 135f,
     val spread: Float = 0.6f,
@@ -145,9 +147,10 @@ data class ThemeSpec(
 @Serializable
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val auraMode: AuraMode = AuraMode.COVER,
     val useDynamicColor: Boolean = false,
     val disableTransparency: Boolean = false,
-    val paperTextureEnabled: Boolean = false,
+    val paperTextureEnabled: Boolean = true,
     val restoreSession: Boolean = true,
     val animationMultiplier: Float = 1.0f,
     val languageTag: String = "system",

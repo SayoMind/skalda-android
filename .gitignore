@@ -8,6 +8,11 @@ captures/
 *.aab
 
 # Signing secrets (NEVER commit)
+# Rust build artifacts
+rust/*/target/
+rust/skalda-core/target/
+*.jks
+*.keystore
 keystore.properties
 *.jks
 *.keystore

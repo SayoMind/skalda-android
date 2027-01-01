@@ -350,4 +350,11 @@
     <string name="ink_model_banner_prompt_fmt">Reconhecimento offline (%1$s, ~%2$d MB)</string>
     <string name="db_column_status">Estado</string>
     <string name="db_column_date">Data</string>
+    <string name="b5_tab_active">Ativa</string>
+    <string name="settings_aura_title">Aura de fundo (L0)</string>
+    <string name="settings_aura_desc">Origem do brilho suave atrás da folha</string>
+    <string name="settings_aura_cover">Capa</string>
+    <string name="settings_aura_accent">Destaque</string>
+    <string name="settings_aura_neutral">Neutro</string>
+    <string name="settings_rust_core_title">Núcleo nativo Rust</string>
 </resources>

@@ -1,7 +1,11 @@
-# Keep native methods (JNI for requery sqlite-android, etc.)
+# Keep native methods (JNI for requery sqlite-android, skalda_core Rust bridge, etc.)
 -keepclasseswithmembernames,includedescriptorclasses class * {
     native <methods>;
 }
+
+# Skalda native Rust core JNI bridge
+-keep class com.skalda.core.rust.SkaldaRustBridge { *; }
+-keep class com.skalda.core.rust.** { *; }
 
 # Requery SQLite Android (16 KB aligned native SQLite + FTS5)
 -keep class io.requery.android.database.** { *; }

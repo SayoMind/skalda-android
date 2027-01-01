@@ -29,6 +29,7 @@ import com.skalda.core.database.DatabaseNumberFormat
 import com.skalda.core.designsystem.*
 import com.skalda.core.designsystem.R as DsR
 import com.skalda.core.model.*
+import com.skalda.core.rust.SkaldaRustBridge
 import java.util.Locale
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
@@ -275,8 +276,25 @@ private fun TableDbView(
                         val option = options.firstOrNull { it.id == raw || it.name == raw }
                         val isStatusLike = prop.type == DbPropertyType.STATUS || prop.type == DbPropertyType.SELECT
                         val isNumberLike = prop.type == DbPropertyType.NUMBER
+                        val isFormulaLike = prop.type == DbPropertyType.FORMULA
                         val activeLocale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
                         val display = when {
+                            isFormulaLike -> {
+                                val expr = Regex(""""expression"\s*:\s*"((?:\\.|[^"\\])*)"""")
+                                    .find(prop.configJson ?: "")
+                                    ?.groupValues?.getOrNull(1)
+                                    ?.replace("\\\"", "\"")
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?: raw
+                                if (expr.isBlank()) "—" else {
+                                    val namedFields = buildMap<String, String> {
+                                        properties.forEach { pDef ->
+                                            put(pDef.name, DatabaseCells.display(row.cells[pDef.id].orEmpty()))
+                                        }
+                                    }
+                                    SkaldaRustBridge.evalFormula(expr, namedFields)
+                                }
+                            }
                             raw.isBlank() -> "—"
                             isStatusLike -> option?.let { optionLabel(it) } ?: raw
                             isNumberLike -> {

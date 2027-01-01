@@ -19,6 +19,7 @@ rootProject.name = "Skalda-Android"
 
 include(
     ":core-model",
+    ":core-rust",
     ":core-crypto",
     ":core-database",
     ":core-storage",

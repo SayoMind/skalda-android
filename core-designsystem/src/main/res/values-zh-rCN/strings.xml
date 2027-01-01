@@ -350,4 +350,11 @@
     <string name="ink_model_banner_prompt_fmt">离线手写识别（%1$s，约 %2$d MB）</string>
     <string name="db_column_status">状态</string>
     <string name="db_column_date">日期</string>
+    <string name="b5_tab_active">当前</string>
+    <string name="settings_aura_title">背景光晕 (L0)</string>
+    <string name="settings_aura_desc">纸张背后的柔和环境光来源</string>
+    <string name="settings_aura_cover">封面</string>
+    <string name="settings_aura_accent">强调色</string>
+    <string name="settings_aura_neutral">中性</string>
+    <string name="settings_rust_core_title">原生 Rust 核心</string>
 </resources>

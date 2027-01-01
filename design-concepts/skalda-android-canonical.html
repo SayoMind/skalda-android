@@ -1,0 +1,1590 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Skalda Android — Канонический концепт B5 «Шторка-Картотека» (4A × One UI 9.5)</title>
+<style>
+:root {
+  --font-ui: "SamsungOne", "Segoe UI Variable Text", "Segoe UI", "Roboto", system-ui, sans-serif;
+  --font-display: "Samsung Sharp Sans", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --ease-spring: cubic-bezier(0.22, 1.0, 0.36, 1.0);
+  --ease-out: cubic-bezier(0.16, 1.0, 0.30, 1.0);
+  --ease-in: cubic-bezier(0.4, 0.0, 1.0, 1.0);
+  --anim-scale: 1; /* 1 = normal, 2.5 = 0.4x slow-mo, 0 = instant */
+
+  --studio-bg: #0C0C0F;
+  --studio-panel: #16161A;
+  --studio-line: rgba(255, 255, 255, 0.085);
+  --studio-ink: #F2EFEA;
+  --studio-muted: #A49E95;
+}
+
+* { box-sizing: border-box; -webkit-font-smoothing: antialiased; }
+html, body {
+  margin: 0; padding: 0; min-height: 100%;
+  background: var(--studio-bg); color: var(--studio-ink);
+  font-family: var(--font-ui);
+}
+button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; padding: 0; }
+button:focus-visible { outline: 2px solid #7FAFD9; outline-offset: 2px; }
+
+/* ==========================================================================
+   TOP STUDIO CONTROL BAR
+   ========================================================================== */
+.studio-dock {
+  position: sticky; top: 0; z-index: 200;
+  background: rgba(15, 15, 19, 0.91);
+  backdrop-filter: blur(22px) saturate(1.4);
+  border-bottom: 1px solid var(--studio-line);
+  padding: 9px 18px; display: flex; flex-direction: column; gap: 7px;
+}
+.dock-row { display: flex; align-items: center; justify-content: space-between; gap: 9px; flex-wrap: wrap; }
+.dock-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+.brand-badge { display: flex; align-items: center; gap: 8px; font-weight: 660; font-size: 13px; letter-spacing: -0.01em; }
+.brand-mark {
+  width: 24px; height: 24px; border-radius: 7px;
+  background: linear-gradient(140deg, #356CA6, #7FAFD9);
+  display: grid; place-items: center; box-shadow: inset 0 1px 0 rgba(255,255,255,0.32);
+}
+.canon-pill {
+  font-size: 11px; font-weight: 640; padding: 3px 9px; border-radius: 99px;
+  background: rgba(139, 201, 168, 0.16); color: #A2E2BE; border: 1px solid rgba(162, 226, 190, 0.28);
+}
+
+.seg-group {
+  display: inline-flex; align-items: center; gap: 2px; padding: 3px;
+  border-radius: 11px; background: rgba(255,255,255,0.05); border: 1px solid var(--studio-line);
+}
+.seg-btn {
+  height: 27px; padding: 0 9.5px; border-radius: 8px; font-size: 11.8px; font-weight: 530;
+  color: var(--studio-muted); display: inline-flex; align-items: center; gap: 5px;
+  transition: background 150ms, color 150ms; white-space: nowrap;
+}
+.seg-btn:hover { color: var(--studio-ink); background: rgba(255,255,255,0.06); }
+.seg-btn.active { background: rgba(255,255,255,0.15); color: #fff; font-weight: 620; }
+.ctrl-lbl { font-size: 11px; color: var(--studio-muted); font-weight: 600; padding: 0 3px 0 6px; }
+
+.accent-strip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 7px; border-radius: 11px; background: rgba(255,255,255,0.05); border: 1px solid var(--studio-line); }
+.accent-swatch { width: 15px; height: 15px; border-radius: 50%; transition: transform 140ms var(--ease-spring); box-shadow: inset 0 1px 0 rgba(255,255,255,0.38); }
+.accent-swatch:hover { transform: scale(1.18); }
+.accent-swatch.active { box-shadow: 0 0 0 2px #0C0C0F, 0 0 0 3.4px #fff; transform: scale(1.08); }
+
+.demo-btn {
+  height: 27px; padding: 0 11px; border-radius: 99px; font-size: 11.4px; font-weight: 620;
+  background: rgba(127, 175, 217, 0.20); color: #B8DCFA; border: 1px solid rgba(166, 208, 247, 0.34);
+  display: inline-flex; align-items: center; gap: 5px; transition: background 150ms, transform 120ms;
+}
+.demo-btn:hover { background: rgba(127, 175, 217, 0.32); color: #fff; }
+.demo-btn:active { transform: scale(0.95); }
+
+/* ==========================================================================
+   STAGE & SPEC SUMMARY STRIP
+   ========================================================================== */
+.stage-wrap { max-width: 1620px; margin: 0 auto; padding: 14px 20px 56px; display: flex; flex-direction: column; gap: 14px; }
+.spec-strip {
+  background: var(--studio-panel); border: 1px solid var(--studio-line);
+  border-radius: 14px; padding: 11px 16px;
+  display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+}
+.spec-title { font-size: 14px; font-weight: 660; display: flex; align-items: center; gap: 8px; }
+.spec-sub { font-size: 12px; color: var(--studio-muted); margin-top: 2px; }
+.spec-pills { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.spec-pill {
+  font-size: 11px; font-weight: 580; padding: 4px 9px; border-radius: 8px;
+  background: rgba(255,255,255,0.055); color: #DFDAD2; border: 1px solid rgba(255,255,255,0.07);
+}
+.spec-pill b { color: #9FD0F8; font-weight: 660; }
+
+.device-stage { display: flex; align-items: flex-start; justify-content: center; gap: 26px; flex-wrap: wrap; }
+.device-col { display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; }
+.device-caption { font-size: 12px; color: var(--studio-muted); display: flex; align-items: center; gap: 8px; }
+.device-caption strong { color: var(--studio-ink); font-weight: 620; }
+
+/* ==========================================================================
+   HARDWARE BEZELS
+   ========================================================================== */
+.hw-bezel {
+  position: relative; background: #121215; padding: 8px;
+  box-shadow: 0 30px 76px rgba(0, 0, 0, 0.70), 0 0 0 1px rgba(255,255,255,0.11), inset 0 0 0 1.5px rgba(255,255,255,0.05);
+  user-select: none;
+}
+.hw-bezel.phone    { width: 374px; height: 786px; border-radius: 42px; }
+.hw-bezel.fold     { width: 620px; height: 690px; border-radius: 30px; }
+.hw-bezel.tab-port { width: 590px; height: 790px; border-radius: 28px; }
+.hw-bezel.tab-land { width: 930px; height: 654px; border-radius: 26px; }
+
+.hw-screen {
+  position: relative; width: 100%; height: 100%; overflow: hidden;
+  display: flex; flex-direction: column; color: var(--c-ink);
+  background: var(--c-l0-base);
+  transition: background calc(340ms * var(--anim-scale)) var(--ease-out);
+  /* CANONICAL GEOMETRY INVARIANTS (UNIFIED 5dp COVER INSET EVERYWHERE!) */
+  --outer-phone: 4px;
+  --outer-tablet: 7px;
+  --cover-inset: 5px;      /* Half of 10dp -> exact 5dp overhang on BOTH Phone & Deck cards! */
+  --tab-cover-inset: 5px;  /* Exact 5dp overhang on Tablet 16:10, Fold 1:1, Portrait 3:4! */
+  --r-phone-sheet: 24px;
+  --r-tab-sheet: 20px;
+  --r-ctrl: 14px;
+  --r-in: 10px;
+}
+.hw-bezel.phone .hw-screen    { border-radius: 34px; }
+.hw-bezel.fold .hw-screen     { border-radius: 22px; }
+.hw-bezel.tab-port .hw-screen { border-radius: 20px; }
+.hw-bezel.tab-land .hw-screen { border-radius: 18px; }
+
+/* ==========================================================================
+   CONTROLLABLE L0 AMBIENT AURA
+   ========================================================================== */
+.ambient-bg {
+  position: absolute; inset: 0; pointer-events: none; z-index: 0;
+  transition: opacity calc(280ms * var(--anim-scale)) var(--ease-out), background calc(380ms * var(--anim-scale)) var(--ease-out);
+}
+.hw-screen[data-aura="neutral"] .ambient-bg,
+.hw-screen[data-glass="off"] .ambient-bg { opacity: 0; }
+.hw-screen[data-theme="light"] .ambient-bg {
+  background:
+    radial-gradient(72% 58% at 14% 10%, rgba(var(--aura-a), 0.34) 0%, transparent 72%),
+    radial-gradient(66% 54% at 88% 20%, rgba(var(--aura-b), 0.28) 0%, transparent 72%),
+    radial-gradient(68% 58% at 22% 92%, rgba(var(--aura-c), 0.24) 0%, transparent 70%);
+}
+.hw-screen[data-theme="dark"] .ambient-bg {
+  background:
+    radial-gradient(72% 58% at 14% 10%, rgba(var(--aura-a), 0.30) 0%, transparent 70%),
+    radial-gradient(66% 54% at 88% 22%, rgba(var(--aura-b), 0.24) 0%, transparent 70%),
+    radial-gradient(68% 58% at 22% 92%, rgba(var(--aura-c), 0.20) 0%, transparent 68%);
+}
+
+/* Android 16 Status Bar & Gesture Pill */
+.status-bar {
+  position: relative; z-index: 40; height: 26px; padding: 0 20px;
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 11px; font-weight: 620; flex-shrink: 0; color: var(--c-ink);
+}
+.camera-dot { width: 9px; height: 9px; border-radius: 50%; background: #0A0A0D; position: absolute; left: 50%; transform: translateX(-50%); top: 8px; }
+.status-icons { display: inline-flex; align-items: center; gap: 6px; font-size: 10.5px; }
+.gesture-pill {
+  position: absolute; bottom: 5px; left: 50%; transform: translateX(-50%); z-index: 60;
+  width: 108px; height: 3.5px; border-radius: 99px;
+  background: color-mix(in srgb, var(--c-ink) 32%, transparent); pointer-events: none;
+}
+
+/* ==========================================================================
+   8 CANONICAL OKLCH ACCENTS (MATCHING WINDOWS 4A)
+   ========================================================================== */
+[data-accent="slate"][data-theme="light"]      { --c-accent: #356CA6; --c-accent-rgb: 53,108,166;  --c-on-accent: #FAF7F1; }
+[data-accent="slate"][data-theme="dark"]       { --c-accent: #7FAFD9; --c-accent-rgb: 127,175,217; --c-on-accent: #131B24; }
+[data-accent="cranberry"][data-theme="light"]  { --c-accent: #B3434E; --c-accent-rgb: 179,67,78;   --c-on-accent: #FAF7F1; }
+[data-accent="cranberry"][data-theme="dark"]   { --c-accent: #DF8A90; --c-accent-rgb: 223,138,144; --c-on-accent: #221416; }
+[data-accent="moss"][data-theme="light"]       { --c-accent: #2E7747; --c-accent-rgb: 46,119,71;   --c-on-accent: #FAF7F1; }
+[data-accent="moss"][data-theme="dark"]        { --c-accent: #7BC492; --c-accent-rgb: 123,196,146; --c-on-accent: #122017; }
+[data-accent="ochre"][data-theme="light"]      { --c-accent: #915F00; --c-accent-rgb: 145,95,0;    --c-on-accent: #FAF7F1; }
+[data-accent="ochre"][data-theme="dark"]       { --c-accent: #DEB366; --c-accent-rgb: 222,179,102; --c-on-accent: #21190C; }
+[data-accent="lavender"][data-theme="light"]   { --c-accent: #6A53A6; --c-accent-rgb: 106,83,166;  --c-on-accent: #FAF7F1; }
+[data-accent="lavender"][data-theme="dark"]    { --c-accent: #B5A1E8; --c-accent-rgb: 181,161,232; --c-on-accent: #1A1526; }
+[data-accent="terracotta"][data-theme="light"] { --c-accent: #A8553A; --c-accent-rgb: 168,85,58;   --c-on-accent: #FAF7F1; }
+[data-accent="terracotta"][data-theme="dark"]  { --c-accent: #E29B82; --c-accent-rgb: 226,155,130; --c-on-accent: #241611; }
+[data-accent="teal"][data-theme="light"]       { --c-accent: #23767C; --c-accent-rgb: 35,118,124;  --c-on-accent: #FAF7F1; }
+[data-accent="teal"][data-theme="dark"]        { --c-accent: #76C6CC; --c-accent-rgb: 118,198,204; --c-on-accent: #0F2022; }
+[data-accent="graphite"][data-theme="light"]   { --c-accent: #4E4A45; --c-accent-rgb: 78,74,69;    --c-on-accent: #FAF7F1; }
+[data-accent="graphite"][data-theme="dark"]    { --c-accent: #B9B2A8; --c-accent-rgb: 185,178,168; --c-on-accent: #1C1A18; }
+
+/* LIGHT & DARK DEPTH TOKENS */
+.hw-screen[data-theme="light"] {
+  --c-l0-base: #DFD8CE;
+  --c-paper: #FAF8F3;
+  --c-paper-grain-op: 0.042;
+  --c-ink: #1D1B19;
+  --c-ink-sec: #615B53;
+  --c-ink-ter: #878077;
+  --c-icon: #4D463F;
+  --c-card: #F3EFE7;
+  --c-card-elev: #FFFDF9;
+  --c-well: rgba(29, 24, 18, 0.075);
+  --c-well-shadow: inset 0 1.5px 3px rgba(26, 20, 14, 0.11), 0 1px 0 rgba(255, 255, 255, 0.55);
+  --c-hover: rgba(28, 22, 16, 0.065);
+  --c-divider: rgba(28, 22, 16, 0.08);
+  --c-glass-bar: rgba(252, 249, 244, 0.85);
+  --c-glass-bar-shadow: 0 18px 40px rgba(22, 16, 10, 0.22), 0 5px 14px rgba(22, 16, 10, 0.13), inset 0 1px 0 rgba(255, 255, 255, 0.90);
+  --c-accent-veil: rgba(var(--c-accent-rgb), 0.15);
+  --c-accent-veil-shadow: 0 3px 10px rgba(24, 18, 12, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.52);
+  --c-sheet-shadow: 0 18px 44px rgba(20, 14, 8, 0.20), 0 6px 16px rgba(20, 14, 8, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  --c-sheet-up: 0 -12px 26px rgba(14, 10, 6, 0.26), 0 -3px 8px rgba(14, 10, 6, 0.14);
+  --c-cover-shadow: 0 6px 16px -4px rgba(16, 12, 8, 0.18);
+  --c-tab-rear-veil: rgba(244, 239, 231, 0.72);
+  --c-tab-occlusion: linear-gradient(180deg, rgba(16, 12, 8, 0) 20%, rgba(16, 12, 8, 0.24) 100%);
+  --c-rail-bg: linear-gradient(180deg, rgba(252, 249, 243, 0.68) 0%, rgba(242, 236, 227, 0.56) 100%);
+  --c-rail-shadow: 0 10px 26px rgba(22, 16, 10, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.78);
+  --c-cover-veil: rgba(0, 0, 0, 0);
+  --c-scrim-bottom: linear-gradient(180deg, rgba(250, 248, 243, 0) 0%, rgba(250, 248, 243, 0.88) 58%, rgba(250, 248, 243, 0.98) 100%);
+}
+.hw-screen[data-theme="dark"] {
+  --c-l0-base: #0B0B0E;
+  --c-paper: #23211E;
+  --c-paper-grain-op: 0.038;
+  --c-ink: #F2EEE7;
+  --c-ink-sec: #B6B0A7;
+  --c-ink-ter: #8E887F;
+  --c-icon: #C8C1B8;
+  --c-card: #2C2925;
+  --c-card-elev: #37332E;
+  --c-well: rgba(0, 0, 0, 0.36);
+  --c-well-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.52), 0 1px 0 rgba(255, 250, 244, 0.06);
+  --c-hover: rgba(255, 250, 244, 0.095);
+  --c-divider: rgba(255, 250, 244, 0.08);
+  --c-glass-bar: rgba(46, 43, 39, 0.85);
+  --c-glass-bar-shadow: 0 20px 44px rgba(0, 0, 0, 0.72), 0 6px 16px rgba(0, 0, 0, 0.50), inset 0 1px 0 rgba(255, 250, 244, 0.18);
+  --c-accent-veil: rgba(var(--c-accent-rgb), 0.22);
+  --c-accent-veil-shadow: 0 4px 12px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 250, 244, 0.11);
+  --c-sheet-shadow: 0 24px 56px rgba(0, 0, 0, 0.82), 0 8px 20px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 250, 244, 0.15);
+  --c-sheet-up: 0 -16px 34px rgba(0, 0, 0, 0.78), 0 -4px 12px rgba(0, 0, 0, 0.56);
+  --c-cover-shadow: 0 8px 18px -6px rgba(0, 0, 0, 0.52);
+  --c-tab-rear-veil: rgba(18, 17, 16, 0.64);
+  --c-tab-occlusion: linear-gradient(180deg, rgba(0, 0, 0, 0) 15%, rgba(0, 0, 0, 0.62) 100%);
+  --c-rail-bg: linear-gradient(180deg, rgba(48, 45, 41, 0.62) 0%, rgba(32, 30, 27, 0.52) 100%);
+  --c-rail-shadow: 0 12px 30px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 250, 244, 0.13);
+  --c-cover-veil: rgba(11, 14, 20, 0.30);
+  --c-scrim-bottom: linear-gradient(180deg, rgba(35, 33, 30, 0) 0%, rgba(35, 33, 30, 0.90) 58%, rgba(35, 33, 30, 0.99) 100%);
+}
+.hw-screen[data-glass="off"][data-theme="light"] { --c-glass-bar: #EFEAE1; --c-rail-bg: #EBE5DC; }
+.hw-screen[data-glass="off"][data-theme="dark"]  { --c-glass-bar: #2F2B27; --c-rail-bg: #262320; }
+
+/* Cotton grain overlay strictly on L3 paper */
+.paper-grain {
+  position: absolute; inset: 0; pointer-events: none; z-index: 20;
+  opacity: var(--c-paper-grain-op); background-image: var(--paper-noise-url);
+  background-size: 180px 180px; mix-blend-mode: overlay;
+}
+.hw-screen[data-grain="off"] .paper-grain { opacity: 0; }
+
+/* ==========================================================================
+   CANONICAL PHONE B5 — SHUTTER COVER DECK WITH IDENTICAL 5dp COVER INSET!
+   Geometry Guarantee:
+     phone-stage padding-x = 4px
+     L3 paper sheet = 100% of phone-stage (4px from screen bezel)
+     Active L1 cover = margin: 0 5px (9px from screen bezel -> 5dp overhang each side!)
+     Revealed Deck cards = left: 4px; right: 4px + margin: 0 5px (EXACTLY 9px from bezel!)
+     Front assembly when open glides down WITHOUT shrinking width (scale = 1) ->
+     EVERY SINGLE COVER EDGE aligns on ONE razor-sharp vertical axis!
+   ========================================================================== */
+.b5-phone-stage {
+  position: relative; z-index: 2; flex: 1; min-height: 0;
+  display: flex; flex-direction: column;
+  padding: 2px var(--outer-phone) 5px;
+  --pull: 0;
+}
+.b5-phone-stage.deck-open { --pull: 1; }
+
+.b5-phone-stage.dragging .b5-hint-stack,
+.b5-phone-stage.dragging .b5-front-assembly,
+.b5-phone-stage.dragging .b5-deck-layer,
+.b5-phone-stage.dragging .b5-deck-card,
+.b5-phone-stage.dragging .b5-bottom-zone { transition: none !important; }
+
+/* Quiet 2-layer peek hint centered cleanly on same axis */
+.b5-hint-stack {
+  position: relative; z-index: 5; flex-shrink: 0;
+  display: flex; flex-direction: column; align-items: stretch;
+  cursor: grab; touch-action: none;
+  transition: opacity calc(240ms * var(--anim-scale)) var(--ease-out), transform calc(340ms * var(--anim-scale)) var(--ease-spring);
+  opacity: calc(1 - var(--pull) * 1.45);
+  transform: translateY(calc(var(--pull) * 10px));
+}
+.b5-hint-edge {
+  position: relative; overflow: hidden; pointer-events: none;
+  box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.16);
+}
+.b5-hint-edge > svg.cover-art { width: 100%; height: 100%; display: block; }
+.b5-hint-edge::after {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(180deg, rgba(255,255,255,0.12) 0%, rgba(0,0,0,0.30) 100%);
+}
+/* Symmetric stepped narrowing above 5px active cover inset: 5+10=15px, 5+22=27px */
+.b5-hint-edge.back2 {
+  height: 8px; margin: 0 27px -3px; border-radius: 9px 9px 0 0; opacity: 0.72;
+  box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 250, 244, 0.16);
+  transition: transform calc(200ms * var(--anim-scale)) var(--ease-spring);
+}
+.b5-hint-edge.back1 {
+  height: 10px; margin: 0 15px -4px; border-radius: 12px 12px 0 0; opacity: 0.94;
+  box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 250, 244, 0.26);
+  transition: transform calc(200ms * var(--anim-scale)) var(--ease-spring);
+}
+.b5-hint-stack:hover .b5-hint-edge.back1 { transform: translateY(-2px); }
+.b5-hint-stack:hover .b5-hint-edge.back2 { transform: translateY(-3.5px); }
+
+/* Revealed Pull-Down Cover Deck Layer — EXACTLY aligned to phone-stage + --cover-inset! */
+.b5-deck-layer {
+  position: absolute; left: var(--outer-phone); right: var(--outer-phone); top: 2px; z-index: 9;
+  display: flex; flex-direction: column; gap: 0;
+  pointer-events: none;
+  opacity: calc(min(1, var(--pull) * 1.45));
+  transform: translateY(calc((1 - var(--pull)) * -20px));
+  transition: opacity calc(280ms * var(--anim-scale)) var(--ease-out), transform calc(360ms * var(--anim-scale)) var(--ease-spring);
+}
+.b5-phone-stage.deck-open .b5-deck-layer { pointer-events: auto; }
+
+.b5-deck-hdr {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 2px var(--cover-inset) 8px;
+  font-size: 11.4px; font-weight: 640; color: var(--c-ink-sec);
+}
+.b5-deck-hdr-actions { display: inline-flex; align-items: center; gap: 6px; }
+.b5-deck-chip {
+  height: 26px; padding: 0 10px; border-radius: 99px;
+  background: var(--c-glass-bar); backdrop-filter: blur(16px);
+  box-shadow: 0 3px 10px rgba(0,0,0,0.14), inset 0 1px 0 rgba(255,255,255,0.26);
+  font-size: 11px; font-weight: 620; color: var(--c-ink);
+  display: inline-flex; align-items: center; gap: 4px;
+  transition: transform calc(140ms * var(--anim-scale)) var(--ease-spring);
+}
+.b5-deck-chip:active { transform: scale(0.93); }
+.b5-deck-chip.accent { background: var(--c-accent); color: var(--c-on-accent); }
+
+/* Deck cards container: ZERO extra padding; cards use exact margin: 0 var(--cover-inset) */
+.b5-deck-cards { display: flex; flex-direction: column; padding: 0; }
+.b5-deck-card {
+  position: relative; height: 92px; margin: 0 var(--cover-inset);
+  border-radius: 18px; overflow: hidden; cursor: pointer; text-align: left;
+  box-shadow: 0 -8px 20px rgba(0, 0, 0, 0.22), 0 10px 22px rgba(0, 0, 0, 0.20), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  transition:
+    transform calc(360ms * var(--anim-scale)) var(--ease-spring) calc(var(--stagger, 0ms) * var(--anim-scale)),
+    box-shadow calc(200ms * var(--anim-scale));
+  transform: translateY(calc((1 - var(--pull)) * var(--card-collapse, -40px)));
+}
+.b5-deck-card + .b5-deck-card { margin-top: -15px; }
+.b5-deck-card:hover { transform: translateY(-4px); z-index: 20 !important; }
+.b5-deck-card:active { transform: translateY(-1px) scale(0.985); }
+.b5-deck-card > svg.cover-art { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.b5-deck-card-scrim {
+  position: absolute; inset: 0; z-index: 1;
+  background: linear-gradient(180deg, rgba(10, 12, 16, 0.14) 0%, rgba(10, 12, 16, 0.62) 100%);
+}
+.b5-deck-card.plain-card .b5-deck-card-scrim { background: linear-gradient(180deg, rgba(0,0,0,0.02) 0%, rgba(0,0,0,0.10) 100%); }
+.b5-deck-card-body {
+  position: relative; z-index: 3; height: 100%; padding: 11px 13px 16px;
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+  color: #FAF6F0;
+}
+.b5-deck-card.plain-card .b5-deck-card-body { color: var(--c-ink); }
+.b5-deck-card-left { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.b5-deck-card-title {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 13.6px; font-weight: 660; letter-spacing: -0.01em;
+  text-shadow: 0 1px 3px rgba(0,0,0,0.28);
+}
+.b5-deck-card.plain-card .b5-deck-card-title { text-shadow: none; }
+.b5-deck-card-sub { font-size: 11px; opacity: 0.86; display: inline-flex; align-items: center; gap: 5px; }
+.b5-deck-card-right { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.b5-active-pill {
+  height: 21px; padding: 0 8px; border-radius: 99px;
+  background: rgba(255, 255, 255, 0.22); backdrop-filter: blur(10px);
+  font-size: 10px; font-weight: 660; display: inline-flex; align-items: center;
+}
+.b5-deck-card.plain-card .b5-active-pill { background: var(--c-accent-veil); color: var(--c-accent); }
+.b5-close-x {
+  width: 23px; height: 23px; border-radius: 50%;
+  background: rgba(16, 14, 12, 0.28); backdrop-filter: blur(8px);
+  display: grid; place-items: center; font-size: 13px; line-height: 1;
+  transition: background 140ms, transform 120ms;
+}
+.b5-close-x:hover { background: rgba(185, 58, 68, 0.72); color: #fff; }
+.b5-deck-card.plain-card .b5-close-x { background: rgba(128,118,108,0.16); color: var(--c-ink-sec); }
+
+/* Front Active Assembly — glides cleanly down with scale(1) so cover margins stay 100% IDENTICAL! */
+.b5-front-assembly {
+  position: relative; z-index: 12; flex: 1; min-height: 0;
+  display: flex; flex-direction: column;
+  transform: translateY(calc(var(--pull) * 366px));
+  transition: transform calc(390ms * var(--anim-scale)) var(--ease-spring), opacity calc(240ms * var(--anim-scale));
+}
+.b5-phone-stage.deck-open .b5-front-assembly { cursor: pointer; }
+.b5-phone-stage.deck-open .b5-front-assembly .phone-scroll { overflow: hidden; pointer-events: none; }
+
+/* Soft bottom vignette fading the pushed-down anchor sheet smoothly toward the bottom bezel */
+.b5-deck-bottom-fade {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 112px; z-index: 22;
+  pointer-events: none;
+  background: linear-gradient(180deg, transparent 0%, color-mix(in srgb, var(--c-l0-base) 86%, transparent) 78%, var(--c-l0-base) 100%);
+  opacity: calc(var(--pull) * 0.95);
+  transition: opacity calc(260ms * var(--anim-scale)) var(--ease-out);
+}
+
+/* L1 Recessed Active Cover (exact 5dp inset on left & right) */
+.phone-cover-slot {
+  position: relative; z-index: 4; flex-shrink: 0;
+  height: 136px; margin: 0 var(--cover-inset);
+  border-radius: 19px 19px 0 0; overflow: hidden;
+  box-shadow: var(--c-cover-shadow);
+  cursor: grab; touch-action: none;
+}
+.phone-cover-slot:active { cursor: grabbing; }
+.phone-cover-slot > svg.cover-art { width: 100%; height: 100%; display: block; }
+.cover-dark-veil { position: absolute; inset: 0; background: var(--c-cover-veil); pointer-events: none; }
+.cover-recess-shade {
+  position: absolute; inset: 0; pointer-events: none; z-index: 3;
+  box-shadow: inset 0 -22px 26px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+/* CRITICAL: Tablet/Fold cover has ZERO top highlight -> 0px seam with active tab */
+.tab-cover .cover-recess-shade { box-shadow: inset 0 -22px 26px rgba(0, 0, 0, 0.24); }
+
+.b5-pull-pill {
+  position: absolute; top: 6px; left: 50%; transform: translateX(-50%); z-index: 16;
+  width: 30px; height: 3.5px; border-radius: 99px;
+  background: rgba(255, 252, 246, 0.50); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.34);
+  transition: width calc(180ms * var(--anim-scale)) var(--ease-spring), background 180ms;
+  pointer-events: none;
+}
+.phone-cover-slot:hover .b5-pull-pill { width: 42px; background: rgba(255, 252, 246, 0.86); }
+
+.phone-top-actions {
+  position: absolute; top: 9px; left: 9px; right: 9px; z-index: 12;
+  display: flex; align-items: center; justify-content: space-between;
+}
+.phone-crumb-pill {
+  height: 30px; padding: 0 10px; border-radius: 99px;
+  background: rgba(18, 16, 14, 0.34); backdrop-filter: blur(14px);
+  color: rgba(252, 249, 244, 0.94); font-size: 11px; font-weight: 560;
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.phone-top-right {
+  height: 34px; padding: 3px; border-radius: 99px;
+  background: var(--c-glass-bar); backdrop-filter: blur(18px) saturate(1.3);
+  box-shadow: 0 4px 14px rgba(0,0,0,0.18), inset 0 1px 0 rgba(255,255,255,0.45);
+  display: inline-flex; align-items: center; gap: 2px;
+}
+.phone-mini-ic { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; color: var(--c-icon); transition: transform 130ms var(--ease-spring), background 140ms; }
+.phone-mini-ic:active { transform: scale(0.88); }
+.phone-mini-ic.is-active { background: var(--c-accent-veil); color: var(--c-accent); }
+.phone-mini-ic.is-active svg .duotone-fill { fill: rgba(var(--c-accent-rgb), 0.28); }
+
+/* L3 Elevated Cotton Paper — overhangs L1 cover by EXACTLY 5dp on left & right! */
+.phone-paper {
+  position: relative; z-index: 12; flex: 1; min-height: 0;
+  margin-top: -20px; border-radius: var(--r-phone-sheet);
+  background: var(--page-bg, var(--c-paper));
+  box-shadow: var(--c-sheet-up), var(--c-sheet-shadow);
+  overflow: hidden; display: flex; flex-direction: column;
+}
+.phone-scroll {
+  position: relative; z-index: 2; flex: 1; overflow-y: auto;
+  padding: 18px 18px 108px;
+}
+.phone-scroll::-webkit-scrollbar { width: 0; }
+.phone-bottom-scrim {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 96px; z-index: 15;
+  background: var(--c-scrim-bottom); pointer-events: none;
+}
+
+/* L4 Clean Single-Tier One UI 9.5 Floating Glass Capsule (smoothly tucks away while Cover Deck is open!) */
+.b5-bottom-zone {
+  position: absolute; left: 10px; right: 10px; bottom: 16px; z-index: 28;
+  transform: translateY(calc(var(--pull) * 86px)) scale(calc(1 - var(--pull) * 0.06));
+  opacity: calc(max(0, 1 - var(--pull) * 1.45));
+  transition: transform calc(300ms * var(--anim-scale)) var(--ease-spring), opacity calc(200ms * var(--anim-scale)) var(--ease-out);
+}
+.b5-phone-stage.deck-open .b5-bottom-zone { pointer-events: none; }
+.glass-capsule {
+  width: 100%; height: 56px; padding: 5px; border-radius: 26px;
+  background: var(--c-glass-bar); backdrop-filter: blur(26px) saturate(1.4);
+  box-shadow: var(--c-glass-bar-shadow);
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; align-items: center;
+}
+.cap-btn {
+  height: 46px; border-radius: 21px; display: grid; place-items: center;
+  color: var(--c-icon); position: relative;
+  transition: background 140ms, color 140ms, transform calc(140ms * var(--anim-scale)) var(--ease-spring);
+}
+.cap-btn:hover { background: var(--c-hover); color: var(--c-ink); }
+.cap-btn:active { transform: scale(0.91); }
+.cap-btn.primary {
+  background: var(--c-accent); color: var(--c-on-accent);
+  box-shadow: 0 6px 16px rgba(var(--c-accent-rgb), 0.38), inset 0 1px 0 rgba(255,255,255,0.28);
+}
+.p2p-badge-dot {
+  position: absolute; top: 11px; right: calc(50% - 13px); width: 7px; height: 7px;
+  border-radius: 50%; background: #2E8B52; box-shadow: 0 0 0 1.5px var(--c-paper);
+}
+.chip-dot { width: 6.5px; height: 6.5px; border-radius: 50%; flex-shrink: 0; }
+
+/* ==========================================================================
+   OVERLAYS: ONE UI 9.5 DRAWER & BOTTOM SHEET (ANIMATED!)
+   ========================================================================== */
+.phone-drawer-overlay {
+  position: absolute; inset: 0; z-index: 38;
+  display: flex; background: rgba(10, 9, 8, 0.36); backdrop-filter: blur(5px);
+  animation: fadeIn calc(220ms * var(--anim-scale)) var(--ease-out);
+}
+.phone-drawer-panel {
+  width: 82%; height: 100%; padding: 34px 13px 18px;
+  background: var(--c-glass-bar); backdrop-filter: blur(32px) saturate(1.4);
+  border-radius: 0 26px 26px 0; box-shadow: 18px 0 48px rgba(0,0,0,0.36);
+  display: flex; flex-direction: column; gap: 11px;
+  animation: slideDrawer calc(280ms * var(--anim-scale)) var(--ease-spring);
+}
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes slideDrawer { from { transform: translateX(-28px); opacity: 0.6; } to { transform: translateX(0); opacity: 1; } }
+@keyframes slideSheetUp { from { transform: translateY(36px); opacity: 0.6; } to { transform: translateY(0); opacity: 1; } }
+
+.drawer-island { border-radius: 16px; background: var(--c-card); padding: 7px; display: flex; flex-direction: column; gap: 2px; }
+.drawer-sec-lbl { font-size: 10.5px; font-weight: 660; color: var(--c-ink-ter); padding: 4px 10px; text-transform: uppercase; letter-spacing: 0.05em; }
+.drawer-footer-veil {
+  margin-top: auto; height: 46px; padding: 4px; border-radius: 15px;
+  background: var(--c-accent-veil); box-shadow: var(--c-accent-veil-shadow);
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
+}
+.drawer-footer-veil button {
+  height: 38px; border-radius: 11px; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  font-size: 11.2px; font-weight: 600; color: var(--c-ink);
+}
+.drawer-footer-veil button:hover { background: rgba(var(--c-accent-rgb), 0.16); }
+
+.oneui-sheet-backdrop {
+  position: absolute; inset: 0; z-index: 38;
+  background: rgba(10, 9, 8, 0.34); backdrop-filter: blur(4px);
+  display: flex; flex-direction: column; justify-content: flex-end;
+  padding: 0 6px 14px;
+  animation: fadeIn calc(200ms * var(--anim-scale)) var(--ease-out);
+}
+.oneui-sheet {
+  border-radius: 26px; background: var(--c-glass-bar);
+  backdrop-filter: blur(32px) saturate(1.45);
+  box-shadow: 0 -10px 44px rgba(0,0,0,0.34), inset 0 1px 0 rgba(255,255,255,0.22);
+  padding: 10px 14px 16px; display: flex; flex-direction: column; gap: 11px;
+  animation: slideSheetUp calc(300ms * var(--anim-scale)) var(--ease-spring);
+}
+.sheet-grabber { width: 34px; height: 4px; border-radius: 99px; background: color-mix(in srgb, var(--c-ink) 26%, transparent); margin: 0 auto 2px; }
+
+/* ==========================================================================
+   TABLET & FOLDABLE — UNIFIED 5dp COVER INSET + 0px TAB SEAM!
+   ========================================================================== */
+.tab-shell {
+  position: relative; z-index: 2; flex: 1; min-height: 0;
+  display: flex; padding: 2px var(--outer-tablet) var(--outer-tablet); gap: 8px;
+}
+.tab-sidebar { width: 236px; flex-shrink: 0; display: flex; flex-direction: column; gap: 7px; padding-top: 2px; }
+.tab-sb-top { height: 42px; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.ws-pill {
+  height: 38px; padding: 0 9px 0 4px; border-radius: var(--r-ctrl);
+  display: inline-flex; align-items: center; gap: 8px; font-size: 13.8px; font-weight: 660; color: var(--c-ink);
+  flex: 1; min-width: 0;
+}
+.ws-badge { width: 29px; height: 29px; border-radius: var(--r-in); background: var(--c-accent-veil); color: var(--c-accent); display: grid; place-items: center; flex-shrink: 0; }
+.tab-search-row { display: flex; align-items: center; gap: 6px; }
+.tab-search-well {
+  flex: 1; height: 38px; padding: 0 11px; border-radius: var(--r-ctrl);
+  background: var(--c-well); box-shadow: var(--c-well-shadow);
+  display: flex; align-items: center; gap: 8px; font-size: 12.8px; color: var(--c-ink-sec);
+}
+.tab-add-btn {
+  width: 38px; height: 38px; border-radius: var(--r-ctrl); flex-shrink: 0;
+  background: var(--c-accent); color: var(--c-on-accent);
+  box-shadow: 0 5px 14px rgba(var(--c-accent-rgb), 0.36), inset 0 1px 0 rgba(255,255,255,0.28);
+  display: grid; place-items: center;
+}
+.tab-tree { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; }
+.t-row {
+  height: 38px; padding: 0 10px; border-radius: var(--r-ctrl);
+  display: flex; align-items: center; gap: 9px; font-size: 13px; color: var(--c-ink-sec); cursor: pointer;
+  transition: background 140ms;
+}
+.t-row:hover { background: var(--c-hover); color: var(--c-ink); }
+.t-row.active { background: var(--c-accent-veil); color: var(--c-ink); font-weight: 640; box-shadow: var(--c-accent-veil-shadow); }
+.t-row.active .t-ic { color: var(--c-accent); }
+.t-dot { width: 7px; height: 7px; border-radius: 50%; margin-left: auto; }
+
+.tab-sb-footer { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding-top: 2px; }
+.tab-avatar {
+  width: 29px; height: 29px; border-radius: 50%; background: var(--c-accent); color: var(--c-on-accent);
+  font-size: 12px; font-weight: 660; display: grid; place-items: center; position: relative; flex-shrink: 0;
+}
+.tab-avatar::after {
+  content: ''; position: absolute; right: -1px; bottom: -1px; width: 8px; height: 8px;
+  border-radius: 50%; background: #2E8B52; box-shadow: 0 0 0 1.5px var(--c-paper);
+}
+.tab-util-veil {
+  height: 38px; padding: 3px; border-radius: var(--r-ctrl);
+  background: var(--c-accent-veil); box-shadow: var(--c-accent-veil-shadow);
+  display: inline-flex; align-items: center; gap: 2px;
+}
+.t-ic-btn { width: 32px; height: 32px; border-radius: var(--r-in); display: grid; place-items: center; color: var(--c-icon); }
+.t-ic-btn:hover { background: rgba(var(--c-accent-rgb), 0.15); color: var(--c-ink); }
+
+/* Spatial-Memory 54dp Rail (Fold 1:1 & Portrait 3:4) */
+.tab-rail {
+  width: 54px; flex-shrink: 0; border-radius: var(--r-tab-sheet);
+  background: var(--c-rail-bg); box-shadow: var(--c-rail-shadow);
+  backdrop-filter: blur(22px) saturate(1.3);
+  padding: 6px 5px; display: flex; flex-direction: column; align-items: center; gap: 5px;
+}
+.rail-grp { display: flex; flex-direction: column; align-items: center; gap: 5px; width: 100%; }
+.rail-pages { display: flex; flex-direction: column; align-items: center; gap: 5px; flex: 1; margin-top: 8px; width: 100%; }
+.rail-btn { width: 40px; height: 38px; border-radius: var(--r-in); display: grid; place-items: center; color: var(--c-icon); position: relative; }
+.rail-btn:hover { background: var(--c-hover); color: var(--c-ink); }
+.rail-btn.active { background: var(--c-accent-veil); color: var(--c-accent); box-shadow: var(--c-accent-veil-shadow); }
+.rail-bottom-veil {
+  width: 42px; padding: 3px; border-radius: var(--r-ctrl);
+  background: var(--c-accent-veil); box-shadow: var(--c-accent-veil-shadow);
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+}
+.rail-bottom-veil .t-ic-btn { width: 34px; height: 32px; }
+
+/* Tablet Work Area: Tab strip & Cover inset by EXACT 5dp so L3 Paper overhangs 5dp cleanly! */
+.tab-work { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
+.tab-strip {
+  height: 42px; display: flex; align-items: flex-end; gap: 0;
+  padding: 0 var(--tab-cover-inset); position: relative;
+}
+.t-tab {
+  height: 36px; min-width: 0; max-width: 172px; flex: 1 1 98px;
+  border-radius: 13px 13px 0 0; padding: 0 8px 0 11px;
+  display: flex; align-items: center; gap: 6px; font-size: 11.8px; font-weight: 540;
+  color: var(--c-ink-sec); position: relative; cursor: pointer;
+}
+.t-tab:not(.active) {
+  z-index: 2; height: 52px; margin-bottom: -18px; padding-bottom: 18px; overflow: hidden;
+  margin-left: -8px; padding-left: 16px;
+  box-shadow: -5px 0 12px rgba(20, 14, 8, 0.14);
+}
+.t-tab:first-child:not(.active) { margin-left: 0; padding-left: 11px; z-index: 5; }
+.t-tab.active + .t-tab:not(.active) { margin-left: -5px; padding-left: 16px; }
+.t-tab:not(.active)::after {
+  content: ''; position: absolute; inset: 0; border-radius: 13px 13px 0 0;
+  background: var(--c-tab-occlusion); pointer-events: none; z-index: 2;
+}
+.t-tab.active {
+  height: 43px; margin-bottom: -1px; padding-bottom: 1px; z-index: 14; flex: 1.25 1 120px; max-width: 194px;
+  color: #FAF6F0; font-weight: 630; overflow: visible;
+}
+.t-tab.active.plain-tab { color: var(--c-ink); }
+.t-tab-clip { position: absolute; left: 0; right: 0; top: 0; bottom: -1px; border-radius: 13px 13px 0 0; overflow: hidden; z-index: 0; pointer-events: none; }
+.t-tab-clip > svg.cover-art { position: absolute; top: 0; left: 0; width: 100%; height: 186px; }
+.t-tab-rear-bg { position: absolute; inset: 0; z-index: 0; filter: saturate(0.75); }
+.t-tab-rear-bg > svg.cover-art { width: 100%; height: 100%; }
+.t-tab-rear-veil { position: absolute; inset: 0; z-index: 1; background: var(--c-tab-rear-veil); }
+.t-tab-lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; position: relative; z-index: 4; }
+.t-tab-ic  { position: relative; z-index: 4; display: grid; place-items: center; }
+.t-fillet { position: absolute; bottom: 1px; width: 10px; height: 10px; z-index: 15; pointer-events: none; }
+.t-fillet.left { left: -10px; } .t-fillet.right { right: -10px; }
+
+.tab-cover {
+  position: relative; height: 142px;
+  margin: 0 var(--tab-cover-inset);
+  flex-shrink: 0; overflow: hidden; z-index: 10;
+  border-radius: var(--r-tab-sheet) var(--r-tab-sheet) 0 0;
+  box-shadow: 0 10px 20px -8px rgba(0, 0, 0, 0.36);
+}
+.tab-work.tab0-active .tab-cover { border-top-left-radius: 0; }
+.tab-cover > svg.cover-art { position: absolute; top: -42px; left: 0; width: 100%; height: 186px; }
+
+.tab-paper {
+  position: relative; flex: 1; min-height: 0; z-index: 18;
+  margin-top: -20px; border-radius: var(--r-tab-sheet);
+  background: var(--page-bg, var(--c-paper));
+  box-shadow: var(--c-sheet-up), var(--c-sheet-shadow);
+  overflow: hidden; display: flex; flex-direction: column;
+}
+.tab-paper.no-cover { margin-top: 0; box-shadow: var(--c-sheet-shadow); }
+.tab-scroll { position: relative; z-index: 2; flex: 1; overflow-y: auto; padding: 22px 28px 34px; }
+.tab-scroll::-webkit-scrollbar { width: 5px; }
+.tab-scroll::-webkit-scrollbar-thumb { background: var(--c-divider); border-radius: 99px; }
+
+/* Document, Kanban, P2P & One UI Settings blocks */
+.doc-emoji { font-size: 32px; line-height: 1; margin-bottom: 7px; }
+.doc-h1 { font-family: var(--font-display); font-size: 24px; font-weight: 700; letter-spacing: -0.022em; margin: 0 0 8px; color: var(--c-ink); }
+.doc-chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 13px; }
+.chip { height: 23px; padding: 0 9px; border-radius: 8px; font-size: 11px; font-weight: 560; background: rgba(128,118,108,0.12); color: var(--c-ink-sec); display: inline-flex; align-items: center; gap: 5px; }
+.chip.accent { background: var(--c-accent-veil); color: var(--c-accent); font-weight: 620; }
+.chip.live { background: rgba(46, 119, 71, 0.14); color: #246A40; }
+[data-theme="dark"] .chip.live { background: rgba(88, 165, 111, 0.18); color: #72CC8D; }
+.doc-p { font-size: 14px; line-height: 1.6; color: var(--c-ink); margin: 0 0 13px; }
+.doc-h2 { font-size: 15.8px; font-weight: 660; margin: 12px 0 7px; color: var(--c-ink); }
+.chk-row { display: flex; align-items: flex-start; gap: 10px; min-height: 32px; padding: 4px 0; cursor: pointer; }
+.chk-box {
+  width: 19px; height: 19px; margin-top: 1px; border-radius: 6px; flex-shrink: 0;
+  background: var(--c-card-elev); box-shadow: inset 0 0 0 1.4px color-mix(in srgb, var(--c-ink) 26%, transparent);
+  display: grid; place-items: center; transition: all calc(160ms * var(--anim-scale)) var(--ease-spring);
+}
+.chk-row.checked .chk-box { background: var(--c-accent); color: var(--c-on-accent); box-shadow: 0 3px 8px rgba(var(--c-accent-rgb), 0.34); transform: scale(1.04); }
+.chk-txt { font-size: 13.8px; line-height: 1.44; color: var(--c-ink); }
+.chk-row.checked .chk-txt { color: var(--c-ink-sec); text-decoration: line-through; }
+
+.callout-box {
+  margin-top: 11px; padding: 10px 12px; border-radius: var(--r-ctrl);
+  background: rgba(var(--c-accent-rgb), 0.09); border-left: 3px solid var(--c-accent);
+  font-size: 12.6px; line-height: 1.48; color: var(--c-ink); display: flex; gap: 8px; align-items: flex-start;
+}
+
+/* Kanban lanes (Mobile horizontal scroll + Tablet 3-col grid) */
+.mobile-lanes { display: flex; gap: 9px; overflow-x: auto; padding-bottom: 6px; }
+.mobile-lanes::-webkit-scrollbar { height: 0; }
+.m-lane { width: 222px; flex-shrink: 0; border-radius: 16px; background: var(--c-well); padding: 9px; display: flex; flex-direction: column; gap: 8px; }
+.tab-lanes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.t-lane { border-radius: 16px; background: var(--c-well); padding: 10px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.m-card { border-radius: 12px; background: var(--c-card-elev); padding: 10px; box-shadow: 0 4px 12px rgba(0,0,0,0.08); display: flex; flex-direction: column; gap: 7px; }
+.m-card-t { font-size: 12.8px; font-weight: 600; color: var(--c-ink); line-height: 1.35; }
+
+/* One UI 9.5 Settings & P2P Islands */
+.ui-island {
+  border-radius: 20px; background: var(--c-card); padding: 12px 14px;
+  display: flex; flex-direction: column; gap: 10px; margin-bottom: 10px;
+}
+.ui-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 36px; }
+.ui-row-t { font-size: 13.5px; font-weight: 600; color: var(--c-ink); }
+.ui-row-s { font-size: 11.5px; color: var(--c-ink-sec); margin-top: 1px; }
+.toggle-pill {
+  width: 42px; height: 24px; border-radius: 99px; padding: 3px; flex-shrink: 0;
+  background: var(--c-well); display: flex; align-items: center; transition: background 180ms;
+}
+.toggle-pill.on { background: var(--c-accent); justify-content: flex-end; }
+.toggle-knob { width: 18px; height: 18px; border-radius: 50%; background: #FAF8F3; box-shadow: 0 2px 5px rgba(0,0,0,0.22); }
+.p2p-peer {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 10px 12px; border-radius: 15px; background: var(--c-card-elev);
+  box-shadow: 0 4px 12px rgba(0,0,0,0.08);
+}
+.p2p-btn {
+  height: 32px; padding: 0 12px; border-radius: 11px; font-size: 11.8px; font-weight: 630;
+  background: var(--c-accent); color: var(--c-on-accent);
+  box-shadow: 0 4px 12px rgba(var(--c-accent-rgb), 0.32);
+}
+</style>
+</head>
+<body>
+
+<header class="studio-dock">
+  <div class="dock-row">
+    <div class="dock-group">
+      <div class="brand-badge">
+        <span class="brand-mark">
+          <svg width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="#FAF7F1" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="14" height="14" rx="3"/><path d="M3 8h14"/></svg>
+        </span>
+        <span>Skalda Android · Канон B5</span>
+        <span class="canon-pill">4A × One UI 9.5 · Эталон</span>
+      </div>
+
+      <div class="seg-group" id="screenSwitch">
+        <button class="seg-btn active" data-screen="doc">Документ (Тел + Планшет)</button>
+        <button class="seg-btn" data-screen="deck-split">Шторка B5: Свёрнута / Раскрыта</button>
+        <button class="seg-btn" data-screen="fold">Фолд 1:1 + Портрет 3:4</button>
+        <button class="seg-btn" data-screen="overlays">Дровер + Bottom Sheet</button>
+        <button class="seg-btn" data-screen="board">Канбан-доска</button>
+        <button class="seg-btn" data-screen="p2p-settings">Сеть P2P + Настройки</button>
+      </div>
+    </div>
+
+    <div class="dock-group">
+      <button class="demo-btn" id="playAnimDemo">▶ Демо шторки B5</button>
+    </div>
+  </div>
+
+  <div class="dock-row">
+    <div class="dock-group">
+      <div class="seg-group" id="themeSwitch">
+        <button class="seg-btn" data-theme="light">Светлая</button>
+        <button class="seg-btn active" data-theme="dark">Тёмная</button>
+      </div>
+
+      <div class="seg-group" id="auraSwitch">
+        <span class="ctrl-lbl">Аура L0:</span>
+        <button class="seg-btn active" data-aura="cover">От обложки</button>
+        <button class="seg-btn" data-aura="accent">От акцента</button>
+        <button class="seg-btn" data-aura="neutral">Нейтрал</button>
+      </div>
+
+      <div class="seg-group" id="speedSwitch">
+        <span class="ctrl-lbl">Анимации:</span>
+        <button class="seg-btn active" data-speed="1">1×</button>
+        <button class="seg-btn" data-speed="2.5">0.4× (детально)</button>
+        <button class="seg-btn" data-speed="0">0×</button>
+      </div>
+
+      <button class="seg-btn active" id="glassBtn" style="border:1px solid var(--studio-line)">Стекло: вкл</button>
+      <button class="seg-btn active" id="grainBtn" style="border:1px solid var(--studio-line)">Бумага: вкл</button>
+    </div>
+
+    <div class="dock-group">
+      <div class="accent-strip" id="accentSwitch" title="8 акцентов OKLCH">
+        <button class="accent-swatch active" data-accent="slate" style="background:#356CA6" title="Сланец"></button>
+        <button class="accent-swatch" data-accent="cranberry" style="background:#B3434E" title="Клюква"></button>
+        <button class="accent-swatch" data-accent="moss" style="background:#2E7747" title="Хвойный мох"></button>
+        <button class="accent-swatch" data-accent="ochre" style="background:#915F00" title="Охра"></button>
+        <button class="accent-swatch" data-accent="lavender" style="background:#6A53A6" title="Лаванда"></button>
+        <button class="accent-swatch" data-accent="terracotta" style="background:#A8553A" title="Терракота"></button>
+        <button class="accent-swatch" data-accent="teal" style="background:#23767C" title="Бирюза"></button>
+        <button class="accent-swatch" data-accent="graphite" style="background:#4E4A45" title="Графит"></button>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main class="stage-wrap">
+  <section class="spec-strip">
+    <div>
+      <div class="spec-title">B5 · Шторка-Картотека — Единый канон для Skalda Android</div>
+      <div class="spec-sub">Потяните обложку вниз мышкой/пальцем или нажмите «▶ Демо шторки B5» — все обложки выровнены по единой оси с отступом 5 dp от листа L3.</div>
+    </div>
+    <div class="spec-pills">
+      <span class="spec-pill">Отступ обложки: <b>5 dp</b> везде</span>
+      <span class="spec-pill">Край экрана: <b>4 dp</b> (тел) / <b>7 dp</b> (таб)</span>
+      <span class="spec-pill">Шов корешка: <b>0 px</b></span>
+      <span class="spec-pill">Аура L0: <b>От обложки / Акцент / Мат</b></span>
+    </div>
+  </section>
+
+  <section id="stageRoot"></section>
+</main>
+
+<script>
+(function initPaperGrain() {
+  const c = document.createElement('canvas'); c.width = 180; c.height = 180;
+  const ctx = c.getContext('2d'); const img = ctx.createImageData(180, 180);
+  let rng = 713145;
+  const next = () => { rng ^= (rng << 13); rng >>>= 0; rng ^= (rng >>> 17); rng >>>= 0; rng ^= (rng << 5); rng >>>= 0; return (rng >>> 24) & 255; };
+  for (let i = 0; i < img.data.length; i += 4) {
+    const v = 128 + ((next() + next() - 255) * 0.48);
+    img.data[i] = v; img.data[i + 1] = v; img.data[i + 2] = v; img.data[i + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  document.documentElement.style.setProperty('--paper-noise-url', `url(${c.toDataURL('image/png')})`);
+})();
+
+function ic(inner, size = 18, sw = 1.55) {
+  return `<svg width="${size}" height="${size}" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`;
+}
+const IC = {
+  menu:      ic(`<path d="M3.8 6h12.4M3.8 10h12.4M3.8 14h8.6"/>`, 19),
+  sidebar:   ic(`<rect x="2.8" y="3.5" width="14.4" height="13" rx="2.6"/><path d="M7.6 3.5v13"/>`, 18),
+  folder:    ic(`<path d="M2.8 6a2 2 0 0 1 2-2h3.1l1.7 1.8h5.6a2 2 0 0 1 2 2v6.2a2 2 0 0 1-2 2H4.8a2 2 0 0 1-2-2V6z"/>`, 17),
+  search:    ic(`<circle cx="9" cy="9" r="5.3"/><path d="m13 13 3.8 3.8"/>`, 18),
+  plus:      ic(`<path d="M10 4.2v11.6M4.2 10h11.6"/>`, 19, 1.85),
+  plusSm:    ic(`<path d="M10 4.6v10.8M4.6 10h10.8"/>`, 13.5, 2.0),
+  more:      ic(`<circle cx="5" cy="10" r="1.2" fill="currentColor" stroke="none"/><circle cx="10" cy="10" r="1.2" fill="currentColor" stroke="none"/><circle cx="15" cy="10" r="1.2" fill="currentColor" stroke="none"/>`, 17),
+  doc:       ic(`<path d="M5.2 3h6.2l3.8 3.8V15a2 2 0 0 1-2 2H5.2a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M11.2 3v3.8H15"/>`, 16),
+  table:     ic(`<rect x="3" y="3.5" width="14" height="13" rx="2.5"/><path d="M3 8h14M8.2 8v8.5"/>`, 16),
+  bulb:      ic(`<path d="M7.6 14.8h4.8M8.4 17.2h3.2M6.8 11.8A5 5 0 1 1 13.2 11.8c-.5.5-.8 1.2-.8 2v1H7.6v-1c0-.8-.3-1.5-.8-2z"/>`, 16),
+  star:      ic(`<path class="duotone-fill" d="m10 3.1 2.05 4.2 4.65.68-3.36 3.28.8 4.62L10 13.7l-4.14 2.18.8-4.62-3.36-3.28 4.65-.68L10 3.1z"/>`, 16),
+  palette:   ic(`<path d="M10 3a7 7 0 1 0 0 14c1.1 0 1.8-.7 1.8-1.6 0-.5-.2-.9-.5-1.2-.3-.3-.1-1 .5-1h1.5a3.7 3.7 0 0 0 3.7-3.7C17 5.8 13.9 3 10 3z"/><circle cx="7" cy="8.2" r=".9" fill="currentColor" stroke="none"/><circle cx="10.2" cy="6.4" r=".9" fill="currentColor" stroke="none"/><circle cx="13.2" cy="8.4" r=".9" fill="currentColor" stroke="none"/>`, 16),
+  templates: ic(`<rect x="3.2" y="3.2" width="5.5" height="5.5" rx="1.6"/><rect x="11.3" y="3.2" width="5.5" height="5.5" rx="1.6"/><rect x="3.2" y="11.3" width="5.5" height="5.5" rx="1.6"/><rect x="11.3" y="11.3" width="5.5" height="5.5" rx="1.6"/>`, 16),
+  trash:     ic(`<path d="M4 5.8h12M7.8 5.8V4.4a1.4 1.4 0 0 1 1.4-1.4h1.6a1.4 1.4 0 0 1 1.4 1.4v1.4M5.4 5.8l.8 9.6a1.8 1.8 0 0 0 1.8 1.6h4a1.8 1.8 0 0 0 1.8-1.6l.8-9.6"/>`, 16),
+  wifi:      ic(`<path d="M3.2 8.2a9.8 9.8 0 0 1 13.6 0M5.9 11.2a6 6 0 0 1 8.2 0M8.6 14.1a2.1 2.1 0 0 1 2.8 0"/><circle cx="10" cy="16.4" r="1" fill="currentColor" stroke="none"/>`, 18),
+  gear:      ic(`<circle cx="10" cy="10" r="2.7"/><path d="M10 3.2v1.6M10 15.2v1.6M3.2 10h1.6M15.2 10h1.6M5.2 5.2l1.1 1.1M13.7 13.7l1.1 1.1M14.8 5.2l-1.1 1.1M6.3 13.7l-1.1 1.1"/><circle cx="10" cy="10" r="5.3" stroke-dasharray="2.4 3.15"/>`, 16),
+  shield:    ic(`<path d="M10 2.8 4.2 5.3v4.4c0 3.6 2.5 6.4 5.8 7.5 3.3-1.1 5.8-3.9 5.8-7.5V5.3L10 2.8z"/><path d="m7.5 10.2 1.8 1.8 3.5-3.8"/>`, 16),
+  laptop:    ic(`<rect x="3.5" y="4.5" width="13" height="9" rx="1.8"/><path d="M2 15.5h16"/>`, 16),
+  phone:     ic(`<rect x="6" y="2.8" width="8" height="14.4" rx="2"/><path d="M9 14.6h2"/>`, 16),
+  check:     ic(`<path d="m4.5 10.4 3.8 3.9 7.6-8.2"/>`, 12.5, 2.2)
+};
+
+const ACCENT_AURAS = {
+  slate:      { a: '66, 120, 178', b: '94, 152, 204', c: '54, 92, 138' },
+  cranberry:  { a: '184, 78, 92',  b: '208, 122, 132', c: '136, 56, 70' },
+  moss:       { a: '54, 132, 86',  b: '98, 172, 126', c: '46, 102, 74' },
+  ochre:      { a: '176, 124, 48', b: '206, 162, 88', c: '138, 92, 42' },
+  lavender:   { a: '118, 92, 184', b: '154, 132, 212', c: '86, 68, 138' },
+  terracotta: { a: '176, 94, 64',  b: '208, 132, 100', c: '132, 68, 48' },
+  teal:       { a: '42, 132, 138', b: '82, 168, 172', c: '34, 96, 104' },
+  graphite:   { a: '98, 92, 86',   b: '126, 120, 112', c: '76, 72, 68' }
+};
+
+let uid = 0;
+const COVERS = {
+  ridge: {
+    name: 'Горные хребты', topLight: '#2F4D63',
+    aura: { a: '62, 108, 146', b: '104, 150, 184', c: '76, 104, 128' },
+    svg() {
+      const id = ++uid;
+      return `<svg viewBox="0 0 1000 186" preserveAspectRatio="none" class="cover-art">
+        <defs><linearGradient id="cR-${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#284256"/><stop offset="23%" stop-color="#2F4D63"/><stop offset="68%" stop-color="#6089A3"/><stop offset="100%" stop-color="#C8C3B1"/></linearGradient>
+        <radialGradient id="csR-${id}" cx="74%" cy="62%" r="28%"><stop offset="0%" stop-color="#FFF2D6" stop-opacity="0.72"/><stop offset="100%" stop-color="#F1D9B0" stop-opacity="0"/></radialGradient></defs>
+        <rect width="1000" height="186" fill="url(#cR-${id})"/><rect width="1000" height="186" fill="url(#csR-${id})"/>
+        <path d="M0 118 Q240 86 510 112 T1000 102 L1000 186 L0 186 Z" fill="#46657A" opacity="0.65"/>
+        <path d="M0 144 Q290 106 590 136 T1000 124 L1000 186 L0 186 Z" fill="#2E4757" opacity="0.88"/>
+        <path d="M0 164 Q260 144 560 160 T1000 150 L1000 186 L0 186 Z" fill="#213441"/>
+      </svg>`;
+    }
+  },
+  aurora: {
+    name: 'Северное сияние', topLight: '#2A4A4D',
+    aura: { a: '52, 124, 112', b: '94, 168, 146', c: '48, 98, 94' },
+    svg() {
+      const id = ++uid;
+      return `<svg viewBox="0 0 1000 186" preserveAspectRatio="none" class="cover-art">
+        <defs><linearGradient id="cA-${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#223B3E"/><stop offset="23%" stop-color="#2A4A4D"/><stop offset="68%" stop-color="#4F817B"/><stop offset="100%" stop-color="#C8C4A0"/></linearGradient>
+        <radialGradient id="cgA-${id}" cx="58%" cy="64%" r="34%"><stop offset="0%" stop-color="#87DFB7" stop-opacity="0.56"/><stop offset="100%" stop-color="#F1CB84" stop-opacity="0"/></radialGradient></defs>
+        <rect width="1000" height="186" fill="url(#cA-${id})"/><rect width="1000" height="186" fill="url(#cgA-${id})"/>
+        <path d="M0 128 Q270 96 560 124 T1000 108 L1000 186 L0 186 Z" fill="#325352" opacity="0.72"/>
+        <path d="M0 154 Q320 132 620 150 T1000 136 L1000 186 L0 186 Z" fill="#213939"/>
+      </svg>`;
+    }
+  },
+  dunes: {
+    name: 'Песчаные дюны', topLight: '#9C5C3E',
+    aura: { a: '172, 106, 68', b: '204, 148, 98', c: '132, 76, 54' },
+    svg() {
+      const id = ++uid;
+      return `<svg viewBox="0 0 1000 186" preserveAspectRatio="none" class="cover-art">
+        <defs><linearGradient id="cD-${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#8B4F35"/><stop offset="23%" stop-color="#9C5C3E"/><stop offset="68%" stop-color="#CE8E5E"/><stop offset="100%" stop-color="#F0D1A5"/></linearGradient></defs>
+        <rect width="1000" height="186" fill="url(#cD-${id})"/>
+        <path d="M0 126 Q260 94 540 122 T1000 108 L1000 186 L0 186 Z" fill="#B76A45" opacity="0.78"/>
+        <path d="M0 154 Q310 126 640 148 T1000 134 L1000 186 L0 186 Z" fill="#7D4231"/>
+      </svg>`;
+    }
+  }
+};
+
+const PAGES = [
+  { idx: 0, title: 'Начало работы', emoji: '👋', icon: IC.doc,   cover: 'ridge',  paperLight: '#FAF8F3', paperDark: '#23211E', spineLight: '#ECE8DF', spineDark: '#2D2A26', dot: '#4E7996', sub: 'Горные хребты · Сейчас', aura: { a: '62, 108, 146', b: '104, 150, 184', c: '76, 104, 128' } },
+  { idx: 1, title: 'Идеи и заметки', emoji: '🌿', icon: IC.bulb,  cover: 'aurora', paperLight: '#EEF6EA', paperDark: '#1E251C', spineLight: '#DCEAD6', spineDark: '#181F16', dot: '#4C9A74', sub: 'Северное сияние · 2 мин', aura: { a: '52, 124, 112', b: '94, 168, 146', c: '48, 98, 94' } },
+  { idx: 2, title: 'Трекер задач',  emoji: '📋', icon: IC.table, cover: 'dunes',  paperLight: '#FCF5EB', paperDark: '#28221B', spineLight: '#F0E2CF', spineDark: '#211B14', dot: '#C27A50', sub: 'Песчаные дюны · Канбан', aura: { a: '172, 106, 68', b: '204, 148, 98', c: '132, 76, 54' } },
+  { idx: 3, title: 'Дневник',       emoji: '🌸', icon: IC.doc,   cover: 'none',   paperLight: '#FBF0F1', paperDark: '#2C2022', spineLight: '#F2DFE1', spineDark: '#23181A', dot: '#C87882', sub: 'Цветная бумага · Заметка', aura: { a: '176, 102, 114', b: '198, 134, 142', c: '132, 74, 86' } }
+];
+
+const state = {
+  screen: 'doc', // doc | deck-split | fold | overlays | board | p2p-settings
+  theme: 'dark',
+  aura: 'cover',
+  accent: 'slate',
+  glass: true,
+  grain: true,
+  speed: 1,
+  activeTab: 0,
+  deckOpen: false,
+  tabletCompact: false,
+  tasks: [
+    { text: 'Единый 5 dp отступ всех обложек относительно листа L3', done: true },
+    { text: 'Вытяжная Шторка-Картотека B5 с 2-слойным намёком сверху', done: true },
+    { text: 'Проверить анимации, P2P, настройки и все экраны в Light и Dark', done: false }
+  ]
+};
+
+function getAuraVars(p) {
+  const src = state.aura === 'accent'
+    ? ACCENT_AURAS[state.accent]
+    : (p.cover !== 'none' ? COVERS[p.cover].aura : p.aura);
+  return `--aura-a:${src.a};--aura-b:${src.b};--aura-c:${src.c};`;
+}
+function blendDark(hex, a) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  return `rgb(${Math.round(r*(1-a)+11*a)}, ${Math.round(g*(1-a)+14*a)}, ${Math.round(b*(1-a)+20*a)})`;
+}
+function fillet(side, fill) {
+  const d = side === 'left' ? 'M10 0 A10 10 0 0 1 0 10 L10 10 Z' : 'M0 0 A10 10 0 0 0 10 10 L0 10 Z';
+  return `<svg class="t-fillet ${side}" viewBox="0 0 10 10"><path d="${d}" fill="${fill}"/></svg>`;
+}
+function renderStatusBar() {
+  return `<div class="status-bar"><span>17:58</span><span class="camera-dot"></span><span class="status-icons"><span>5G</span><span>94%</span></span></div>`;
+}
+
+function renderDocContent(p, compact = false) {
+  const auraLabels = { cover: 'Аура: от обложки', accent: 'Аура: от акцента', neutral: 'Аура: нейтрал' };
+  return `
+    <div class="doc-emoji">${p.emoji}</div>
+    <h1 class="doc-h1" style="${compact ? 'font-size:22px' : ''}">${p.title}</h1>
+    <div class="doc-chips">
+      <span class="chip accent">${p.cover !== 'none' ? COVERS[p.cover].name : 'Цветная бумага'}</span>
+      <span class="chip">${auraLabels[state.aura]}</span>
+      <span class="chip live">● LAN P2P</span>
+    </div>
+    <p class="doc-p">
+      Все обложки на телефоне и планшете выровнены по единой оси с аккуратным <strong>5 dp</strong> выступом хлопкового листа <strong>L3</strong> слева и справа.
+    </p>
+    <div class="doc-h2">Канон Skalda Android</div>
+    ${state.tasks.map((t, i) => `
+      <div class="chk-row ${t.done ? 'checked' : ''}" data-action="toggle-task" data-i="${i}">
+        <span class="chk-box">${t.done ? IC.check : ''}</span>
+        <span class="chk-txt">${t.text}</span>
+      </div>
+    `).join('')}
+    <div class="callout-box">
+      <span style="color:var(--c-accent);margin-top:1px">${IC.bulb}</span>
+      <span>Потяните обложку вниз — раскроются обложки всех открытых вкладок с едиными 5 dp отступами по краям.</span>
+    </div>
+  `;
+}
+
+function renderKanbanContent(isTablet) {
+  if (isTablet) {
+    return `
+      <h1 class="doc-h1">Трекер задач</h1>
+      <div class="doc-chips"><span class="chip accent">Доска</span><span class="chip">Таблица</span><span class="chip">Календарь</span><span class="chip">Список</span></div>
+      <div class="tab-lanes">
+        <div class="t-lane">
+          <div style="font-size:12px;font-weight:660;display:flex;justify-content:space-between"><span>● Запланировано</span><span style="color:var(--c-ink-ter)">2</span></div>
+          <div class="m-card"><div class="m-card-t">Перенести Шторку-Картотеку B5 в Compose</div><div style="display:flex;justify-content:space-between"><span class="chip accent" style="height:20px;font-size:10px">Жесты</span><span style="font-size:10.5px;color:var(--c-ink-ter)">15.01</span></div></div>
+          <div class="m-card"><div class="m-card-t">Извлечение палитры обложки для Ауры L0</div><div style="display:flex;justify-content:space-between"><span class="chip" style="height:20px;font-size:10px">OKLCH</span><span style="font-size:10.5px;color:var(--c-ink-ter)">18.01</span></div></div>
+        </div>
+        <div class="t-lane">
+          <div style="font-size:12px;font-weight:660;display:flex;justify-content:space-between"><span>● В работе</span><span style="color:var(--c-ink-ter)">2</span></div>
+          <div class="m-card"><div class="m-card-t">Единый 5 dp выступ листа на всех экранах</div><div style="display:flex;justify-content:space-between"><span class="chip accent" style="height:20px;font-size:10px">Геометрия</span><span style="font-size:10.5px;color:var(--c-ink-ter)">Сегодня</span></div></div>
+          <div class="m-card"><div class="m-card-t">Бесшовный переход корешка 0 px на Tab</div><div style="display:flex;justify-content:space-between"><span class="chip" style="height:20px;font-size:10px">One UI</span><span style="font-size:10.5px;color:var(--c-ink-ter)">Сегодня</span></div></div>
+        </div>
+        <div class="t-lane">
+          <div style="font-size:12px;font-weight:660;display:flex;justify-content:space-between"><span>● Готово</span><span style="color:var(--c-ink-ter)">1</span></div>
+          <div class="m-card"><div class="m-card-t">Утвердить Windows 4A эталон</div><span class="chip live" style="height:20px;font-size:10px;width:fit-content">Готово</span></div>
+        </div>
+      </div>
+    `;
+  }
+  return `
+    <h1 class="doc-h1" style="font-size:22px">Трекер задач</h1>
+    <div class="doc-chips"><span class="chip accent">Доска</span><span class="chip">Таблица</span><span class="chip">Календарь</span></div>
+    <div class="mobile-lanes">
+      <div class="m-lane">
+        <div style="font-size:12px;font-weight:660;display:flex;justify-content:space-between"><span>● В работе</span><span style="color:var(--c-ink-ter)">2</span></div>
+        <div class="m-card"><div class="m-card-t">Единый 5 dp выступ листа L3 над обложкой</div><div style="display:flex;justify-content:space-between"><span class="chip accent" style="height:20px;font-size:10px">Слои</span><span style="font-size:10.5px;color:var(--c-ink-ter)">Сегодня</span></div></div>
+        <div class="m-card"><div class="m-card-t">Шторка-Картотека B5 с пружинной физикой</div><div style="display:flex;justify-content:space-between"><span class="chip" style="height:20px;font-size:10px">Жесты</span><span style="font-size:10.5px;color:var(--c-ink-ter)">Сегодня</span></div></div>
+      </div>
+      <div class="m-lane">
+        <div style="font-size:12px;font-weight:660;display:flex;justify-content:space-between"><span>● Готово</span><span style="color:var(--c-ink-ter)">1</span></div>
+        <div class="m-card"><div class="m-card-t">Утвердить Windows 4A эталон</div><span class="chip live" style="height:20px;font-size:10px;width:fit-content">Готово</span></div>
+      </div>
+    </div>
+  `;
+}
+
+function renderP2PContent() {
+  return `
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+      <h1 class="doc-h1" style="font-size:22px;margin:0">Сеть P2P</h1>
+      <span class="chip live">● В сети</span>
+    </div>
+    <div class="ui-island">
+      <div style="display:flex;align-items:center;gap:8px;font-size:12px;font-weight:640;color:var(--c-accent)">${IC.shield}<span>Локальная шифрованная синхронизация · Ed25519</span></div>
+      <div style="font-size:12px;color:var(--c-ink-sec);line-height:1.45">Устройства в одной Wi-Fi сети находят друг друга через mDNS без облака.</div>
+    </div>
+    <div style="font-size:11px;font-weight:660;color:var(--c-ink-ter);text-transform:uppercase;letter-spacing:0.05em;margin:8px 4px 6px">Устройства рядом · 2</div>
+    <div style="display:flex;flex-direction:column;gap:8px">
+      <div class="p2p-peer">
+        <div style="display:flex;align-items:center;gap:10px;min-width:0">
+          <span class="ws-badge">${IC.laptop}</span>
+          <div style="min-width:0"><div class="ui-row-t">Skalda Desktop (Windows)</div><div class="ui-row-s">192.168.1.42 · Подключён</div></div>
+        </div>
+        <span class="chip live">Синхр.</span>
+      </div>
+      <div class="p2p-peer">
+        <div style="display:flex;align-items:center;gap:10px;min-width:0">
+          <span class="ws-badge">${IC.phone}</span>
+          <div style="min-width:0"><div class="ui-row-t">Galaxy Tab S10</div><div class="ui-row-s">192.168.1.58 · Рядом</div></div>
+        </div>
+        <button class="p2p-btn">Связать</button>
+      </div>
+    </div>
+  `;
+}
+
+function renderSettingsContent() {
+  return `
+    <h1 class="doc-h1" style="font-size:22px;margin-bottom:12px">Настройки</h1>
+    <div class="ui-island">
+      <div style="font-size:11px;font-weight:660;color:var(--c-ink-ter);text-transform:uppercase;letter-spacing:0.05em">Оформление · 4A × One UI 9.5</div>
+      <div class="ui-row">
+        <div><div class="ui-row-t">Атмосфера фона L0</div><div class="ui-row-s">Источник мягкого свечения под листом</div></div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:5px">
+        <button data-action="set-aura" data-v="cover" style="height:32px;border-radius:10px;font-size:11.5px;font-weight:620;background:${state.aura==='cover'?'var(--c-accent-veil)':'var(--c-well)'};color:${state.aura==='cover'?'var(--c-accent)':'var(--c-ink-sec)'}">Обложка</button>
+        <button data-action="set-aura" data-v="accent" style="height:32px;border-radius:10px;font-size:11.5px;font-weight:620;background:${state.aura==='accent'?'var(--c-accent-veil)':'var(--c-well)'};color:${state.aura==='accent'?'var(--c-accent)':'var(--c-ink-sec)'}">Акцент</button>
+        <button data-action="set-aura" data-v="neutral" style="height:32px;border-radius:10px;font-size:11.5px;font-weight:620;background:${state.aura==='neutral'?'var(--c-accent-veil)':'var(--c-well)'};color:${state.aura==='neutral'?'var(--c-accent)':'var(--c-ink-sec)'}">Нейтрал</button>
+      </div>
+      <div class="ui-row" data-action="toggle-glass" style="cursor:pointer">
+        <div><div class="ui-row-t">Оптическое стекло</div><div class="ui-row-s">Размытие капсулы и дровера</div></div>
+        <div class="toggle-pill ${state.glass ? 'on' : ''}"><span class="toggle-knob"></span></div>
+      </div>
+      <div class="ui-row" data-action="toggle-grain" style="cursor:pointer">
+        <div><div class="ui-row-t">Текстура хлопковой бумаги</div><div class="ui-row-s">Тёплое микро-зерно на слое L3</div></div>
+        <div class="toggle-pill ${state.grain ? 'on' : ''}"><span class="toggle-knob"></span></div>
+      </div>
+    </div>
+    <div class="ui-island">
+      <div class="ui-row">
+        <div><div class="ui-row-t">Язык интерфейса</div><div class="ui-row-s">12 языков · Русский (RU)</div></div>
+        <span class="chip accent">RU</span>
+      </div>
+    </div>
+  `;
+}
+
+function renderPhoneB5(opts = {}) {
+  const {
+    mode = 'doc',           // doc | board | drawer | sheet | p2p | settings
+    forceDeck = null,       // true | false | null (follow state.deckOpen)
+    stageId = 'main'
+  } = opts;
+
+  const p = PAGES[mode === 'board' ? 2 : state.activeTab];
+  const next1 = PAGES[(p.idx + 1) % PAGES.length];
+  const next2 = PAGES[(p.idx + 2) % PAGES.length];
+  const isDark = state.theme === 'dark';
+  const pageBg = (mode === 'p2p' || mode === 'settings') ? (isDark ? '#23211E' : '#FAF8F3') : (isDark ? p.paperDark : p.paperLight);
+  const showCover = (mode === 'doc' || mode === 'board' || mode === 'drawer' || mode === 'sheet') && p.cover !== 'none';
+  const isOpen = forceDeck !== null ? forceDeck : state.deckOpen;
+  const interactiveDeck = forceDeck === null && (mode === 'doc' || mode === 'board');
+
+  const renderHintArt = (pg) => pg.cover !== 'none'
+    ? COVERS[pg.cover].svg()
+    : `<div style="position:absolute;inset:0;background:${isDark ? pg.spineDark : pg.spineLight}"></div>`;
+
+  let bodyInner = '';
+  if (mode === 'board') bodyInner = renderKanbanContent(false);
+  else if (mode === 'p2p') bodyInner = renderP2PContent();
+  else if (mode === 'settings') bodyInner = renderSettingsContent();
+  else bodyInner = renderDocContent(p, true);
+
+  return `
+    <div class="hw-bezel phone">
+      <div class="hw-screen" style="${getAuraVars(p)}" data-theme="${state.theme}" data-aura="${state.aura}" data-accent="${state.accent}" data-glass="${state.glass ? 'on' : 'off'}" data-grain="${state.grain ? 'on' : 'off'}">
+        <div class="ambient-bg"></div>
+        ${renderStatusBar()}
+        <div class="b5-phone-stage ${isOpen ? 'deck-open' : ''}" data-b5-stage="${stageId}" data-interactive="${interactiveDeck ? '1' : '0'}">
+          ${(mode === 'doc' || mode === 'board' || mode === 'drawer' || mode === 'sheet') ? `
+            <div class="b5-hint-stack" data-b5-drag="hint" title="Потяните вниз или нажмите, чтобы раскрыть другие вкладки">
+              <div class="b5-hint-edge back2">${renderHintArt(next2)}</div>
+              <div class="b5-hint-edge back1">${renderHintArt(next1)}</div>
+            </div>
+
+            <div class="b5-deck-layer">
+              <div class="b5-deck-hdr">
+                <span>Открытые вкладки · ${PAGES.length}</span>
+                <div class="b5-deck-hdr-actions">
+                  <button class="b5-deck-chip accent" data-action="b5-toggle">${IC.plusSm}<span>Новая</span></button>
+                  <button class="b5-deck-chip" data-action="b5-toggle">Свернуть ↑</button>
+                </div>
+              </div>
+              <div class="b5-deck-cards">
+                ${PAGES.map((pg, i) => {
+                  const isAct = pg.idx === p.idx;
+                  const pgHasCov = pg.cover !== 'none';
+                  const collapsePx = -(i * 56 + 16);
+                  return `
+                    <div class="b5-deck-card ${pgHasCov ? '' : 'plain-card'}" style="z-index:${i + 2};--card-collapse:${collapsePx}px;--stagger:${i * 26}ms;${pgHasCov ? '' : `background:${isDark ? pg.paperDark : pg.paperLight}`}" data-action="b5-pick" data-idx="${pg.idx}">
+                      ${pgHasCov ? COVERS[pg.cover].svg() : ''}
+                      <div class="b5-deck-card-scrim"></div>
+                      <div class="b5-deck-card-body">
+                        <div class="b5-deck-card-left">
+                          <div class="b5-deck-card-title"><span>${pg.emoji}</span><span>${pg.title}</span></div>
+                          <div class="b5-deck-card-sub">
+                            <span class="chip-dot" style="background:${pg.dot};box-shadow:0 0 0 1px rgba(255,255,255,0.45)"></span>
+                            <span>${pg.sub}</span>
+                          </div>
+                        </div>
+                        <div class="b5-deck-card-right">
+                          ${isAct ? `<span class="b5-active-pill">Активна</span>` : ''}
+                          <span class="b5-close-x" title="Закрыть">×</span>
+                        </div>
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          ` : ''}
+
+          <div class="b5-front-assembly" data-b5-front="1">
+            ${showCover ? `
+              <div class="phone-cover-slot" data-b5-drag="cover" title="Потяните обложку вниз ↓">
+                ${COVERS[p.cover].svg()}
+                <div class="cover-dark-veil"></div>
+                <div class="cover-recess-shade"></div>
+                <div class="b5-pull-pill"></div>
+                <div class="phone-top-actions">
+                  <span class="phone-crumb-pill">Пространство</span>
+                  <div class="phone-top-right">
+                    <button class="phone-mini-ic is-active">${IC.star}</button>
+                    <button class="phone-mini-ic">${IC.palette}</button>
+                    <button class="phone-mini-ic">${IC.more}</button>
+                  </div>
+                </div>
+              </div>
+            ` : (mode === 'doc' || mode === 'board') ? `
+              <div class="phone-cover-slot" data-b5-drag="cover" style="height:46px;background:${isDark ? p.spineDark : p.spineLight}" title="Потяните вниз ↓">
+                <div class="b5-pull-pill" style="background:color-mix(in srgb, var(--c-ink) 32%, transparent);box-shadow:none"></div>
+              </div>
+            ` : ''}
+
+            <div class="phone-paper" style="--page-bg:${pageBg};${(mode==='p2p'||mode==='settings')?'margin-top:4px':''}">
+              <div class="paper-grain"></div>
+              <div class="phone-scroll">${bodyInner}</div>
+              <div class="phone-bottom-scrim"></div>
+            </div>
+          </div>
+
+          <div class="b5-deck-bottom-fade"></div>
+
+          <div class="b5-bottom-zone">
+            <div class="glass-capsule">
+              <button class="cap-btn" title="Меню">${IC.menu}</button>
+              <button class="cap-btn" title="Поиск">${IC.search}</button>
+              <button class="cap-btn primary" title="Создать">${IC.plus}</button>
+              <button class="cap-btn" title="Сеть P2P">${IC.wifi}<span class="p2p-badge-dot"></span></button>
+            </div>
+          </div>
+        </div>
+
+        ${mode === 'drawer' ? `
+          <div class="phone-drawer-overlay">
+            <div class="phone-drawer-panel">
+              <div style="display:flex;align-items:center;justify-content:space-between;padding:0 4px">
+                <div style="display:flex;align-items:center;gap:9px"><span class="tab-avatar">С</span><div><div style="font-size:13.5px;font-weight:660">Саша</div><div style="font-size:11px;color:var(--c-ink-sec)">Моё хранилище</div></div></div>
+                <button class="t-ic-btn" style="background:var(--c-accent-veil);color:var(--c-accent)">${IC.templates}</button>
+              </div>
+              <div class="drawer-island">
+                <div class="drawer-sec-lbl">Страницы</div>
+                ${PAGES.map(pg => `<div class="t-row ${pg.idx === p.idx ? 'active' : ''}" data-action="tab" data-idx="${pg.idx}"><span class="t-ic">${pg.icon}</span><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${pg.title}</span><span class="t-dot" style="background:${pg.dot}"></span></div>`).join('')}
+              </div>
+              <div class="drawer-island">
+                <div class="drawer-sec-lbl">Атмосфера L0</div>
+                <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:2px">
+                  <button data-action="set-aura" data-v="cover" style="height:30px;border-radius:9px;font-size:11px;font-weight:600;background:${state.aura==='cover'?'var(--c-accent-veil)':'transparent'};color:${state.aura==='cover'?'var(--c-accent)':'var(--c-ink-sec)'}">Обложка</button>
+                  <button data-action="set-aura" data-v="accent" style="height:30px;border-radius:9px;font-size:11px;font-weight:600;background:${state.aura==='accent'?'var(--c-accent-veil)':'transparent'};color:${state.aura==='accent'?'var(--c-accent)':'var(--c-ink-sec)'}">Акцент</button>
+                  <button data-action="set-aura" data-v="neutral" style="height:30px;border-radius:9px;font-size:11px;font-weight:600;background:${state.aura==='neutral'?'var(--c-accent-veil)':'transparent'};color:${state.aura==='neutral'?'var(--c-accent)':'var(--c-ink-sec)'}">Нейтрал</button>
+                </div>
+              </div>
+              <div class="drawer-footer-veil">
+                <button>${IC.trash}<span>Корзина</span></button>
+                <button>${IC.palette}<span>Вид</span></button>
+                <button>${IC.gear}<span>Настр.</span></button>
+              </div>
+            </div>
+          </div>
+        ` : ''}
+
+        ${mode === 'sheet' ? `
+          <div class="oneui-sheet-backdrop">
+            <div class="oneui-sheet">
+              <div class="sheet-grabber"></div>
+              <div class="tab-search-well" style="height:42px;border-radius:15px">${IC.search}<span>Поиск по заметкам и задачам...</span></div>
+              <div style="font-size:10.5px;font-weight:660;color:var(--c-ink-ter);text-transform:uppercase;letter-spacing:0.05em;padding:0 4px">Быстрый переход</div>
+              <div style="display:flex;flex-direction:column;gap:3px">
+                ${PAGES.slice(0, 3).map(pg => `<div class="t-row ${pg.idx === p.idx ? 'active' : ''}" data-action="tab" data-idx="${pg.idx}"><span class="t-ic">${pg.icon}</span><span style="flex:1">${pg.title}</span><span class="t-dot" style="background:${pg.dot}"></span></div>`).join('')}
+              </div>
+            </div>
+          </div>
+        ` : ''}
+
+        <div class="gesture-pill"></div>
+      </div>
+    </div>
+  `;
+}
+
+function renderTabletOrFold(formFactor, contentMode = 'doc') {
+  const p = PAGES[contentMode === 'board' ? 2 : state.activeTab];
+  const isDark = state.theme === 'dark';
+  const pageBg = isDark ? p.paperDark : p.paperLight;
+  const hasCov = p.cover !== 'none';
+  const useRail = formFactor !== 'tab-land' || state.tabletCompact;
+  const filletColor = hasCov ? (isDark ? blendDark(COVERS[p.cover].topLight, 0.30) : COVERS[p.cover].topLight) : pageBg;
+
+  return `
+    <div class="hw-bezel ${formFactor}">
+      <div class="hw-screen" style="${getAuraVars(p)}" data-theme="${state.theme}" data-aura="${state.aura}" data-accent="${state.accent}" data-glass="${state.glass ? 'on' : 'off'}" data-grain="${state.grain ? 'on' : 'off'}">
+        <div class="ambient-bg"></div>
+        ${renderStatusBar()}
+        <div class="tab-shell">
+          ${useRail ? `
+            <aside class="tab-rail">
+              <div class="rail-grp">
+                <button class="rail-btn" data-action="toggle-rail" title="Развернуть">${IC.sidebar}</button>
+                <button class="rail-btn" title="Поиск">${IC.search}</button>
+                <button class="tab-add-btn" style="width:40px;height:38px" title="Создать">${IC.plus}</button>
+              </div>
+              <div class="rail-pages">
+                ${PAGES.map(pg => `<button class="rail-btn ${pg.idx === p.idx ? 'active' : ''}" data-action="tab" data-idx="${pg.idx}" title="${pg.title}">${pg.icon}<span style="position:absolute;right:5px;bottom:5px;width:5px;height:5px;border-radius:50%;background:${pg.dot}"></span></button>`).join('')}
+              </div>
+              <div class="rail-grp" style="margin-top:auto">
+                <div class="rail-bottom-veil">
+                  <button class="t-ic-btn" title="Шаблоны">${IC.templates}</button>
+                  <button class="t-ic-btn" title="Корзина">${IC.trash}</button>
+                  <button class="t-ic-btn" title="Сеть P2P">${IC.wifi}</button>
+                  <button class="t-ic-btn" title="Настройки">${IC.gear}</button>
+                </div>
+                <span class="tab-avatar" style="width:27px;height:27px;font-size:11px;margin-top:2px">С</span>
+              </div>
+            </aside>
+          ` : `
+            <aside class="tab-sidebar">
+              <div class="tab-sb-top">
+                <button class="ws-pill"><span class="ws-badge">${IC.folder}</span><span>Пространство</span></button>
+                <button class="t-ic-btn" data-action="toggle-rail" title="Свернуть в рейку">${IC.sidebar}</button>
+              </div>
+              <div class="tab-search-row">
+                <div class="tab-search-well">${IC.search}<span>Поиск</span></div>
+                <button class="tab-add-btn" title="Новая страница">${IC.plus}</button>
+              </div>
+              <div class="tab-tree">
+                ${PAGES.map(pg => `<div class="t-row ${pg.idx === p.idx ? 'active' : ''}" data-action="tab" data-idx="${pg.idx}"><span class="t-ic">${pg.icon}</span><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${pg.title}</span><span class="t-dot" style="background:${pg.dot}"></span></div>`).join('')}
+              </div>
+              <div class="tab-sb-footer">
+                <div style="display:flex;align-items:center;gap:8px;padding-left:2px"><span class="tab-avatar">С</span><span style="font-size:12.8px;font-weight:580">Саша</span></div>
+                <div class="tab-util-veil">
+                  <button class="t-ic-btn" title="Шаблоны">${IC.templates}</button>
+                  <button class="t-ic-btn" title="Корзина">${IC.trash}</button>
+                  <button class="t-ic-btn" title="Сеть P2P">${IC.wifi}</button>
+                  <button class="t-ic-btn" title="Настройки">${IC.gear}</button>
+                </div>
+              </div>
+            </aside>
+          `}
+
+          <div class="tab-work ${p.idx === 0 ? 'tab0-active' : ''}">
+            <div class="tab-strip">
+              ${PAGES.map(pg => {
+                const isAct = pg.idx === p.idx;
+                if (isAct) {
+                  return `
+                    <div class="t-tab active ${hasCov ? '' : 'plain-tab'}" style="${hasCov ? '' : `background:${pageBg}`}" data-action="tab" data-idx="${pg.idx}">
+                      ${pg.idx > 0 ? fillet('left', filletColor) : ''}
+                      <div class="t-tab-clip">${hasCov ? `${COVERS[p.cover].svg()}<div class="cover-dark-veil"></div>` : ''}</div>
+                      <span class="t-tab-ic">${pg.icon}</span>
+                      <span class="t-tab-lbl">${pg.title}</span>
+                      ${fillet('right', filletColor)}
+                    </div>
+                  `;
+                }
+                const rc = pg.cover !== 'none';
+                return `
+                  <div class="t-tab" style="${rc ? '' : `background:${isDark ? pg.spineDark : pg.spineLight}`}" data-action="tab" data-idx="${pg.idx}">
+                    ${rc ? `<div class="t-tab-rear-bg">${COVERS[pg.cover].svg()}<div class="t-tab-rear-veil"></div></div>` : ''}
+                    <span class="t-tab-ic">${pg.icon}</span>
+                    <span class="t-tab-lbl">${pg.title}</span>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+
+            ${hasCov ? `
+              <div class="tab-cover">
+                ${COVERS[p.cover].svg()}
+                <div class="cover-dark-veil"></div>
+                <div class="cover-recess-shade"></div>
+                <div class="phone-top-actions" style="justify-content:flex-end">
+                  <div class="phone-top-right">
+                    <button class="phone-mini-ic is-active">${IC.star}</button>
+                    <button class="phone-mini-ic">${IC.palette}</button>
+                    <button class="phone-mini-ic">${IC.more}</button>
+                  </div>
+                </div>
+              </div>
+            ` : ''}
+
+            <div class="tab-paper ${hasCov ? '' : 'no-cover'}" style="--page-bg:${pageBg}">
+              <div class="paper-grain"></div>
+              <div class="tab-scroll">${contentMode === 'board' ? renderKanbanContent(true) : renderDocContent(p, false)}</div>
+            </div>
+          </div>
+        </div>
+        <div class="gesture-pill"></div>
+      </div>
+    </div>
+  `;
+}
+
+function renderAll() {
+  document.documentElement.style.setProperty('--anim-scale', String(state.speed));
+  document.querySelectorAll('#screenSwitch .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.screen === state.screen));
+  document.querySelectorAll('#themeSwitch .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.theme === state.theme));
+  document.querySelectorAll('#auraSwitch .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.aura === state.aura));
+  document.querySelectorAll('#speedSwitch .seg-btn').forEach(b => b.classList.toggle('active', Number(b.dataset.speed) === state.speed));
+  document.querySelectorAll('#accentSwitch .accent-swatch').forEach(b => b.classList.toggle('active', b.dataset.accent === state.accent));
+
+  const gb = document.getElementById('glassBtn'); gb.textContent = `Стекло: ${state.glass ? 'вкл' : 'выкл'}`; gb.classList.toggle('active', state.glass);
+  const gr = document.getElementById('grainBtn'); gr.textContent = `Бумага: ${state.grain ? 'вкл' : 'выкл'}`; gr.classList.toggle('active', state.grain);
+
+  const root = document.getElementById('stageRoot');
+  if (state.screen === 'doc') {
+    root.innerHTML = `
+      <div class="device-stage">
+        <div class="device-col">
+          <div class="device-caption">
+            <strong>Телефон 20:9 · B5</strong>
+            <button class="demo-btn" data-action="b5-toggle">${state.deckOpen ? 'Сложить картотеку ↑' : 'Потянуть обложку ↓'}</button>
+          </div>
+          ${renderPhoneB5({ mode: 'doc', stageId: 'main' })}
+        </div>
+        <div class="device-col">
+          <div class="device-caption"><strong>Планшет 16:10 / Samsung DeX</strong> · Бесшовный корешок (0 px) + выступ листа 5 dp</div>
+          ${renderTabletOrFold('tab-land', 'doc')}
+        </div>
+      </div>
+    `;
+  } else if (state.screen === 'deck-split') {
+    root.innerHTML = `
+      <div class="device-stage">
+        <div class="device-col">
+          <div class="device-caption"><strong>Состояние 1: Свёрнута</strong> · 2-слойный намёк + микро-ручка, выступ листа 5 dp</div>
+          ${renderPhoneB5({ mode: 'doc', forceDeck: false, stageId: 'closed' })}
+        </div>
+        <div class="device-col">
+          <div class="device-caption"><strong>Состояние 2: Раскрыта</strong> · Все обложки по единой вертикальной оси (5 dp)</div>
+          ${renderPhoneB5({ mode: 'doc', forceDeck: true, stageId: 'opened' })}
+        </div>
+      </div>
+    `;
+  } else if (state.screen === 'fold') {
+    root.innerHTML = `
+      <div class="device-stage">
+        <div class="device-col">
+          <div class="device-caption"><strong>Складной 1:1 (Galaxy Z Fold)</strong> · Авто-рейка 54 dp + 5 dp выступ листа</div>
+          ${renderTabletOrFold('fold', 'doc')}
+        </div>
+        <div class="device-col">
+          <div class="device-caption"><strong>Планшет Портрет 3:4</strong> · Рейка пространственной памяти + 0 px шов</div>
+          ${renderTabletOrFold('tab-port', 'doc')}
+        </div>
+      </div>
+    `;
+  } else if (state.screen === 'overlays') {
+    root.innerHTML = `
+      <div class="device-stage">
+        <div class="device-col">
+          <div class="device-caption"><strong>Модальный дровер One UI 9.5</strong> · Ноль дублей с капсулой + Аура L0</div>
+          ${renderPhoneB5({ mode: 'drawer', forceDeck: false, stageId: 'drawer' })}
+        </div>
+        <div class="device-col">
+          <div class="device-caption"><strong>Нижний лист поиска (Bottom Sheet)</strong> · В зоне большого пальца</div>
+          ${renderPhoneB5({ mode: 'sheet', forceDeck: false, stageId: 'sheet' })}
+        </div>
+      </div>
+    `;
+  } else if (state.screen === 'board') {
+    root.innerHTML = `
+      <div class="device-stage">
+        <div class="device-col">
+          <div class="device-caption"><strong>Канбан на телефоне</strong> · Та же Шторка B5 + горизонтальные столбцы</div>
+          ${renderPhoneB5({ mode: 'board', stageId: 'board' })}
+        </div>
+        <div class="device-col">
+          <div class="device-caption"><strong>Канбан на планшете 16:10</strong> · 3 столбца + каскад вкладок</div>
+          ${renderTabletOrFold('tab-land', 'board')}
+        </div>
+      </div>
+    `;
+  } else {
+    root.innerHTML = `
+      <div class="device-stage">
+        <div class="device-col">
+          <div class="device-caption"><strong>Сеть P2P (Рядом · mDNS)</strong> · Локальная синхронизация без облака</div>
+          ${renderPhoneB5({ mode: 'p2p', forceDeck: false, stageId: 'p2p' })}
+        </div>
+        <div class="device-col">
+          <div class="device-caption"><strong>Настройки One UI 9.5</strong> · Контроль Ауры L0, Стекло и Бумага</div>
+          ${renderPhoneB5({ mode: 'settings', forceDeck: false, stageId: 'settings' })}
+        </div>
+      </div>
+    `;
+  }
+  bindB5Drag();
+}
+
+function syncB5Deck(open) {
+  state.deckOpen = open;
+  document.querySelectorAll('[data-b5-stage][data-interactive="1"]').forEach(st => {
+    st.classList.remove('dragging');
+    st.style.removeProperty('--pull');
+    st.classList.toggle('deck-open', open);
+  });
+  document.querySelectorAll('[data-action="b5-toggle"]').forEach(btn => {
+    if (btn.classList.contains('demo-btn')) {
+      btn.textContent = open ? 'Сложить картотеку ↑' : 'Потянуть обложку ↓';
+    }
+  });
+}
+
+function bindB5Drag() {
+  document.querySelectorAll('[data-b5-stage][data-interactive="1"]').forEach(stage => {
+    const startDrag = (e, mode) => {
+      if (e.target.closest('button')) return;
+      const startY = e.clientY;
+      const initiallyOpen = stage.classList.contains('deck-open');
+      let moved = false;
+      let lastPull = initiallyOpen ? 1 : 0;
+
+      const onMove = ev => {
+        const dy = ev.clientY - startY;
+        if (!moved && Math.abs(dy) > 5) { moved = true; stage.classList.add('dragging'); }
+        if (!moved) return;
+        const raw = initiallyOpen ? 1 + (dy / 195) : (dy / 185);
+        lastPull = Math.max(0, Math.min(1.06, raw));
+        stage.style.setProperty('--pull', lastPull.toFixed(4));
+      };
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+        if (!moved) {
+          stage.classList.remove('dragging');
+          stage.style.removeProperty('--pull');
+          if (mode === 'hint' || (mode === 'front' && initiallyOpen)) syncB5Deck(!initiallyOpen);
+          return;
+        }
+        syncB5Deck(initiallyOpen ? lastPull > 0.72 : lastPull > 0.25);
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+    };
+
+    stage.querySelectorAll('[data-b5-drag]').forEach(el => el.addEventListener('pointerdown', e => startDrag(e, el.dataset.b5Drag)));
+    const front = stage.querySelector('[data-b5-front]');
+    if (front) front.addEventListener('pointerdown', e => { if (stage.classList.contains('deck-open')) startDrag(e, 'front'); });
+  });
+}
+
+/* One-click animated demonstration cycle of B5 Pull-Down Deck */
+let demoTimer = null;
+document.getElementById('playAnimDemo').addEventListener('click', () => {
+  if (demoTimer) clearTimeout(demoTimer);
+  if (state.screen !== 'doc') { state.screen = 'doc'; state.deckOpen = false; renderAll(); }
+  const mult = Math.max(0.5, state.speed || 1);
+  syncB5Deck(true);
+  demoTimer = setTimeout(() => {
+    state.activeTab = (state.activeTab + 1) % PAGES.length;
+    state.deckOpen = true;
+    renderAll();
+    requestAnimationFrame(() => requestAnimationFrame(() => syncB5Deck(false)));
+  }, Math.round(1150 * mult));
+});
+
+document.getElementById('screenSwitch').addEventListener('click', e => { const b = e.target.closest('.seg-btn'); if (!b) return; state.screen = b.dataset.screen; renderAll(); });
+document.getElementById('themeSwitch').addEventListener('click', e => { const b = e.target.closest('.seg-btn'); if (!b) return; state.theme = b.dataset.theme; renderAll(); });
+document.getElementById('auraSwitch').addEventListener('click', e => { const b = e.target.closest('.seg-btn'); if (!b) return; state.aura = b.dataset.aura; renderAll(); });
+document.getElementById('speedSwitch').addEventListener('click', e => { const b = e.target.closest('.seg-btn'); if (!b) return; state.speed = Number(b.dataset.speed); renderAll(); });
+document.getElementById('accentSwitch').addEventListener('click', e => { const b = e.target.closest('.accent-swatch'); if (!b) return; state.accent = b.dataset.accent; renderAll(); });
+document.getElementById('glassBtn').addEventListener('click', () => { state.glass = !state.glass; renderAll(); });
+document.getElementById('grainBtn').addEventListener('click', () => { state.grain = !state.grain; renderAll(); });
+
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-action]');
+  if (!el) return;
+  const act = el.dataset.action;
+  if (act === 'tab') { state.activeTab = Number(el.dataset.idx); renderAll(); }
+  else if (act === 'b5-toggle') { syncB5Deck(!state.deckOpen); }
+  else if (act === 'b5-pick') {
+    state.activeTab = Number(el.dataset.idx);
+    state.deckOpen = true;
+    renderAll();
+    requestAnimationFrame(() => requestAnimationFrame(() => syncB5Deck(false)));
+  }
+  else if (act === 'toggle-rail') { state.tabletCompact = !state.tabletCompact; renderAll(); }
+  else if (act === 'toggle-task') { const i = Number(el.dataset.i); state.tasks[i].done = !state.tasks[i].done; renderAll(); }
+  else if (act === 'set-aura') { state.aura = el.dataset.v; renderAll(); }
+  else if (act === 'toggle-glass') { state.glass = !state.glass; renderAll(); }
+  else if (act === 'toggle-grain') { state.grain = !state.grain; renderAll(); }
+});
+
+(function applyQuery() {
+  const q = new URLSearchParams(location.search);
+  if (q.get('screen')) state.screen = q.get('screen');
+  if (q.get('theme') === 'light' || q.get('theme') === 'dark') state.theme = q.get('theme');
+  if (q.get('aura') && ['cover','accent','neutral'].includes(q.get('aura'))) state.aura = q.get('aura');
+  if (q.get('accent') && ACCENT_AURAS[q.get('accent')]) state.accent = q.get('accent');
+  if (q.get('tab')) state.activeTab = Math.max(0, Math.min(PAGES.length - 1, Number(q.get('tab')) || 0));
+  if (q.get('deck') === 'open') state.deckOpen = true;
+})();
+
+renderAll();
+</script>
+</body>
+</html>

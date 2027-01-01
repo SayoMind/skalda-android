@@ -9,31 +9,31 @@ class ConceptATokensTest {
 
     @Test
     fun surfaceLadder_matchesDesignTokensJsonInLightAndDark() {
-        // Light 6-level ladder
-        assertEquals("#E9E2D7", ConceptATokens.Light.windowBackdrop.toHex())
-        assertEquals("#E1D8CB", ConceptATokens.Light.railPlateGlass.toHex())
-        assertEquals("#DFD6C9", ConceptATokens.Light.railPlateMatte.toHex())
-        assertEquals("#F1EBE1", ConceptATokens.Light.inactiveTabSpine.toHex())
-        assertEquals("#F6F1E9", ConceptATokens.Light.inactiveTabHover.toHex())
-        assertEquals("#FAF7F1", ConceptATokens.Light.sheet.toHex())
-        assertEquals("#F3EDE3", ConceptATokens.Light.elevatedCard.toHex())
-        assertEquals("#EFE8DC", ConceptATokens.Light.recessedWell.toHex())
-        assertEquals("#241E1A", ConceptATokens.Light.inkPrimary.toHex())
-        assertEquals("#635A52", ConceptATokens.Light.inkSecondary.toHex())
-        assertEquals("#7B7066", ConceptATokens.Light.inkTertiary.toHex())
+        // Light 6-level B5 canonical ladder
+        assertEquals("#DFD8CE", ConceptATokens.Light.windowBackdrop.toHex())
+        assertEquals("#FCF9F4", ConceptATokens.Light.railPlateGlass.toHex())
+        assertEquals("#EFEAE1", ConceptATokens.Light.railPlateMatte.toHex())
+        assertEquals("#ECE5D8", ConceptATokens.Light.inactiveTabSpine.toHex())
+        assertEquals("#F5F0E8", ConceptATokens.Light.inactiveTabHover.toHex())
+        assertEquals("#FAF8F3", ConceptATokens.Light.sheet.toHex())
+        assertEquals("#F3EFE7", ConceptATokens.Light.elevatedCard.toHex())
+        assertEquals("#ECE6DC", ConceptATokens.Light.recessedWell.toHex())
+        assertEquals("#1D1B19", ConceptATokens.Light.inkPrimary.toHex())
+        assertEquals("#615B53", ConceptATokens.Light.inkSecondary.toHex())
+        assertEquals("#6E6860", ConceptATokens.Light.inkTertiary.toHex())
 
-        // Dark 6-level ladder
-        assertEquals("#14110F", ConceptATokens.Dark.windowBackdrop.toHex())
-        assertEquals("#2A241F", ConceptATokens.Dark.railPlateGlass.toHex())
-        assertEquals("#241F1B", ConceptATokens.Dark.railPlateMatte.toHex())
-        assertEquals("#1D1815", ConceptATokens.Dark.inactiveTabSpine.toHex())
-        assertEquals("#241E1A", ConceptATokens.Dark.inactiveTabHover.toHex())
-        assertEquals("#25201C", ConceptATokens.Dark.sheet.toHex())
-        assertEquals("#2F2924", ConceptATokens.Dark.elevatedCard.toHex())
-        assertEquals("#1B1714", ConceptATokens.Dark.recessedWell.toHex())
-        assertEquals("#EDE6DC", ConceptATokens.Dark.inkPrimary.toHex())
-        assertEquals("#B2A89C", ConceptATokens.Dark.inkSecondary.toHex())
-        assertEquals("#968C81", ConceptATokens.Dark.inkTertiary.toHex())
+        // Dark 6-level B5 canonical ladder
+        assertEquals("#0B0B0E", ConceptATokens.Dark.windowBackdrop.toHex())
+        assertEquals("#2E2B27", ConceptATokens.Dark.railPlateGlass.toHex())
+        assertEquals("#2F2B27", ConceptATokens.Dark.railPlateMatte.toHex())
+        assertEquals("#181614", ConceptATokens.Dark.inactiveTabSpine.toHex())
+        assertEquals("#201D1A", ConceptATokens.Dark.inactiveTabHover.toHex())
+        assertEquals("#23211E", ConceptATokens.Dark.sheet.toHex())
+        assertEquals("#312D28", ConceptATokens.Dark.elevatedCard.toHex())
+        assertEquals("#171513", ConceptATokens.Dark.recessedWell.toHex())
+        assertEquals("#F2EEE7", ConceptATokens.Dark.inkPrimary.toHex())
+        assertEquals("#B6B0A7", ConceptATokens.Dark.inkSecondary.toHex())
+        assertEquals("#9B958C", ConceptATokens.Dark.inkTertiary.toHex())
 
         // Synced design-tokens.json file exists and contains canonical Concept A tokens
         var root = File(".").canonicalFile
@@ -43,7 +43,7 @@ class ConceptATokensTest {
         val tokensFile = File(root, "docs/design/design-tokens.json")
         assertTrue("Expected docs/design/design-tokens.json to exist", tokensFile.exists())
         val json = tokensFile.readText()
-        listOf("#14110F", "#25201C", "#FAF7F1", "#E9E2D7", "#B3434E", "#DB7177", "#968C81").forEach { hex ->
+        listOf("#0B0B0E", "#23211E", "#FAF8F3", "#DFD8CE", "#B3434E", "#DB7177", "#9B958C").forEach { hex ->
             assertTrue("Expected $hex in docs/design/design-tokens.json", json.contains(hex, ignoreCase = true))
         }
     }
@@ -209,7 +209,7 @@ class ConceptATokensTest {
         for (isDark in listOf(false, true)) {
             val glass = AdaptiveContrastEngine.buildThemeTokens(isDark = isDark, disableTransparency = false)
             val matte = AdaptiveContrastEngine.buildThemeTokens(isDark = isDark, disableTransparency = true)
-            assertEquals(0.84f, glass.glassyPlateAlpha, 0.001f)
+            assertEquals(0.85f, glass.glassyPlateAlpha, 0.001f)
             assertEquals(1.0f, matte.glassyPlateAlpha, 0.001f)
             assertEquals(ConceptATokens.forTheme(isDark).railPlateGlass, glass.glassyPlateSurface)
             assertEquals(ConceptATokens.forTheme(isDark).railPlateMatte, matte.glassyPlateSurface)

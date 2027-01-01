@@ -350,4 +350,11 @@
     <string name="ink_model_banner_prompt_fmt">Reconnaissance hors ligne (%1$s, ~%2$d Mo)</string>
     <string name="db_column_status">Statut</string>
     <string name="db_column_date">Date</string>
+    <string name="b5_tab_active">Active</string>
+    <string name="settings_aura_title">Aura d’arrière-plan (L0)</string>
+    <string name="settings_aura_desc">Source de la lueur subtile derrière la feuille</string>
+    <string name="settings_aura_cover">Couverture</string>
+    <string name="settings_aura_accent">Accent</string>
+    <string name="settings_aura_neutral">Neutre</string>
+    <string name="settings_rust_core_title">Noyau natif Rust</string>
 </resources>

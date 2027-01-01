@@ -350,4 +350,11 @@
     <string name="ink_model_banner_prompt_fmt">Офлайн-распознавание (%1$s, ~%2$d МБ)</string>
     <string name="db_column_status">Статус</string>
     <string name="db_column_date">Дата</string>
+    <string name="b5_tab_active">Активна</string>
+    <string name="settings_aura_title">Атмосфера фона (L0)</string>
+    <string name="settings_aura_desc">Источник мягкого свечения за рабочим листом</string>
+    <string name="settings_aura_cover">Обложка</string>
+    <string name="settings_aura_accent">Акцент</string>
+    <string name="settings_aura_neutral">Нейтрал</string>
+    <string name="settings_rust_core_title">Нативное ядро Rust</string>
 </resources>

@@ -350,4 +350,11 @@
     <string name="ink_model_banner_prompt_fmt">Çevrimdışı el yazısı (%1$s, ~%2$d MB)</string>
     <string name="db_column_status">Durum</string>
     <string name="db_column_date">Tarih</string>
+    <string name="b5_tab_active">Etkin</string>
+    <string name="settings_aura_title">Arka plan aurası (L0)</string>
+    <string name="settings_aura_desc">Sayfa arkasındaki yumuşak ışıltının kaynağı</string>
+    <string name="settings_aura_cover">Kapak</string>
+    <string name="settings_aura_accent">Vurgu</string>
+    <string name="settings_aura_neutral">Nötr</string>
+    <string name="settings_rust_core_title">Yerel Rust çekirdeği</string>
 </resources>

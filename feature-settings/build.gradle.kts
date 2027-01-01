@@ -28,6 +28,7 @@ android {
 
 dependencies {
     implementation(project(":core-model"))
+    implementation(project(":core-rust"))
     implementation(project(":core-crypto"))
     implementation(project(":core-storage"))
     implementation(project(":core-designsystem"))

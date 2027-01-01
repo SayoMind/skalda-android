@@ -350,4 +350,11 @@
     <string name="ink_model_banner_prompt_fmt">Escritura sin conexión (%1$s, ~%2$d MB)</string>
     <string name="db_column_status">Estado</string>
     <string name="db_column_date">Fecha</string>
+    <string name="b5_tab_active">Activa</string>
+    <string name="settings_aura_title">Aura de fondo (L0)</string>
+    <string name="settings_aura_desc">Fuente del brillo ambiental detrás de la hoja</string>
+    <string name="settings_aura_cover">Portada</string>
+    <string name="settings_aura_accent">Acento</string>
+    <string name="settings_aura_neutral">Neutro</string>
+    <string name="settings_rust_core_title">Núcleo nativo Rust</string>
 </resources>

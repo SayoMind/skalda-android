@@ -56,6 +56,7 @@ import com.skalda.core.database.WorkspaceDatabase
 import com.skalda.core.designsystem.*
 import com.skalda.core.designsystem.R as DsR
 import com.skalda.core.model.*
+import com.skalda.core.rust.SkaldaRustBridge
 import com.skalda.core.p2p.*
 import com.skalda.core.storage.*
 import com.skalda.feature.database.DatabaseScreen
@@ -132,6 +133,7 @@ class MainActivity : ComponentActivity() {
 
         SkaldaDiagnosticsLog.configureFile(File(filesDir, "logs/skalda-diag.log"))
         SkaldaDiagnosticsLog.i("SkaldaApp", "Startup version=${BuildConfig.VERSION_NAME} api=${Build.VERSION.SDK_INT}")
+        SkaldaDiagnosticsLog.i("SkaldaRust", "engine=${SkaldaRustBridge.engineVersion()} nativeLoaded=${SkaldaRustBridge.isNativeLoaded}")
 
         val settingsStore = SettingsStore(File(filesDir, "settings.json"))
         val stylusPrefsStore = StylusPreferencesStore(applicationContext)
@@ -355,7 +357,10 @@ class MainActivity : ComponentActivity() {
                 var showTabSwitcherSheet by remember { mutableStateOf(false) }
                 var showQuickAppearanceSheet by remember { mutableStateOf(false) }
                 var showBottomCreateMenu by remember { mutableStateOf(false) }
-                var isSidebarCollapsed by rememberSaveable { mutableStateOf(false) }
+                var b5DeckOpen by rememberSaveable { mutableStateOf(false) }
+                var isSidebarCollapsed by rememberSaveable {
+                    mutableStateOf(windowSize.widthSizeClass == WindowWidthSizeClass.Medium)
+                }
 
                 val formatConnectError: (Throwable) -> String = { err ->
                     val msg = (err.message ?: "").lowercase()
@@ -1894,10 +1899,23 @@ class MainActivity : ComponentActivity() {
                             }
                         }
 
+                        val activeCoverSpec = activePageId?.let { db.getPageMeta(it)?.cover }.orEmpty()
+                        val accentHexStr = settings.activeTheme.colors.firstOrNull()
+                            ?: ConceptATokens.DefaultAccent.lightFill.toHex()
+                        val auraPal = remember(settings.auraMode, activeCoverSpec, accentHexStr) {
+                            SkaldaRustBridge.resolveAuraPalette(
+                                mode = settings.auraMode.name.lowercase(),
+                                coverSpec = activeCoverSpec,
+                                accentHex = accentHexStr
+                            )
+                        }
+                        val auraColorA = Color(auraPal.a.getOrElse(0) { 62 }, auraPal.a.getOrElse(1) { 108 }, auraPal.a.getOrElse(2) { 146 })
+                        val auraColorB = Color(auraPal.b.getOrElse(0) { 104 }, auraPal.b.getOrElse(1) { 150 }, auraPal.b.getOrElse(2) { 184 })
+                        val auraColorC = Color(auraPal.c.getOrElse(0) { 76 }, auraPal.c.getOrElse(1) { 104 }, auraPal.c.getOrElse(2) { 128 })
+
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .background(palette.shellBackdrop)
                                 .onPreviewKeyEvent { ev ->
                                     if (ev.type == KeyEventType.KeyDown && ev.isCtrlPressed) {
                                         when (ev.key) {
@@ -1917,6 +1935,15 @@ class MainActivity : ComponentActivity() {
                                     } else false
                                 }
                         ) {
+                            AmbientAuraBackdrop(
+                                auraMode = settings.auraMode,
+                                auraA = auraColorA,
+                                auraB = auraColorB,
+                                auraC = auraColorC,
+                                isDark = palette.isDark,
+                                disableTransparency = settings.disableTransparency,
+                                modifier = Modifier.fillMaxSize()
+                            )
                             Row(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -2017,6 +2044,7 @@ class MainActivity : ComponentActivity() {
                                             modifier = Modifier
                                                 .zIndex(1f)
                                                 .align(Alignment.TopStart)
+                                                .padding(horizontal = TabletIndexCardGeometry.coverInset)
                                         )
                                     }
 
@@ -2123,130 +2151,182 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(palette.shellBackdrop)
-                            ) {
-                                if (destination == MainDestination.EDITOR) {
-                                    // Floating 24dp One UI 9 squircle ContentSheet over ShellBackdrop
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .statusBarsPadding()
-                                            .navigationBarsPadding()
-                                            .consumeWindowInsets(WindowInsets.systemBars)
-                                            .padding(
-                                                start = TabletIndexCardGeometry.phoneOuterHorizontalGap,
-                                                end = TabletIndexCardGeometry.phoneOuterHorizontalGap,
-                                                top = TabletIndexCardGeometry.phoneOuterTopGap,
-                                                bottom = TabletIndexCardGeometry.phoneOuterBottomGap
-                                            )
-                                            .skaldaAmbientShadow(
-                                                isDark = palette.isDark,
-                                                cornerRadius = TabletIndexCardGeometry.phoneSheetCornerRadius
-                                            )
-                                            .clip(phoneSheetShape)
-                                            .background(palette.sheetSurface)
-                                    ) {
+                        val compactCoverSpec = activePageId?.let { db.getPageMeta(it)?.cover }.orEmpty()
+                        val compactAccentHex = settings.activeTheme.colors.firstOrNull()
+                            ?: ConceptATokens.DefaultAccent.lightFill.toHex()
+                        val compactAuraPal = remember(settings.auraMode, compactCoverSpec, compactAccentHex) {
+                            SkaldaRustBridge.resolveAuraPalette(
+                                mode = settings.auraMode.name.lowercase(),
+                                coverSpec = compactCoverSpec,
+                                accentHex = compactAccentHex
+                            )
+                        }
+                        val compactAuraA = Color(compactAuraPal.a.getOrElse(0) { 62 }, compactAuraPal.a.getOrElse(1) { 108 }, compactAuraPal.a.getOrElse(2) { 146 })
+                        val compactAuraB = Color(compactAuraPal.b.getOrElse(0) { 104 }, compactAuraPal.b.getOrElse(1) { 150 }, compactAuraPal.b.getOrElse(2) { 184 })
+                        val compactAuraC = Color(compactAuraPal.c.getOrElse(0) { 76 }, compactAuraPal.c.getOrElse(1) { 104 }, compactAuraPal.c.getOrElse(2) { 128 })
+
+                        val b5Tabs = remember(openTabs, activePageId, db, dbVersion, palette, untitledStr, untitledDbStr) {
+                            openTabs.map { tabId ->
+                                val meta = db.getPageMeta(tabId)
+                                val isDb = db.getBlock(tabId)?.type == BlockType.DATABASE
+                                val title = SkaldaLocaleManager.resolveDisplayTitle(meta?.title, untitledStr, isDb, untitledDbStr)
+                                val coverDef = meta?.cover?.let { ConceptACovers.resolveOrFallback(it) }
+                                val tabAura = SkaldaRustBridge.resolveAuraPalette("cover", meta?.cover.orEmpty(), compactAccentHex)
+                                val fallbackTop = if (coverDef != null) Color(coverDef.top.toComposeInt())
+                                    else Color(tabAura.a.getOrElse(0) { 62 }, tabAura.a.getOrElse(1) { 108 }, tabAura.a.getOrElse(2) { 146 })
+                                val fallbackBottom = if (coverDef != null) Color(coverDef.bottom.toComposeInt())
+                                    else Color(tabAura.c.getOrElse(0) { 42 }, tabAura.c.getOrElse(1) { 72 }, tabAura.c.getOrElse(2) { 96 })
+                                val isLight = coverDef == null && !palette.isDark
+                                B5CoverCardModel(
+                                    pageId = tabId,
+                                    title = title,
+                                    subtitle = if (coverDef != null) coverDef.slug.replace('-', ' ').replaceFirstChar { it.uppercase() }
+                                        else if (isDb) untitledDbStr else untitledStr,
+                                    emoji = meta?.icon?.takeIf { it.isNotBlank() && !it.startsWith("asset:") }
+                                        ?: if (isDb) "🗂️" else "📄",
+                                    topColor = if (isLight) palette.inactiveTabSpine else fallbackTop,
+                                    bottomColor = if (isLight) palette.sheetSurface else fallbackBottom,
+                                    dotColor = palette.accentFill,
+                                    isActive = tabId == activePageId,
+                                    isLightSurface = isLight
+                                )
+                            }
+                        }
+                        val activeB5Card = b5Tabs.firstOrNull { it.isActive }
+                        BackHandler(enabled = b5DeckOpen && !drawerVisible) { b5DeckOpen = false }
+
+                        Box(
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            AmbientAuraBackdrop(
+                                auraMode = settings.auraMode,
+                                auraA = compactAuraA,
+                                auraB = compactAuraB,
+                                auraC = compactAuraC,
+                                isDark = palette.isDark,
+                                disableTransparency = settings.disableTransparency,
+                                modifier = Modifier.fillMaxSize()
+                            )
+
+                            if (destination == MainDestination.EDITOR) {
+                                B5PullDownCoverDeck(
+                                    tabs = b5Tabs,
+                                    activeCoverTop = activeB5Card?.topColor ?: Color(0xFF284256),
+                                    activeCoverBottom = activeB5Card?.bottomColor ?: Color(0xFF213441),
+                                    deckOpen = b5DeckOpen && !isImeVisible && !drawerVisible && !inlineFullscreen,
+                                    onDeckOpenChange = { b5DeckOpen = it },
+                                    onSelectTab = { tabId ->
+                                        selectPage(tabId)
+                                        b5DeckOpen = false
+                                    },
+                                    onCloseTab = { tabId ->
+                                        val remaining = openTabs - tabId
+                                        openTabs = remaining
+                                        if (activePageId == tabId) activePageId = remaining.firstOrNull()
+                                    },
+                                    onNewTab = { createPage(null, false) },
+                                    canCloseTabs = openTabs.size > 1,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .statusBarsPadding()
+                                        .navigationBarsPadding()
+                                        .consumeWindowInsets(WindowInsets.systemBars),
+                                    bottomCapsule = { _ ->
+                                        if (!isImeVisible && !drawerVisible && !inlineFullscreen) {
+                                            val barCutoutColor = palette.glassyPlateColor.copy(alpha = 1f)
+                                            OneUiGlassyBottomBar(
+                                                disableTransparency = settings.disableTransparency
+                                            ) {
+                                                // 1. Menu (`☰`)
+                                                IconButton(
+                                                    onClick = { scope.launch { drawerState.open() } },
+                                                    modifier = Modifier.size(48.dp)
+                                                ) {
+                                                    Icon(
+                                                        Icons.Outlined.Menu,
+                                                        contentDescription = stringResource(DsR.string.nav_workspace),
+                                                        tint = palette.inkPrimary
+                                                    )
+                                                }
+                                                // 2. Search (`🔍`)
+                                                IconButton(
+                                                    onClick = { destination = MainDestination.SEARCH },
+                                                    modifier = Modifier.size(48.dp)
+                                                ) {
+                                                    Icon(
+                                                        Icons.Outlined.Search,
+                                                        contentDescription = stringResource(DsR.string.nav_search),
+                                                        tint = palette.inkPrimary
+                                                    )
+                                                }
+                                                // 3. Create (`+`: tap = New Page, long-press = New Page / New Database)
+                                                Box {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(48.dp)
+                                                            .clip(CircleShape)
+                                                            .background(palette.accentFill)
+                                                            .combinedClickable(
+                                                                onClick = { createPage(null, false) },
+                                                                onLongClick = {
+                                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                                    showBottomCreateMenu = true
+                                                                }
+                                                            ),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            Icons.Outlined.Add,
+                                                            contentDescription = stringResource(DsR.string.action_new_page),
+                                                            tint = palette.onAccentFill
+                                                        )
+                                                    }
+                                                    QuickCreateDropdownMenu(
+                                                        expanded = showBottomCreateMenu,
+                                                        onDismiss = { showBottomCreateMenu = false },
+                                                        onNewPage = {
+                                                            showBottomCreateMenu = false
+                                                            createPage(null, false)
+                                                        },
+                                                        onNewInkPage = {
+                                                            showBottomCreateMenu = false
+                                                            createInkPage(null)
+                                                        },
+                                                        onNewDatabase = {
+                                                            showBottomCreateMenu = false
+                                                            createPage(null, true)
+                                                        }
+                                                    )
+                                                }
+                                                // 4. Nearby / P2P
+                                                Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                                                    IconButton(
+                                                        onClick = { destination = MainDestination.P2P },
+                                                        modifier = Modifier.size(48.dp)
+                                                    ) {
+                                                        Icon(
+                                                            Icons.Outlined.WifiTethering,
+                                                            contentDescription = stringResource(DsR.string.nav_p2p),
+                                                            tint = if (hasActiveP2P) palette.accentText else palette.inkPrimary
+                                                        )
+                                                    }
+                                                    if (hasActiveP2P) {
+                                                        P2PActiveStatusDot(cutoutColor = barCutoutColor)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    },
+                                    content = { _, _ ->
                                         destinationContent(!isImeVisible)
                                     }
-                                } else {
-                                    destinationContent(false)
-                                }
-
-                                floatingInviteOverlay()
-
-                                // Compact Glassy Bottom Bar: STRICTLY 4 thumb-zone actions (hidden when IME is open)
-                                if (destination == MainDestination.EDITOR && !isImeVisible && !drawerVisible && !inlineFullscreen) {
-                                    val barCutoutColor = palette.glassyPlateColor.copy(alpha = 1f)
-                                    OneUiGlassyBottomBar(
-                                        disableTransparency = settings.disableTransparency,
-                                        modifier = Modifier.align(Alignment.BottomCenter)
-                                    ) {
-                                        // 1. Menu (`☰`)
-                                        IconButton(
-                                            onClick = { scope.launch { drawerState.open() } },
-                                            modifier = Modifier.size(48.dp)
-                                        ) {
-                                            Icon(
-                                                Icons.Outlined.Menu,
-                                                contentDescription = stringResource(DsR.string.nav_workspace),
-                                                tint = palette.inkPrimary
-                                            )
-                                        }
-
-                                        // 2. Search (`🔍`)
-                                        IconButton(
-                                            onClick = { destination = MainDestination.SEARCH },
-                                            modifier = Modifier.size(48.dp)
-                                        ) {
-                                            Icon(
-                                                Icons.Outlined.Search,
-                                                contentDescription = stringResource(DsR.string.nav_search),
-                                                tint = palette.inkPrimary
-                                            )
-                                        }
-
-                                        // 3. Create (`+`: tap = New Page, long-press = New Page / New Database)
-                                        Box {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(48.dp)
-                                                    .clip(CircleShape)
-                                                    .background(palette.accentFill)
-                                                    .combinedClickable(
-                                                        onClick = { createPage(null, false) },
-                                                        onLongClick = {
-                                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                            showBottomCreateMenu = true
-                                                        }
-                                                    ),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(
-                                                    Icons.Outlined.Add,
-                                                    contentDescription = stringResource(DsR.string.action_new_page),
-                                                    tint = palette.onAccentFill
-                                                )
-                                            }
-                                            QuickCreateDropdownMenu(
-                                                expanded = showBottomCreateMenu,
-                                                onDismiss = { showBottomCreateMenu = false },
-                                                onNewPage = {
-                                                    showBottomCreateMenu = false
-                                                    createPage(null, false)
-                                                },
-                                                onNewInkPage = {
-                                                    showBottomCreateMenu = false
-                                                    createInkPage(null)
-                                                },
-                                                onNewDatabase = {
-                                                    showBottomCreateMenu = false
-                                                    createPage(null, true)
-                                                }
-                                            )
-                                        }
-
-                                        // 4. Nearby / P2P (with active green connection dot)
-                                        Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                                            IconButton(
-                                                onClick = { destination = MainDestination.P2P },
-                                                modifier = Modifier.size(48.dp)
-                                            ) {
-                                                Icon(
-                                                    Icons.Outlined.WifiTethering,
-                                                    contentDescription = stringResource(DsR.string.nav_p2p),
-                                                    tint = if (hasActiveP2P) palette.accentText else palette.inkPrimary
-                                                )
-                                            }
-                                            if (hasActiveP2P) {
-                                                P2PActiveStatusDot(cutoutColor = barCutoutColor)
-                                            }
-                                        }
-                                    }
-                                }
+                                )
+                            } else {
+                                destinationContent(false)
                             }
+
+                            floatingInviteOverlay()
+                        }
                         }
                     }
 

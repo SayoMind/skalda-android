@@ -350,4 +350,11 @@
     <string name="ink_model_banner_prompt_fmt">オフライン手書き認識（%1$s・約%2$d MB）</string>
     <string name="db_column_status">ステータス</string>
     <string name="db_column_date">日付</string>
+    <string name="b5_tab_active">使用中</string>
+    <string name="settings_aura_title">背景オーラ (L0)</string>
+    <string name="settings_aura_desc">シート背後の柔らかな光彩のソース</string>
+    <string name="settings_aura_cover">カバー</string>
+    <string name="settings_aura_accent">アクセント</string>
+    <string name="settings_aura_neutral">ニュートラル</string>
+    <string name="settings_rust_core_title">ネイティブ Rust コア</string>
 </resources>

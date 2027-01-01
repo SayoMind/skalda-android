@@ -2,6 +2,26 @@
 
 All notable changes to **Skalda for Android** are documented in this file.
 
+## [1.0.0-beta.1] - 2027-01-01
+
+### Added
+- **Native Rust Core (`libskalda_core.so`, 16 KB page-size aligned, `:core-rust` JNI module):**
+  - Ported core cross-platform logic from Skalda Windows Rust R3 into `rust/skalda-core`:
+    - `formula.rs` — bounded numeric formula parser/evaluator (`prop("...")`, `round/floor/ceil/abs/min/max`, cycle detection `#ERROR`), wired into `feature-database` (`DatabaseScreen`).
+    - `crdt.rs` — Yjs-compatible CRDT merge engine (`yrs 0.24`) and Noise XX handshake readiness check (`snow 0.10`).
+    - `r3_model.rs` — Windows R3 `workspace.json` schema parser & summary validator.
+    - `search.rs` — Unicode case/diacritic-folded prefix search with 8:1 title weighting.
+    - `aura.rs` — deterministic 3-stop `L0` Ambient Aura palette resolver.
+  - Compiled for all 3 Android ABIs (`arm64-v8a` `897.3 KB`, `armeabi-v7a` `598.7 KB`, `x86_64` `1076.1 KB`) with `-Wl,-z,max-page-size=16384` (verified `0x4000` ELF `LOAD` alignment + `zipalign -c -P 16`).
+  - Added panic-safe JNI bridge (`SkaldaRustBridge`), R8 keep rules (`consumer-rules.pro` + `app/proguard-rules.pro`), pure-Kotlin JVM test fallbacks, and live **Native Rust Core** status row in Settings.
+- **Canonical B5 "Шторка-Картотека" UI (4A × One UI 9.5):**
+  - Implemented `AmbientAuraBackdrop` with controllable **Backdrop Aura (L0)** mode (`Cover` / `Accent` / `Neutral`, persisted in `AppSettings.auraMode`).
+  - Implemented `B5PullDownCoverDeck` for compact phone screens (`< 600 dp`): `4 dp` outer frame margins, quiet 2-layer peek hint behind the active cover, uniform **`5 dp`** cover inset aligned across the pull cap and every revealed deck card, spring pull-down animation, auto-tucking bottom glassy capsule, and soft bottom fade vignette.
+  - Updated tablet/fold layout (`>= 600 dp`) to `7 dp` outer margins, uniform **`5 dp`** tab-strip/cover inset (`ContentSheet` overhang), `0 px` active tab-to-cover seam, and default `54 dp` spatial-memory rail on `Medium` (`600–839 dp`).
+  - Added full 12-language localization for all new B5 / Aura / Rust Core strings and refreshed `docs/design/design-tokens.json` (`#DFD8CE` / `#FAF8F3` Light, `#0B0B0E` / `#23211E` / `#312D28` Dark, WCAG AA `inkTertiary`).
+- **Google Play Release Packaging:**
+  - Bumped to `v1.0.0-beta.1` (`versionCode = 100001`), produced both signed Release APK (`53.32 MB`) and Google Play App Bundle AAB (`29.88 MB`), verified `apksigner` v2 signature and 16 KB alignment, and validated live cold start on `Medium_Phone_API_37.0` (`libskalda_core.so` loaded, 0 crashes).
+
 ## [0.2.6-pre-alpha.3] - 2026-12-26
 
 ### Added

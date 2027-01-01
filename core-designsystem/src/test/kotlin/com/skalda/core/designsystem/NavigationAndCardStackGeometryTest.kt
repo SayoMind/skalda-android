@@ -68,9 +68,10 @@ class NavigationAndCardStackGeometryTest {
 
     @Test
     fun tabletIndexCardGeometry_enforcesZeroDeltaXTailOverlapAndSeamlessCornerSwitching() {
-        // 1. Shared WorkArea X-bounds: zero horizontal offset between TabletTabStrip and ContentSheet
-        assertEquals(0.dp, TabletIndexCardGeometry.workAreaLeftDelta)
-        assertEquals(0.dp, TabletIndexCardGeometry.workAreaRightDelta)
+        // 1. Canonical B5 uniform 5.dp cover/tab-strip inset inside WorkArea
+        assertEquals(5.dp, TabletIndexCardGeometry.coverInset)
+        assertEquals(5.dp, TabletIndexCardGeometry.workAreaLeftDelta)
+        assertEquals(5.dp, TabletIndexCardGeometry.workAreaRightDelta)
 
         // 2. Spine downward tail overlap strictly exceeds ContentSheet corner radius (zero backdrop gap)
         assertTrue(

@@ -74,25 +74,28 @@ object TabletIndexCardGeometry {
     fun concentricInnerRadius(outer: Dp, padding: Dp): Dp =
         com.skalda.core.designsystem.concentricInnerRadius(outer, padding)
 
-    /** Uniform outer & inter-panel gap on Tablet / Fold / DeX (`12 dp`). */
-    val shellOuterGap: Dp = 12.dp
+    /** Uniform outer & inter-panel gap on Tablet / Fold / DeX (`7 dp`, canonical B5). */
+    val shellOuterGap: Dp = 7.dp
 
     /** Expanded and collapsed widths of the monolithic One UI 9.5 sidebar on Tablet / DeX. */
-    val expandedSidebarWidth: Dp = 292.dp
-    val collapsedSidebarRailWidth: Dp = 64.dp
+    val expandedSidebarWidth: Dp = 272.dp
+    val collapsedSidebarRailWidth: Dp = 54.dp
+
+    /** Canonical uniform cover & tab-strip inset inside WorkArea / Phone stage (`5 dp` everywhere). */
+    val coverInset: Dp = 5.dp
 
     /** Horizontal offset difference (`ΔX`) between `TabletTabStrip` and `ContentSheet` inside `WorkArea`. */
-    val workAreaLeftDelta: Dp = 0.dp
-    val workAreaRightDelta: Dp = 0.dp
+    val workAreaLeftDelta: Dp = coverInset
+    val workAreaRightDelta: Dp = coverInset
 
     /** Free corner radius of `ContentSheet` on Tablet / DeX. */
     val tabletSheetCornerRadius: Dp = 20.dp
 
     /** 4-corner squircle radius of `ContentSheet` on Smartphone (`< 600dp`). */
     val phoneSheetCornerRadius: Dp = 24.dp
-    val phoneOuterHorizontalGap: Dp = 7.dp
-    val phoneOuterTopGap: Dp = 4.dp
-    val phoneOuterBottomGap: Dp = 6.dp
+    val phoneOuterHorizontalGap: Dp = 4.dp
+    val phoneOuterTopGap: Dp = 2.dp
+    val phoneOuterBottomGap: Dp = 5.dp
 
     /** Soft One UI 9.5 upper corner radius of each tab spine (`bottomStart = 0.dp`, `bottomEnd = 0.dp`). */
     val spineTopCornerRadius: Dp = 16.dp

@@ -19,8 +19,8 @@ class InkColorPaletteTest {
             isDark = true
         )
 
-        assertEquals("#241E1A", lightInk.toHex())
-        assertEquals("#EDE6DC", darkInk.toHex())
+        assertEquals("#1D1B19", lightInk.toHex())
+        assertEquals("#F2EEE7", darkInk.toHex())
         assertTrue(ColorSpace.contrastRatio(lightInk, ConceptATokens.Light.sheet) >= 12.0)
         assertTrue(ColorSpace.contrastRatio(darkInk, ConceptATokens.Dark.sheet) >= 11.0)
     }

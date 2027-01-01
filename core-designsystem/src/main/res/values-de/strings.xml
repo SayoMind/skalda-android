@@ -350,4 +350,11 @@
     <string name="ink_model_banner_prompt_fmt">Offline-Handschrift (%1$s, ~%2$d MB)</string>
     <string name="db_column_status">Status</string>
     <string name="db_column_date">Datum</string>
+    <string name="b5_tab_active">Aktiv</string>
+    <string name="settings_aura_title">Hintergrund-Aura (L0)</string>
+    <string name="settings_aura_desc">Quelle des sanften Leuchtens hinter dem Blatt</string>
+    <string name="settings_aura_cover">Cover</string>
+    <string name="settings_aura_accent">Akzent</string>
+    <string name="settings_aura_neutral">Neutral</string>
+    <string name="settings_rust_core_title">Nativer Rust-Kern</string>
 </resources>

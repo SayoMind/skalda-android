@@ -1,0 +1,1829 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Skalda Android (4A × One UI 9.5) — Раунд 2: B1–B4 (Объём, слои и управляемая аура)</title>
+<style>
+:root {
+  --font-ui: "SamsungOne", "Segoe UI Variable Text", "Segoe UI", "Roboto", system-ui, sans-serif;
+  --font-display: "Samsung Sharp Sans", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --ease-spring: cubic-bezier(0.22, 1.0, 0.36, 1.0);
+  --ease-out: cubic-bezier(0.16, 1.0, 0.30, 1.0);
+  --studio-bg: #0D0D10;
+  --studio-panel: #17171B;
+  --studio-line: rgba(255, 255, 255, 0.085);
+  --studio-ink: #F2EFEA;
+  --studio-muted: #A39D94;
+}
+
+* { box-sizing: border-box; -webkit-font-smoothing: antialiased; }
+html, body {
+  margin: 0; padding: 0; min-height: 100%;
+  background: var(--studio-bg); color: var(--studio-ink);
+  font-family: var(--font-ui);
+}
+button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; padding: 0; }
+button:focus-visible { outline: 2px solid #7EB2E6; outline-offset: 2px; }
+
+/* ==========================================================================
+   TOP STUDIO CONTROL BAR
+   ========================================================================== */
+.studio-dock {
+  position: sticky; top: 0; z-index: 200;
+  background: rgba(16, 16, 20, 0.90);
+  backdrop-filter: blur(22px) saturate(1.4);
+  border-bottom: 1px solid var(--studio-line);
+  padding: 10px 18px; display: flex; flex-direction: column; gap: 8px;
+}
+.dock-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.dock-group { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+
+.brand-badge { display: flex; align-items: center; gap: 8px; font-weight: 650; font-size: 13px; letter-spacing: -0.01em; }
+.brand-mark {
+  width: 24px; height: 24px; border-radius: 7px;
+  background: linear-gradient(140deg, #B3434E, #356CA6);
+  display: grid; place-items: center; box-shadow: inset 0 1px 0 rgba(255,255,255,0.28);
+}
+.round-pill {
+  font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 99px;
+  background: rgba(126, 178, 230, 0.16); color: #A6D0F7; border: 1px solid rgba(166, 208, 247, 0.25);
+}
+
+.seg-group {
+  display: inline-flex; align-items: center; gap: 2px; padding: 3px;
+  border-radius: 11px; background: rgba(255,255,255,0.05); border: 1px solid var(--studio-line);
+}
+.seg-btn {
+  height: 28px; padding: 0 10px; border-radius: 8px; font-size: 12px; font-weight: 530;
+  color: var(--studio-muted); display: inline-flex; align-items: center; gap: 6px;
+  transition: background 150ms, color 150ms; white-space: nowrap;
+}
+.seg-btn:hover { color: var(--studio-ink); background: rgba(255,255,255,0.06); }
+.seg-btn.active { background: rgba(255,255,255,0.14); color: #fff; font-weight: 600; }
+
+.ctrl-label { font-size: 11px; color: var(--studio-muted); font-weight: 600; padding: 0 4px 0 6px; }
+.concept-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+.accent-strip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 7px; border-radius: 11px; background: rgba(255,255,255,0.05); border: 1px solid var(--studio-line); }
+.accent-swatch { width: 17px; height: 17px; border-radius: 50%; transition: transform 140ms var(--ease-spring); box-shadow: inset 0 1px 0 rgba(255,255,255,0.38); }
+.accent-swatch:hover { transform: scale(1.16); }
+.accent-swatch.active { box-shadow: 0 0 0 2px #0D0D10, 0 0 0 3.5px #fff; transform: scale(1.08); }
+
+/* ==========================================================================
+   STAGE & BRIEF
+   ========================================================================== */
+.stage-wrap { max-width: 1620px; margin: 0 auto; padding: 16px 20px 56px; display: flex; flex-direction: column; gap: 16px; }
+.concept-brief {
+  background: var(--studio-panel); border: 1px solid var(--studio-line);
+  border-radius: 15px; padding: 13px 18px;
+  display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1.15fr); gap: 18px; align-items: center;
+}
+@media (max-width: 1020px) { .concept-brief { grid-template-columns: 1fr; } }
+.brief-title { font-size: 15.5px; font-weight: 680; display: flex; align-items: center; gap: 9px; margin-bottom: 5px; flex-wrap: wrap; }
+.brief-tag { font-size: 11px; font-weight: 600; padding: 2px 9px; border-radius: 99px; background: rgba(255,255,255,0.09); color: #E2DDD5; }
+.brief-desc { font-size: 12.8px; line-height: 1.5; color: var(--studio-muted); margin: 0; }
+.brief-traits { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px 14px; }
+.trait-item { font-size: 12px; color: #DBD6CE; display: flex; align-items: flex-start; gap: 7px; line-height: 1.35; }
+.trait-bullet { width: 6px; height: 6px; border-radius: 50%; background: #7EB2E6; margin-top: 5px; flex-shrink: 0; }
+
+.device-stage { display: flex; align-items: flex-start; justify-content: center; gap: 26px; flex-wrap: wrap; }
+.compare-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
+@media (max-width: 1160px) { .compare-grid { grid-template-columns: 1fr; } }
+.compare-card {
+  background: rgba(255,255,255,0.025); border: 1px solid var(--studio-line);
+  border-radius: 18px; padding: 14px; display: flex; flex-direction: column; gap: 12px;
+}
+.compare-hdr { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.compare-name { font-size: 13.5px; font-weight: 660; }
+.pick-btn {
+  height: 28px; padding: 0 11px; border-radius: 8px; font-size: 11.5px; font-weight: 600;
+  background: rgba(255,255,255,0.08); color: #E7E2DA; border: 1px solid rgba(255,255,255,0.12);
+}
+.pick-btn:hover { background: rgba(255,255,255,0.15); color: #fff; }
+
+.device-col { display: flex; flex-direction: column; align-items: center; gap: 9px; min-width: 0; }
+.device-caption { font-size: 12px; color: var(--studio-muted); display: flex; align-items: center; gap: 8px; }
+.device-caption strong { color: var(--studio-ink); font-weight: 600; }
+
+/* ==========================================================================
+   HARDWARE BEZELS (PHONE 20:9, FOLD 1:1, PORTRAIT 3:4, TABLET 16:10)
+   ========================================================================== */
+.hw-bezel {
+  position: relative; background: #131316; padding: 8px;
+  box-shadow: 0 30px 76px rgba(0, 0, 0, 0.68), 0 0 0 1px rgba(255,255,255,0.11), inset 0 0 0 1.5px rgba(255,255,255,0.05);
+  user-select: none;
+}
+.hw-bezel.phone    { width: 374px; height: 786px; border-radius: 42px; }
+.hw-bezel.fold     { width: 620px; height: 690px; border-radius: 30px; }
+.hw-bezel.tab-port { width: 590px; height: 790px; border-radius: 28px; }
+.hw-bezel.tab-land { width: 930px; height: 654px; border-radius: 26px; }
+.compare-grid .hw-bezel.phone { width: 348px; height: 710px; border-radius: 38px; }
+
+.hw-screen {
+  position: relative; width: 100%; height: 100%; overflow: hidden;
+  display: flex; flex-direction: column; color: var(--c-ink);
+  background: var(--c-l0-base);
+  transition: background 320ms var(--ease-out);
+}
+.hw-bezel.phone .hw-screen    { border-radius: 34px; }
+.hw-bezel.fold .hw-screen     { border-radius: 22px; }
+.hw-bezel.tab-port .hw-screen { border-radius: 20px; }
+.hw-bezel.tab-land .hw-screen { border-radius: 18px; }
+.compare-grid .hw-bezel.phone .hw-screen { border-radius: 30px; }
+
+/* ==========================================================================
+   CONTROLLABLE L0 AMBIENT BACKDROP (NO MYSTERY RED CAST!)
+   Driven dynamically by --aura-a / --aura-b / --aura-c from:
+   1) Current Page Cover palette ("cover")
+   2) Selected Accent / One UI Dynamic Color ("accent")
+   3) Pure Neutral Matte ("neutral")
+   ========================================================================== */
+.ambient-bg {
+  position: absolute; inset: 0; pointer-events: none; z-index: 0;
+  transition: opacity 280ms var(--ease-out), background 360ms var(--ease-out);
+}
+.hw-screen[data-aura="neutral"] .ambient-bg,
+.hw-screen[data-glass="off"] .ambient-bg { opacity: 0; }
+
+.hw-screen[data-theme="light"] .ambient-bg {
+  background:
+    radial-gradient(72% 58% at 14% 10%, rgba(var(--aura-a), 0.34) 0%, transparent 72%),
+    radial-gradient(66% 54% at 88% 20%, rgba(var(--aura-b), 0.28) 0%, transparent 72%),
+    radial-gradient(68% 58% at 22% 92%, rgba(var(--aura-c), 0.24) 0%, transparent 70%);
+}
+.hw-screen[data-theme="dark"] .ambient-bg {
+  background:
+    radial-gradient(72% 58% at 14% 10%, rgba(var(--aura-a), 0.30) 0%, transparent 70%),
+    radial-gradient(66% 54% at 88% 22%, rgba(var(--aura-b), 0.24) 0%, transparent 70%),
+    radial-gradient(68% 58% at 22% 92%, rgba(var(--aura-c), 0.20) 0%, transparent 68%);
+}
+
+/* Android 16 Status Bar & Gesture Pill */
+.status-bar {
+  position: relative; z-index: 30; height: 26px; padding: 0 20px;
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 11px; font-weight: 620; flex-shrink: 0; color: var(--c-ink);
+}
+.camera-dot { width: 9px; height: 9px; border-radius: 50%; background: #0B0B0D; position: absolute; left: 50%; transform: translateX(-50%); top: 8px; }
+.status-icons { display: inline-flex; align-items: center; gap: 6px; font-size: 10.5px; }
+.gesture-pill {
+  position: absolute; bottom: 5px; left: 50%; transform: translateX(-50%); z-index: 50;
+  width: 108px; height: 3.5px; border-radius: 99px;
+  background: color-mix(in srgb, var(--c-ink) 32%, transparent); pointer-events: none;
+}
+
+/* ==========================================================================
+   OKLCH ACCENTS & DEPTH TOKENS (STRONGER L0 -> L1 -> L3 -> L4 CONTRAST!)
+   ========================================================================== */
+[data-accent="slate"][data-theme="light"]     { --c-accent: #356CA6; --c-accent-rgb: 53,108,166;  --c-on-accent: #FAF7F1; }
+[data-accent="slate"][data-theme="dark"]      { --c-accent: #7FAFD9; --c-accent-rgb: 127,175,217; --c-on-accent: #131B24; }
+[data-accent="cranberry"][data-theme="light"] { --c-accent: #B3434E; --c-accent-rgb: 179,67,78;   --c-on-accent: #FAF7F1; }
+[data-accent="cranberry"][data-theme="dark"]  { --c-accent: #DF8A90; --c-accent-rgb: 223,138,144; --c-on-accent: #221416; }
+[data-accent="moss"][data-theme="light"]      { --c-accent: #2E7747; --c-accent-rgb: 46,119,71;   --c-on-accent: #FAF7F1; }
+[data-accent="moss"][data-theme="dark"]       { --c-accent: #7BC492; --c-accent-rgb: 123,196,146; --c-on-accent: #122017; }
+[data-accent="ochre"][data-theme="light"]     { --c-accent: #915F00; --c-accent-rgb: 145,95,0;    --c-on-accent: #FAF7F1; }
+[data-accent="ochre"][data-theme="dark"]      { --c-accent: #DEB366; --c-accent-rgb: 222,179,102; --c-on-accent: #21190C; }
+
+/* LIGHT THEME: Deeper warm-stone L0 so L3 cotton sheet pops with real elevation */
+.hw-screen[data-theme="light"] {
+  --c-l0-base: #DFD8CE;
+  --c-paper: #FAF8F3;
+  --c-paper-grain-op: 0.042;
+  --c-ink: #1D1B19;
+  --c-ink-sec: #615B53;
+  --c-ink-ter: #878077;
+  --c-icon: #4D463F;
+  --c-card: #F3EFE7;
+  --c-card-elev: #FFFDF9;
+  --c-well: rgba(29, 24, 18, 0.075);
+  --c-well-shadow: inset 0 1.5px 3px rgba(26, 20, 14, 0.11), 0 1px 0 rgba(255, 255, 255, 0.55);
+  --c-hover: rgba(28, 22, 16, 0.065);
+  --c-divider: rgba(28, 22, 16, 0.08);
+  /* L4 Floating Glass Controls (clear step ABOVE L3 paper!) */
+  --c-glass-bar: rgba(252, 249, 244, 0.84);
+  --c-glass-bar-shadow:
+    0 18px 40px rgba(22, 16, 10, 0.22),
+    0 5px 14px rgba(22, 16, 10, 0.13),
+    inset 0 1px 0 rgba(255, 255, 255, 0.90);
+  --c-accent-veil: rgba(var(--c-accent-rgb), 0.15);
+  --c-accent-veil-shadow: 0 3px 10px rgba(24, 18, 12, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.52);
+  /* L3 Elevated Sheet Shadow — distinct upward cast onto L1 cover AND outward cast onto L0! */
+  --c-sheet-shadow:
+    0 18px 44px rgba(20, 14, 8, 0.20),
+    0 6px 16px rgba(20, 14, 8, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  --c-sheet-up: 0 -12px 26px rgba(14, 10, 6, 0.26), 0 -3px 8px rgba(14, 10, 6, 0.14);
+  --c-cover-shadow: 0 4px 14px rgba(16, 12, 8, 0.14);
+  --c-tab-rear-veil: rgba(244, 239, 231, 0.72);
+  --c-tab-occlusion: linear-gradient(180deg, rgba(16, 12, 8, 0) 20%, rgba(16, 12, 8, 0.24) 100%);
+  --c-rail-bg: linear-gradient(180deg, rgba(252, 249, 243, 0.68) 0%, rgba(242, 236, 227, 0.56) 100%);
+  --c-rail-shadow: 0 10px 26px rgba(22, 16, 10, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.78);
+  --c-cover-veil: rgba(0, 0, 0, 0);
+  --c-scrim-bottom: linear-gradient(180deg, rgba(250, 248, 243, 0) 0%, rgba(250, 248, 243, 0.88) 58%, rgba(250, 248, 243, 0.98) 100%);
+}
+
+/* DARK THEME: Deep obsidian L0 (#0B0B0E) -> recessed cover L1 -> lifted charcoal paper L3 (#23211E) -> glowing glass L4 */
+.hw-screen[data-theme="dark"] {
+  --c-l0-base: #0B0B0E;
+  --c-paper: #23211E;
+  --c-paper-grain-op: 0.038;
+  --c-ink: #F2EEE7;
+  --c-ink-sec: #B6B0A7;
+  --c-ink-ter: #8E887F;
+  --c-icon: #C8C1B8;
+  --c-card: #2C2925;
+  --c-card-elev: #37332E;
+  --c-well: rgba(0, 0, 0, 0.36);
+  --c-well-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.52), 0 1px 0 rgba(255, 250, 244, 0.06);
+  --c-hover: rgba(255, 250, 244, 0.095);
+  --c-divider: rgba(255, 250, 244, 0.08);
+  --c-glass-bar: rgba(46, 43, 39, 0.84);
+  --c-glass-bar-shadow:
+    0 20px 44px rgba(0, 0, 0, 0.72),
+    0 6px 16px rgba(0, 0, 0, 0.50),
+    inset 0 1px 0 rgba(255, 250, 244, 0.18);
+  --c-accent-veil: rgba(var(--c-accent-rgb), 0.22);
+  --c-accent-veil-shadow: 0 4px 12px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 250, 244, 0.11);
+  --c-sheet-shadow:
+    0 24px 56px rgba(0, 0, 0, 0.82),
+    0 8px 20px rgba(0, 0, 0, 0.62),
+    inset 0 1px 0 rgba(255, 250, 244, 0.15);
+  --c-sheet-up: 0 -16px 34px rgba(0, 0, 0, 0.78), 0 -4px 12px rgba(0, 0, 0, 0.56);
+  --c-cover-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+  --c-tab-rear-veil: rgba(18, 17, 16, 0.64);
+  --c-tab-occlusion: linear-gradient(180deg, rgba(0, 0, 0, 0) 15%, rgba(0, 0, 0, 0.62) 100%);
+  --c-rail-bg: linear-gradient(180deg, rgba(48, 45, 41, 0.62) 0%, rgba(32, 30, 27, 0.52) 100%);
+  --c-rail-shadow: 0 12px 30px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 250, 244, 0.13);
+  --c-cover-veil: rgba(11, 14, 20, 0.30);
+  --c-scrim-bottom: linear-gradient(180deg, rgba(35, 33, 30, 0) 0%, rgba(35, 33, 30, 0.90) 58%, rgba(35, 33, 30, 0.99) 100%);
+}
+.hw-screen[data-glass="off"][data-theme="light"] { --c-glass-bar: #EFEAE1; --c-rail-bg: #EBE5DC; }
+.hw-screen[data-glass="off"][data-theme="dark"]  { --c-glass-bar: #2F2B27; --c-rail-bg: #262320; }
+
+/* Concept-specific geometry & surface tokens (B1..B5) */
+.hw-screen[data-concept="b1"] { --r-phone-sheet: 24px; --r-tab-sheet: 20px; --r-ctrl: 14px; --r-in: 10px; --cover-inset: 10px; --tab-cover-inset: 10px; }
+.hw-screen[data-concept="b2"] { --r-phone-sheet: 26px; --r-tab-sheet: 20px; --r-ctrl: 14px; --r-in: 10px; --cover-inset: 12px; --tab-cover-inset: 12px; }
+.hw-screen[data-concept="b3"] { --r-phone-sheet: 24px; --r-tab-sheet: 20px; --r-ctrl: 14px; --r-in: 9px;  --cover-inset: 11px; --tab-cover-inset: 11px; --c-paper-grain-op: 0.054; }
+.hw-screen[data-concept="b4"] { --r-phone-sheet: 22px; --r-tab-sheet: 16px; --r-ctrl: 12px; --r-in: 8px;  --cover-inset: 10px; --tab-cover-inset: 10px; }
+.hw-screen[data-concept="b5"] { --r-phone-sheet: 24px; --r-tab-sheet: 20px; --r-ctrl: 14px; --r-in: 10px; --cover-inset: 10px; --tab-cover-inset: 10px; }
+
+/* Cotton grain overlay strictly on L3 paper */
+.paper-grain {
+  position: absolute; inset: 0; pointer-events: none; z-index: 20;
+  opacity: var(--c-paper-grain-op); background-image: var(--paper-noise-url);
+  background-size: 180px 180px; mix-blend-mode: overlay;
+}
+.hw-screen[data-grain="off"] .paper-grain { opacity: 0; }
+
+/* ==========================================================================
+   PHONE ARCHITECTURE — TRUE 3D LAYER STACK!
+   L0 (tight 4dp screen frame)
+    -> L1b (optional peek card behind cover in B1)
+    -> L1a (RECESSED cover inset by 10–12px on left & right!)
+    -> L3  (WIDER cotton paper sheet overhanging cover on LEFT, RIGHT, and TOP!)
+    -> L4  (Floating A2-style bottom thumb-zone tabs + capsule)
+   ========================================================================== */
+.phone-stage {
+  position: relative; z-index: 2; flex: 1; min-height: 0;
+  display: flex; flex-direction: column;
+  padding: 2px 4px 5px; /* Tighter outer margin per user feedback! */
+}
+
+/* Optional background card peek for B1 Floating Stack */
+.phone-stack-peek {
+  height: 11px; margin: 0 24px -5px; border-radius: 12px 12px 0 0;
+  position: relative; z-index: 2; overflow: hidden;
+  box-shadow: 0 -2px 8px rgba(0,0,0,0.12);
+}
+.phone-stack-peek-veil { position: absolute; inset: 0; background: var(--c-tab-rear-veil); }
+
+/* L1 RECESSED COVER: inset 10-12px from BOTH sides so L3 paper visibly overhangs left & right! */
+.phone-cover-slot {
+  position: relative; z-index: 4; flex-shrink: 0;
+  height: 138px;
+  margin: 0 var(--cover-inset);
+  border-radius: 20px 20px 0 0;
+  overflow: hidden;
+  box-shadow: var(--c-cover-shadow);
+  transition: transform 260ms var(--ease-spring);
+}
+.phone-cover-slot > svg.cover-art { width: 100%; height: 100%; display: block; }
+.cover-dark-veil { position: absolute; inset: 0; background: var(--c-cover-veil); pointer-events: none; }
+/* Subtle depth shadow inside phone cover top & sides so it reads as tucked behind L3 */
+.cover-recess-shade {
+  position: absolute; inset: 0; pointer-events: none; z-index: 3;
+  box-shadow: inset 0 -22px 26px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+/* CRITICAL: On tablet/fold, active tab + cover form ONE monolithic plane — zero top hairline! */
+.tab-cover .cover-recess-shade {
+  box-shadow: inset 0 -22px 26px rgba(0, 0, 0, 0.24);
+}
+
+/* ==========================================================================
+   B5: INTERACTIVE PULL-DOWN COVER DECK (SHUTTER TAB STACK FOR PHONES!)
+   ========================================================================== */
+.b5-phone-stage {
+  position: relative; z-index: 2; flex: 1; min-height: 0;
+  display: flex; flex-direction: column;
+  padding: 2px 4px 5px;
+  --pull: 0; /* 0 = closed, 1 = deck fully open (updated live during drag!) */
+}
+.b5-phone-stage.deck-open { --pull: 1; }
+
+/* Subtle, non-intrusive 2-card stack hint peeking behind active cover */
+.b5-hint-stack {
+  position: relative; z-index: 5; flex-shrink: 0;
+  display: flex; flex-direction: column; align-items: stretch;
+  cursor: grab; touch-action: none;
+  transition: opacity 240ms var(--ease-out), transform 340ms var(--ease-spring);
+  opacity: calc(1 - var(--pull) * 1.35);
+  transform: translateY(calc(var(--pull) * 12px));
+}
+.b5-phone-stage.dragging .b5-hint-stack,
+.b5-phone-stage.dragging .b5-front-assembly,
+.b5-phone-stage.dragging .b5-deck-layer,
+.b5-phone-stage.dragging .b5-deck-card { transition: none !important; }
+
+.b5-hint-edge {
+  position: relative; overflow: hidden; pointer-events: none;
+  box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.16);
+}
+.b5-hint-edge > svg.cover-art { width: 100%; height: 100%; display: block; }
+.b5-hint-edge::after {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(180deg, rgba(255,255,255,0.12) 0%, rgba(0,0,0,0.28) 100%);
+}
+.b5-hint-edge.back2 {
+  height: 7px; margin: 0 38px -3px; border-radius: 9px 9px 0 0; opacity: 0.62;
+  transition: transform 200ms var(--ease-spring);
+}
+.b5-hint-edge.back1 {
+  height: 9px; margin: 0 22px -4px; border-radius: 12px 12px 0 0; opacity: 0.86;
+  transition: transform 200ms var(--ease-spring);
+}
+.b5-hint-stack:hover .b5-hint-edge.back1,
+.b5-front-assembly:hover .b5-hint-edge.back1 { transform: translateY(-2px); }
+.b5-hint-stack:hover .b5-hint-edge.back2 { transform: translateY(-3px); }
+
+/* Whisper-quiet tactile grab handle on top center of active cover */
+.b5-pull-pill {
+  position: absolute; top: 6px; left: 50%; transform: translateX(-50%); z-index: 16;
+  width: 30px; height: 3.5px; border-radius: 99px;
+  background: rgba(255, 252, 246, 0.48);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.34);
+  transition: width 180ms var(--ease-spring), background 180ms;
+  pointer-events: none;
+}
+.b5-cover-drag:hover .b5-pull-pill { width: 40px; background: rgba(255, 252, 246, 0.82); }
+.b5-cover-drag { cursor: grab; touch-action: none; }
+.b5-cover-drag:active { cursor: grabbing; }
+
+/* Revealed Pull-Down Cover Deck Layer (hidden behind cover, springs open on pull!) */
+.b5-deck-layer {
+  position: absolute; left: 6px; right: 6px; top: 4px; z-index: 9;
+  display: flex; flex-direction: column; gap: 0;
+  pointer-events: none;
+  opacity: calc(min(1, var(--pull) * 1.45));
+  transform: translateY(calc((1 - var(--pull)) * -26px)) scale(calc(0.94 + var(--pull) * 0.06));
+  transform-origin: top center;
+  transition: opacity 280ms var(--ease-out), transform 380ms var(--ease-spring);
+}
+.b5-phone-stage.deck-open .b5-deck-layer { pointer-events: auto; }
+
+.b5-deck-hdr {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 2px 8px 8px; font-size: 11.5px; font-weight: 640; color: var(--c-ink-sec);
+}
+.b5-deck-hdr-actions { display: inline-flex; align-items: center; gap: 6px; }
+.b5-deck-chip {
+  height: 26px; padding: 0 10px; border-radius: 99px;
+  background: var(--c-glass-bar); backdrop-filter: blur(16px);
+  box-shadow: 0 3px 10px rgba(0,0,0,0.14), inset 0 1px 0 rgba(255,255,255,0.28);
+  font-size: 11px; font-weight: 620; color: var(--c-ink);
+  display: inline-flex; align-items: center; gap: 4px;
+}
+.b5-deck-chip.accent { background: var(--c-accent); color: var(--c-on-accent); }
+
+.b5-deck-cards { display: flex; flex-direction: column; padding: 0 4px; }
+.b5-deck-card {
+  position: relative; height: 96px; border-radius: 18px; overflow: hidden;
+  cursor: pointer; text-align: left;
+  box-shadow: 0 -8px 22px rgba(0, 0, 0, 0.24), 0 10px 24px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  transition: transform 360ms var(--ease-spring), box-shadow 220ms;
+  transform: translateY(calc((1 - var(--pull)) * var(--card-collapse, -40px)));
+}
+.b5-deck-card + .b5-deck-card { margin-top: -16px; }
+.b5-deck-card:hover { transform: translateY(-4px) scale(1.012); z-index: 20 !important; }
+.b5-deck-card > svg.cover-art { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.b5-deck-card-scrim {
+  position: absolute; inset: 0; z-index: 1;
+  background: linear-gradient(180deg, rgba(10, 12, 16, 0.14) 0%, rgba(10, 12, 16, 0.62) 100%);
+}
+.b5-deck-card.plain-card .b5-deck-card-scrim {
+  background: linear-gradient(180deg, rgba(0,0,0,0.02) 0%, rgba(0,0,0,0.12) 100%);
+}
+.b5-deck-card-body {
+  position: relative; z-index: 3; height: 100%;
+  padding: 11px 13px 18px;
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+  color: #FAF6F0;
+}
+.b5-deck-card.plain-card .b5-deck-card-body { color: var(--c-ink); }
+.b5-deck-card-left { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.b5-deck-card-title {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 13.8px; font-weight: 660; letter-spacing: -0.01em;
+  text-shadow: 0 1px 3px rgba(0,0,0,0.28);
+}
+.b5-deck-card.plain-card .b5-deck-card-title { text-shadow: none; }
+.b5-deck-card-sub {
+  font-size: 11px; opacity: 0.84; display: inline-flex; align-items: center; gap: 5px;
+}
+.b5-deck-card-right { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.b5-active-pill {
+  height: 22px; padding: 0 8px; border-radius: 99px;
+  background: rgba(255, 255, 255, 0.22); backdrop-filter: blur(10px);
+  font-size: 10.2px; font-weight: 650; display: inline-flex; align-items: center; gap: 4px;
+}
+.b5-deck-card.plain-card .b5-active-pill { background: var(--c-accent-veil); color: var(--c-accent); }
+.b5-close-x {
+  width: 24px; height: 24px; border-radius: 50%;
+  background: rgba(16, 14, 12, 0.28); backdrop-filter: blur(8px);
+  display: grid; place-items: center; font-size: 13px; line-height: 1;
+}
+.b5-deck-card.plain-card .b5-close-x { background: rgba(128,118,108,0.16); color: var(--c-ink-sec); }
+
+/* Front active document assembly that glides down when pulling cover */
+.b5-front-assembly {
+  position: relative; z-index: 12; flex: 1; min-height: 0;
+  display: flex; flex-direction: column;
+  transform: translateY(calc(var(--pull) * 372px)) scale(calc(1 - var(--pull) * 0.045));
+  transform-origin: top center;
+  transition: transform 390ms var(--ease-spring), filter 260ms;
+}
+.b5-phone-stage.deck-open .b5-front-assembly {
+  cursor: pointer;
+}
+.b5-phone-stage.deck-open .b5-front-assembly .phone-scroll { overflow: hidden; pointer-events: none; }
+.b5-phone-stage .phone-scroll { padding-bottom: 112px; }
+.b5-phone-stage .phone-bottom-scrim { height: 96px; }
+.b5-demo-btn {
+  height: 26px; padding: 0 10px; border-radius: 99px; font-size: 11.2px; font-weight: 620;
+  background: rgba(126, 178, 230, 0.18); color: #B4D7FA; border: 1px solid rgba(166, 208, 247, 0.34);
+  display: inline-flex; align-items: center; gap: 5px; transition: background 150ms;
+}
+.b5-demo-btn:hover { background: rgba(126, 178, 230, 0.30); color: #fff; }
+
+.phone-top-actions {
+  position: absolute; top: 9px; left: 9px; right: 9px; z-index: 12;
+  display: flex; align-items: center; justify-content: space-between;
+}
+.phone-crumb-pill {
+  height: 30px; padding: 0 10px; border-radius: 99px;
+  background: rgba(18, 16, 14, 0.34); backdrop-filter: blur(14px);
+  color: rgba(252, 249, 244, 0.94); font-size: 11px; font-weight: 560;
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.phone-top-right {
+  height: 34px; padding: 3px; border-radius: 99px;
+  background: var(--c-glass-bar); backdrop-filter: blur(18px) saturate(1.3);
+  box-shadow: 0 4px 14px rgba(0,0,0,0.18), inset 0 1px 0 rgba(255,255,255,0.45);
+  display: inline-flex; align-items: center; gap: 2px;
+}
+.phone-mini-ic { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; color: var(--c-icon); }
+.phone-mini-ic.is-active { background: var(--c-accent-veil); color: var(--c-accent); }
+.phone-mini-ic.is-active svg .duotone-fill { fill: rgba(var(--c-accent-rgb), 0.28); }
+
+/* L3 ELEVATED PAPER SHEET — WIDER than cover on BOTH left & right, casting upward & ambient shadows! */
+.phone-paper {
+  position: relative; z-index: 12; flex: 1; min-height: 0;
+  margin-top: -22px;
+  border-radius: var(--r-phone-sheet);
+  background: var(--page-bg, var(--c-paper));
+  box-shadow: var(--c-sheet-up), var(--c-sheet-shadow);
+  overflow: hidden; display: flex; flex-direction: column;
+  animation: sheetRise 260ms var(--ease-spring);
+}
+@keyframes sheetRise {
+  from { transform: translateY(6px); opacity: 0.94; }
+  to   { transform: translateY(0);   opacity: 1; }
+}
+.phone-paper.no-cover { margin-top: 2px; box-shadow: var(--c-sheet-shadow); }
+/* B3 Sculpted top paper bevel highlight */
+.hw-screen[data-concept="b3"] .phone-paper::after,
+.hw-screen[data-concept="b3"] .tab-paper::after {
+  content: ''; position: absolute; left: 16px; right: 16px; top: 0; height: 2px; z-index: 22; pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.65), transparent);
+  opacity: 0.7;
+}
+.hw-screen[data-concept="b3"][data-theme="dark"] .phone-paper::after,
+.hw-screen[data-concept="b3"][data-theme="dark"] .tab-paper::after {
+  background: linear-gradient(90deg, transparent, rgba(255,250,242,0.22), transparent);
+}
+
+.phone-scroll {
+  position: relative; z-index: 2; flex: 1; overflow-y: auto;
+  padding: 18px 18px 160px;
+}
+.phone-scroll::-webkit-scrollbar { width: 0; }
+.phone-bottom-scrim {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 144px; z-index: 15;
+  background: var(--c-scrim-bottom); pointer-events: none;
+}
+
+/* ==========================================================================
+   L4 PHONE BOTTOM THUMB ZONE — 4 EVOLUTIONS OF A2'S BELOVED BOTTOM MENU!
+   ========================================================================== */
+.phone-thumb-zone {
+  position: absolute; left: 10px; right: 10px; bottom: 16px; z-index: 26;
+  display: flex; flex-direction: column; align-items: center; gap: 7px;
+}
+
+/* Shared 48dp capsule buttons */
+.cap-btn {
+  height: 46px; border-radius: 20px; display: grid; place-items: center;
+  color: var(--c-icon); position: relative;
+  transition: background 140ms, color 140ms, transform 130ms var(--ease-spring);
+}
+.cap-btn:hover { background: var(--c-hover); color: var(--c-ink); }
+.cap-btn:active { transform: scale(0.92); }
+.cap-btn.primary {
+  background: var(--c-accent); color: var(--c-on-accent);
+  box-shadow: 0 6px 16px rgba(var(--c-accent-rgb), 0.38), inset 0 1px 0 rgba(255,255,255,0.28);
+}
+.p2p-badge-dot {
+  position: absolute; top: 11px; right: calc(50% - 13px); width: 7px; height: 7px;
+  border-radius: 50%; background: #2E8B52; box-shadow: 0 0 0 1.5px var(--c-paper);
+}
+
+/* --- B1: Floating Stack (refined A2 dual-deck with crisp elevation) --- */
+.b1-fan {
+  width: 100%; display: flex; align-items: center; gap: 5px;
+  padding: 4px; border-radius: 17px;
+  background: var(--c-glass-bar); backdrop-filter: blur(22px) saturate(1.35);
+  box-shadow: 0 10px 26px rgba(0,0,0,0.16), inset 0 1px 0 rgba(255,255,255,0.62);
+  overflow-x: auto;
+  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 89%, transparent 100%);
+  mask-image: linear-gradient(to right, #000 0%, #000 89%, transparent 100%);
+}
+.hw-screen[data-theme="dark"] .b1-fan { box-shadow: 0 12px 28px rgba(0,0,0,0.52), inset 0 1px 0 rgba(255,250,244,0.14); }
+.b1-fan::-webkit-scrollbar { height: 0; }
+.fan-chip {
+  height: 31px; padding: 0 9.5px; border-radius: 12px; flex-shrink: 0;
+  display: inline-flex; align-items: center; gap: 5.5px;
+  font-size: 11.2px; font-weight: 540; color: var(--c-ink-sec);
+  background: rgba(128, 118, 108, 0.11); transition: all 160ms var(--ease-spring);
+}
+.fan-chip:hover { color: var(--c-ink); background: var(--c-hover); }
+.fan-chip.active {
+  background: var(--c-accent-veil); color: var(--c-accent); font-weight: 640;
+  box-shadow: var(--c-accent-veil-shadow);
+}
+.chip-dot { width: 6.5px; height: 6.5px; border-radius: 50%; flex-shrink: 0; }
+
+.b1-capsule {
+  width: 100%; height: 56px; padding: 5px; border-radius: 26px;
+  background: var(--c-glass-bar); backdrop-filter: blur(26px) saturate(1.4);
+  box-shadow: var(--c-glass-bar-shadow);
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; align-items: center;
+}
+
+/* --- B2: Unified Dock Well (Single sculpted 2-tier glass island!) --- */
+.b2-island {
+  width: 100%; padding: 6px; border-radius: 26px;
+  background: var(--c-glass-bar); backdrop-filter: blur(28px) saturate(1.45);
+  box-shadow: var(--c-glass-bar-shadow);
+  display: flex; flex-direction: column; gap: 6px;
+}
+.b2-well {
+  display: flex; align-items: center; gap: 4px; padding: 3px;
+  border-radius: 16px; background: var(--c-well); box-shadow: var(--c-well-shadow);
+  overflow-x: auto;
+  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 90%, transparent 100%);
+  mask-image: linear-gradient(to right, #000 0%, #000 90%, transparent 100%);
+}
+.b2-well::-webkit-scrollbar { height: 0; }
+.b2-well .fan-chip { height: 29px; border-radius: 12px; background: transparent; }
+.b2-well .fan-chip.active {
+  background: var(--c-card-elev); color: var(--c-ink);
+  box-shadow: 0 2px 8px rgba(0,0,0,0.12), inset 0 1px 0 rgba(255,255,255,0.6);
+}
+.hw-screen[data-theme="dark"] .b2-well .fan-chip.active {
+  box-shadow: 0 3px 10px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255,250,244,0.14);
+}
+.b2-actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; align-items: center; }
+
+/* --- B3: Sculpted Cascade (Bottom mini-tab fan + Split 3-action pill & Detached Squircle FAB!) --- */
+.b3-split { width: 100%; display: flex; align-items: center; gap: 9px; }
+.b3-left-pill {
+  flex: 1; height: 54px; padding: 4px; border-radius: 22px;
+  background: var(--c-glass-bar); backdrop-filter: blur(26px) saturate(1.4);
+  box-shadow: var(--c-glass-bar-shadow);
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; align-items: center;
+}
+.b3-fab {
+  width: 54px; height: 54px; border-radius: 19px; flex-shrink: 0;
+  background: var(--c-accent); color: var(--c-on-accent);
+  box-shadow: 0 12px 28px rgba(var(--c-accent-rgb), 0.44), inset 0 1px 0 rgba(255,255,255,0.32);
+  display: grid; place-items: center; transition: transform 130ms var(--ease-spring);
+}
+.b3-fab:active { transform: scale(0.92); }
+
+/* --- B4: Liquid Index (Mini cover-tinted index spines in thumb zone + soft accent-veil capsule!) --- */
+.b4-spines {
+  width: 100%; display: flex; align-items: center; gap: 5px;
+  padding: 4px; border-radius: 16px;
+  background: var(--c-glass-bar); backdrop-filter: blur(22px) saturate(1.35);
+  box-shadow: 0 10px 26px rgba(0,0,0,0.16), inset 0 1px 0 rgba(255,255,255,0.52);
+  overflow-x: auto;
+  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 90%, transparent 100%);
+  mask-image: linear-gradient(to right, #000 0%, #000 90%, transparent 100%);
+}
+.hw-screen[data-theme="dark"] .b4-spines { box-shadow: 0 12px 28px rgba(0,0,0,0.56), inset 0 1px 0 rgba(255,250,244,0.14); }
+.b4-spines::-webkit-scrollbar { height: 0; }
+.b4-spine-chip {
+  height: 32px; padding: 0 10px; border-radius: 11px; flex-shrink: 0;
+  position: relative; overflow: hidden;
+  display: inline-flex; align-items: center; gap: 5.5px;
+  font-size: 11.2px; font-weight: 560; color: var(--c-ink);
+  box-shadow: 0 2px 6px rgba(0,0,0,0.10);
+  transition: transform 150ms var(--ease-spring);
+}
+.b4-spine-chip.active { color: #FAF6F0; font-weight: 650; box-shadow: 0 4px 12px rgba(0,0,0,0.22); }
+.b4-spine-chip.active.plain-spine { color: var(--c-ink); }
+.b4-spine-bg { position: absolute; inset: 0; z-index: 0; }
+.b4-spine-bg > svg.cover-art { width: 100%; height: 100%; display: block; }
+.b4-spine-veil { position: absolute; inset: 0; z-index: 1; background: var(--c-tab-rear-veil); }
+.b4-spine-chip.active .b4-spine-veil { background: rgba(10, 14, 20, 0.24); }
+.b4-spine-txt { position: relative; z-index: 2; display: inline-flex; align-items: center; gap: 5px; }
+
+.b4-capsule {
+  width: 100%; height: 54px; padding: 4px; border-radius: 22px;
+  background: color-mix(in srgb, var(--c-glass-bar) 84%, rgba(var(--c-accent-rgb), 1) 16%);
+  backdrop-filter: blur(26px) saturate(1.45);
+  box-shadow: var(--c-glass-bar-shadow);
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; align-items: center;
+}
+.b4-capsule .cap-btn { border-radius: 18px; }
+
+/* Phone Modal Drawer (zero duplicates with bottom bar) */
+.phone-drawer-overlay {
+  position: absolute; inset: 0; z-index: 38;
+  display: flex; background: rgba(10, 9, 8, 0.34); backdrop-filter: blur(5px);
+}
+.phone-drawer-panel {
+  width: 82%; height: 100%; padding: 34px 13px 18px;
+  background: var(--c-glass-bar); backdrop-filter: blur(32px) saturate(1.4);
+  border-radius: 0 26px 26px 0; box-shadow: 18px 0 48px rgba(0,0,0,0.34);
+  display: flex; flex-direction: column; gap: 11px;
+}
+.drawer-island { border-radius: 16px; background: var(--c-card); padding: 7px; display: flex; flex-direction: column; gap: 2px; }
+.drawer-sec-lbl { font-size: 10.5px; font-weight: 660; color: var(--c-ink-ter); padding: 4px 10px; text-transform: uppercase; letter-spacing: 0.05em; }
+.drawer-footer-veil {
+  margin-top: auto; height: 46px; padding: 4px; border-radius: 15px;
+  background: var(--c-accent-veil); box-shadow: var(--c-accent-veil-shadow);
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
+}
+.drawer-footer-veil button {
+  height: 38px; border-radius: 11px; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  font-size: 11.2px; font-weight: 600; color: var(--c-ink);
+}
+.drawer-footer-veil button:hover { background: rgba(var(--c-accent-rgb), 0.16); }
+
+/* ==========================================================================
+   TABLET & FOLDABLE — TIGHTER 6-8dp EDGES + CLEAR +10-12px SHEET OVERHANG!
+   ========================================================================== */
+.tab-shell {
+  position: relative; z-index: 2; flex: 1; min-height: 0;
+  display: flex; padding: 2px 7px 7px; gap: 8px;
+}
+
+.tab-sidebar { width: 238px; flex-shrink: 0; display: flex; flex-direction: column; gap: 7px; padding-top: 2px; }
+.hw-screen[data-concept="b2"] .tab-tree-wrap {
+  flex: 1; min-height: 0; border-radius: 18px; padding: 6px;
+  background: color-mix(in srgb, var(--c-glass-bar) 52%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.22);
+  display: flex; flex-direction: column;
+}
+.tab-tree-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
+.tab-sb-top { height: 42px; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.ws-pill {
+  height: 38px; padding: 0 9px 0 4px; border-radius: var(--r-ctrl);
+  display: inline-flex; align-items: center; gap: 8px; font-size: 13.8px; font-weight: 660; color: var(--c-ink);
+  flex: 1; min-width: 0;
+}
+.ws-badge { width: 29px; height: 29px; border-radius: var(--r-in); background: var(--c-accent-veil); color: var(--c-accent); display: grid; place-items: center; flex-shrink: 0; }
+.tab-search-row { display: flex; align-items: center; gap: 6px; }
+.tab-search-well {
+  flex: 1; height: 38px; padding: 0 11px; border-radius: var(--r-ctrl);
+  background: var(--c-well); box-shadow: var(--c-well-shadow);
+  display: flex; align-items: center; gap: 8px; font-size: 12.8px; color: var(--c-ink-sec);
+}
+.tab-add-btn {
+  width: 38px; height: 38px; border-radius: var(--r-ctrl); flex-shrink: 0;
+  background: var(--c-accent); color: var(--c-on-accent);
+  box-shadow: 0 5px 14px rgba(var(--c-accent-rgb), 0.36), inset 0 1px 0 rgba(255,255,255,0.28);
+  display: grid; place-items: center;
+}
+.tab-tree { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; }
+.t-row {
+  height: 38px; padding: 0 10px; border-radius: var(--r-ctrl);
+  display: flex; align-items: center; gap: 9px; font-size: 13px; color: var(--c-ink-sec); cursor: pointer;
+  transition: background 140ms;
+}
+.t-row:hover { background: var(--c-hover); color: var(--c-ink); }
+.t-row.active { background: var(--c-accent-veil); color: var(--c-ink); font-weight: 640; box-shadow: var(--c-accent-veil-shadow); }
+.t-row.active .t-ic { color: var(--c-accent); }
+.t-dot { width: 7px; height: 7px; border-radius: 50%; margin-left: auto; }
+
+.tab-sb-footer { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding-top: 2px; }
+.tab-avatar {
+  width: 29px; height: 29px; border-radius: 50%; background: var(--c-accent); color: var(--c-on-accent);
+  font-size: 12px; font-weight: 660; display: grid; place-items: center; position: relative; flex-shrink: 0;
+}
+.tab-avatar::after {
+  content: ''; position: absolute; right: -1px; bottom: -1px; width: 8px; height: 8px;
+  border-radius: 50%; background: #2E8B52; box-shadow: 0 0 0 1.5px var(--c-paper);
+}
+.tab-util-veil {
+  height: 38px; padding: 3px; border-radius: var(--r-ctrl);
+  background: var(--c-accent-veil); box-shadow: var(--c-accent-veil-shadow);
+  display: inline-flex; align-items: center; gap: 2px;
+}
+.t-ic-btn { width: 32px; height: 32px; border-radius: var(--r-in); display: grid; place-items: center; color: var(--c-icon); }
+.t-ic-btn:hover { background: rgba(var(--c-accent-rgb), 0.15); color: var(--c-ink); }
+
+/* Spatial-Memory 56dp Rail (Fold 1:1 & Portrait 3:4) */
+.tab-rail {
+  width: 54px; flex-shrink: 0; border-radius: var(--r-tab-sheet);
+  background: var(--c-rail-bg); box-shadow: var(--c-rail-shadow);
+  backdrop-filter: blur(22px) saturate(1.3);
+  padding: 6px 5px; display: flex; flex-direction: column; align-items: center; gap: 5px;
+}
+.rail-grp { display: flex; flex-direction: column; align-items: center; gap: 5px; width: 100%; }
+.rail-pages { display: flex; flex-direction: column; align-items: center; gap: 5px; flex: 1; margin-top: 8px; width: 100%; }
+.rail-btn { width: 40px; height: 38px; border-radius: var(--r-in); display: grid; place-items: center; color: var(--c-icon); position: relative; }
+.rail-btn:hover { background: var(--c-hover); color: var(--c-ink); }
+.rail-btn.active { background: var(--c-accent-veil); color: var(--c-accent); box-shadow: var(--c-accent-veil-shadow); }
+.rail-bottom-veil {
+  width: 42px; padding: 3px; border-radius: var(--r-ctrl);
+  background: var(--c-accent-veil); box-shadow: var(--c-accent-veil-shadow);
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+}
+.rail-bottom-veil .t-ic-btn { width: 34px; height: 32px; }
+
+/* Tablet Work Area: Tab strip & Cover are INSET by 10-12px on BOTH sides so L3 Paper OVERHANGS left & right! */
+.tab-work { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
+.tab-strip {
+  height: 42px; display: flex; align-items: flex-end; gap: 0;
+  padding: 0 var(--tab-cover-inset); position: relative;
+}
+.t-tab {
+  height: 36px; min-width: 0; max-width: 170px; flex: 1 1 98px;
+  border-radius: 13px 13px 0 0; padding: 0 8px 0 11px;
+  display: flex; align-items: center; gap: 6px; font-size: 11.8px; font-weight: 540;
+  color: var(--c-ink-sec); position: relative; cursor: pointer;
+}
+.t-tab:not(.active) {
+  z-index: 2; height: 52px; margin-bottom: -18px; padding-bottom: 18px; overflow: hidden;
+  margin-left: -8px; padding-left: 16px;
+  box-shadow: -5px 0 12px rgba(20, 14, 8, 0.14);
+}
+.t-tab:first-child:not(.active) { margin-left: 0; padding-left: 11px; z-index: 5; }
+.t-tab.active + .t-tab:not(.active) { margin-left: -5px; padding-left: 16px; }
+.t-tab:not(.active)::after {
+  content: ''; position: absolute; inset: 0; border-radius: 13px 13px 0 0;
+  background: var(--c-tab-occlusion); pointer-events: none; z-index: 2;
+}
+.t-tab.active {
+  height: 43px; margin-bottom: -1px; padding-bottom: 1px; z-index: 14; flex: 1.25 1 120px; max-width: 192px;
+  color: #FAF6F0; font-weight: 630; overflow: visible;
+}
+.t-tab.active.plain-tab { color: var(--c-ink); }
+.t-tab-clip { position: absolute; left: 0; right: 0; top: 0; bottom: -1px; border-radius: 13px 13px 0 0; overflow: hidden; z-index: 0; pointer-events: none; }
+.t-tab-clip > svg.cover-art { position: absolute; top: 0; left: 0; width: 100%; height: 186px; }
+.t-tab-rear-bg { position: absolute; inset: 0; z-index: 0; filter: saturate(0.75); }
+.t-tab-rear-bg > svg.cover-art { width: 100%; height: 100%; }
+.t-tab-rear-veil { position: absolute; inset: 0; z-index: 1; background: var(--c-tab-rear-veil); }
+.t-tab-lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; position: relative; z-index: 4; }
+.t-tab-ic  { position: relative; z-index: 4; display: grid; place-items: center; }
+.t-fillet { position: absolute; bottom: 1px; width: 10px; height: 10px; z-index: 15; pointer-events: none; }
+.t-fillet.left { left: -10px; } .t-fillet.right { right: -10px; }
+
+/* L1 Recessed Tablet Cover: inset by --tab-cover-inset on left & right; ZERO top seam with active tab! */
+.tab-cover {
+  position: relative; height: 144px;
+  margin: 0 var(--tab-cover-inset);
+  flex-shrink: 0; overflow: hidden; z-index: 10;
+  border-radius: var(--r-tab-sheet) var(--r-tab-sheet) 0 0;
+  box-shadow: 0 10px 20px -8px rgba(0, 0, 0, 0.36);
+}
+.tab-work.tab0-active .tab-cover { border-top-left-radius: 0; }
+.tab-cover > svg.cover-art { position: absolute; top: -42px; left: 0; width: 100%; height: 186px; }
+
+/* L3 Elevated Tablet Paper — FULL width of tab-work, overhanging L1 cover on BOTH left & right! */
+.tab-paper {
+  position: relative; flex: 1; min-height: 0; z-index: 18;
+  margin-top: -22px; border-radius: var(--r-tab-sheet);
+  background: var(--page-bg, var(--c-paper));
+  box-shadow: var(--c-sheet-up), var(--c-sheet-shadow);
+  overflow: hidden; display: flex; flex-direction: column;
+  animation: sheetRise 240ms var(--ease-spring);
+}
+.tab-paper.no-cover { margin-top: 0; box-shadow: var(--c-sheet-shadow); }
+.tab-scroll { position: relative; z-index: 2; flex: 1; overflow-y: auto; padding: 22px 28px 34px; }
+.tab-scroll::-webkit-scrollbar { width: 5px; }
+.tab-scroll::-webkit-scrollbar-thumb { background: var(--c-divider); border-radius: 99px; }
+
+/* Document content */
+.doc-emoji { font-size: 32px; line-height: 1; margin-bottom: 7px; }
+.doc-h1 { font-family: var(--font-display); font-size: 24px; font-weight: 700; letter-spacing: -0.022em; margin: 0 0 8px; color: var(--c-ink); }
+.doc-chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 13px; }
+.chip { height: 23px; padding: 0 9px; border-radius: 8px; font-size: 11px; font-weight: 560; background: rgba(128,118,108,0.12); color: var(--c-ink-sec); display: inline-flex; align-items: center; gap: 5px; }
+.chip.accent { background: var(--c-accent-veil); color: var(--c-accent); font-weight: 620; }
+.chip.live { background: rgba(46, 119, 71, 0.14); color: #246A40; }
+[data-theme="dark"] .chip.live { background: rgba(88, 165, 111, 0.18); color: #72CC8D; }
+.doc-p { font-size: 14px; line-height: 1.6; color: var(--c-ink); margin: 0 0 13px; }
+.doc-h2 { font-size: 15.8px; font-weight: 660; margin: 12px 0 7px; color: var(--c-ink); }
+.chk-row { display: flex; align-items: flex-start; gap: 10px; min-height: 32px; padding: 4px 0; cursor: pointer; }
+.chk-box {
+  width: 19px; height: 19px; margin-top: 1px; border-radius: 6px; flex-shrink: 0;
+  background: var(--c-card-elev); box-shadow: inset 0 0 0 1.4px color-mix(in srgb, var(--c-ink) 26%, transparent);
+  display: grid; place-items: center; transition: all 150ms;
+}
+.chk-row.checked .chk-box { background: var(--c-accent); color: var(--c-on-accent); box-shadow: 0 3px 8px rgba(var(--c-accent-rgb), 0.34); }
+.chk-txt { font-size: 13.8px; line-height: 1.44; color: var(--c-ink); }
+.chk-row.checked .chk-txt { color: var(--c-ink-sec); text-decoration: line-through; }
+
+.callout-box {
+  margin-top: 11px; padding: 10px 12px; border-radius: var(--r-ctrl);
+  background: rgba(var(--c-accent-rgb), 0.09); border-left: 3px solid var(--c-accent);
+  font-size: 12.6px; line-height: 1.48; color: var(--c-ink); display: flex; gap: 8px; align-items: flex-start;
+}
+
+/* Mobile Kanban preview */
+.mobile-lanes { display: flex; gap: 9px; overflow-x: auto; padding-bottom: 6px; }
+.mobile-lanes::-webkit-scrollbar { height: 0; }
+.m-lane { width: 222px; flex-shrink: 0; border-radius: 16px; background: var(--c-well); padding: 9px; display: flex; flex-direction: column; gap: 8px; }
+.m-card { border-radius: 12px; background: var(--c-card-elev); padding: 10px; box-shadow: 0 4px 12px rgba(0,0,0,0.08); display: flex; flex-direction: column; gap: 7px; }
+.m-card-t { font-size: 12.8px; font-weight: 600; color: var(--c-ink); line-height: 1.35; }
+</style>
+</head>
+<body>
+
+<header class="studio-dock">
+  <div class="dock-row">
+    <div class="dock-group">
+      <div class="brand-badge">
+        <span class="brand-mark">
+          <svg width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="#FAF7F1" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="14" height="14" rx="3"/><path d="M3 8h14"/></svg>
+        </span>
+        <span>Skalda Android · 4A × One UI 9.5</span>
+        <span class="round-pill">Раунд 2 · B1–B5 (+ Шторка-Картотека)</span>
+      </div>
+
+      <div class="seg-group" id="viewSwitch">
+        <button class="seg-btn active" data-view="pair">Телефон + Планшет 16:10</button>
+        <button class="seg-btn" data-view="fold">Складной 1:1 + Портрет 3:4</button>
+        <button class="seg-btn" data-view="phone-deep">Телефон: Дровер + Доска</button>
+        <button class="seg-btn" data-view="compare">Сравнить все (Телефоны)</button>
+      </div>
+    </div>
+
+    <div class="dock-group">
+      <div class="seg-group" id="themeSwitch">
+        <button class="seg-btn active" data-theme="light">Светлая</button>
+        <button class="seg-btn" data-theme="dark">Тёмная</button>
+      </div>
+
+      <div class="seg-group" id="auraSwitch" title="Источник цветного отлива фона L0">
+        <span class="ctrl-label">Аура L0:</span>
+        <button class="seg-btn active" data-aura="cover">От обложки</button>
+        <button class="seg-btn" data-aura="accent">От акцента</button>
+        <button class="seg-btn" data-aura="neutral">Нейтрал</button>
+      </div>
+
+      <div class="accent-strip" id="accentSwitch" title="Акцент OKLCH">
+        <button class="accent-swatch active" data-accent="slate" style="background:#356CA6" title="Сланец"></button>
+        <button class="accent-swatch" data-accent="cranberry" style="background:#B3434E" title="Клюква"></button>
+        <button class="accent-swatch" data-accent="moss" style="background:#2E7747" title="Хвойный мох"></button>
+        <button class="accent-swatch" data-accent="ochre" style="background:#915F00" title="Охра"></button>
+      </div>
+    </div>
+  </div>
+
+  <div class="dock-row">
+    <div class="dock-group">
+      <div class="seg-group" id="conceptSwitch">
+        <button class="seg-btn" data-concept="b1"><span class="concept-dot" style="background:#7FAFD9"></span>B1 · Парящая Стопка</button>
+        <button class="seg-btn" data-concept="b2"><span class="concept-dot" style="background:#8BC9A8"></span>B2 · Единый Док-Колодец</button>
+        <button class="seg-btn" data-concept="b3"><span class="concept-dot" style="background:#E0B278"></span>B3 · Каскадный Рельеф</button>
+        <button class="seg-btn" data-concept="b4"><span class="concept-dot" style="background:#DF8A90"></span>B4 · Живая Картотека</button>
+        <button class="seg-btn active" data-concept="b5"><span class="concept-dot" style="background:#C29BF0"></span>B5 · Шторка-Картотека ↓</button>
+      </div>
+    </div>
+    <div class="dock-group" style="font-size:11.5px;color:var(--studio-muted)">
+      В концепте B5 зажмите обложку телефона мышкой и потяните её вниз ↓ (или нажмите «Раскрыть картотеку»)!
+    </div>
+  </div>
+</header>
+
+<main class="stage-wrap">
+  <section class="concept-brief" id="conceptBrief"></section>
+  <section id="stageRoot"></section>
+</main>
+
+<script>
+/* Cotton paper micro-grain tile */
+(function initPaperGrain() {
+  const c = document.createElement('canvas'); c.width = 180; c.height = 180;
+  const ctx = c.getContext('2d'); const img = ctx.createImageData(180, 180);
+  let rng = 713145;
+  const next = () => { rng ^= (rng << 13); rng >>>= 0; rng ^= (rng >>> 17); rng >>>= 0; rng ^= (rng << 5); rng >>>= 0; return (rng >>> 24) & 255; };
+  for (let i = 0; i < img.data.length; i += 4) {
+    const v = 128 + ((next() + next() - 255) * 0.48);
+    img.data[i] = v; img.data[i + 1] = v; img.data[i + 2] = v; img.data[i + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  document.documentElement.style.setProperty('--paper-noise-url', `url(${c.toDataURL('image/png')})`);
+})();
+
+function ic(inner, size = 18, sw = 1.55) {
+  return `<svg width="${size}" height="${size}" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`;
+}
+const IC = {
+  menu:      ic(`<path d="M3.8 6h12.4M3.8 10h12.4M3.8 14h8.6"/>`, 19),
+  sidebar:   ic(`<rect x="2.8" y="3.5" width="14.4" height="13" rx="2.6"/><path d="M7.6 3.5v13"/>`, 18),
+  folder:    ic(`<path d="M2.8 6a2 2 0 0 1 2-2h3.1l1.7 1.8h5.6a2 2 0 0 1 2 2v6.2a2 2 0 0 1-2 2H4.8a2 2 0 0 1-2-2V6z"/>`, 17),
+  search:    ic(`<circle cx="9" cy="9" r="5.3"/><path d="m13 13 3.8 3.8"/>`, 18),
+  plus:      ic(`<path d="M10 4.2v11.6M4.2 10h11.6"/>`, 19, 1.85),
+  more:      ic(`<circle cx="5" cy="10" r="1.2" fill="currentColor" stroke="none"/><circle cx="10" cy="10" r="1.2" fill="currentColor" stroke="none"/><circle cx="15" cy="10" r="1.2" fill="currentColor" stroke="none"/>`, 17),
+  doc:       ic(`<path d="M5.2 3h6.2l3.8 3.8V15a2 2 0 0 1-2 2H5.2a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M11.2 3v3.8H15"/>`, 16),
+  table:     ic(`<rect x="3" y="3.5" width="14" height="13" rx="2.5"/><path d="M3 8h14M8.2 8v8.5"/>`, 16),
+  bulb:      ic(`<path d="M7.6 14.8h4.8M8.4 17.2h3.2M6.8 11.8A5 5 0 1 1 13.2 11.8c-.5.5-.8 1.2-.8 2v1H7.6v-1c0-.8-.3-1.5-.8-2z"/>`, 16),
+  star:      ic(`<path class="duotone-fill" d="m10 3.1 2.05 4.2 4.65.68-3.36 3.28.8 4.62L10 13.7l-4.14 2.18.8-4.62-3.36-3.28 4.65-.68L10 3.1z"/>`, 16),
+  palette:   ic(`<path d="M10 3a7 7 0 1 0 0 14c1.1 0 1.8-.7 1.8-1.6 0-.5-.2-.9-.5-1.2-.3-.3-.1-1 .5-1h1.5a3.7 3.7 0 0 0 3.7-3.7C17 5.8 13.9 3 10 3z"/><circle cx="7" cy="8.2" r=".9" fill="currentColor" stroke="none"/><circle cx="10.2" cy="6.4" r=".9" fill="currentColor" stroke="none"/><circle cx="13.2" cy="8.4" r=".9" fill="currentColor" stroke="none"/>`, 16),
+  templates: ic(`<rect x="3.2" y="3.2" width="5.5" height="5.5" rx="1.6"/><rect x="11.3" y="3.2" width="5.5" height="5.5" rx="1.6"/><rect x="3.2" y="11.3" width="5.5" height="5.5" rx="1.6"/><rect x="11.3" y="11.3" width="5.5" height="5.5" rx="1.6"/>`, 16),
+  trash:     ic(`<path d="M4 5.8h12M7.8 5.8V4.4a1.4 1.4 0 0 1 1.4-1.4h1.6a1.4 1.4 0 0 1 1.4 1.4v1.4M5.4 5.8l.8 9.6a1.8 1.8 0 0 0 1.8 1.6h4a1.8 1.8 0 0 0 1.8-1.6l.8-9.6"/>`, 16),
+  wifi:      ic(`<path d="M3.2 8.2a9.8 9.8 0 0 1 13.6 0M5.9 11.2a6 6 0 0 1 8.2 0M8.6 14.1a2.1 2.1 0 0 1 2.8 0"/><circle cx="10" cy="16.4" r="1" fill="currentColor" stroke="none"/>`, 18),
+  gear:      ic(`<circle cx="10" cy="10" r="2.7"/><path d="M10 3.2v1.6M10 15.2v1.6M3.2 10h1.6M15.2 10h1.6M5.2 5.2l1.1 1.1M13.7 13.7l1.1 1.1M14.8 5.2l-1.1 1.1M6.3 13.7l-1.1 1.1"/><circle cx="10" cy="10" r="5.3" stroke-dasharray="2.4 3.15"/>`, 16),
+  pen:       ic(`<path d="M13.8 3.6a2 2 0 0 1 2.8 2.8L7.4 15.6 3.5 16.5l.9-3.9 9.4-9z"/>`, 16),
+  check:     ic(`<path d="m4.5 10.4 3.8 3.9 7.6-8.2"/>`, 12.5, 2.2)
+};
+
+/* Controllable L0 Aura palettes — derived either from current page cover OR selected accent! */
+const ACCENT_AURAS = {
+  slate:     { a: '66, 120, 178',  b: '94, 152, 204',  c: '54, 92, 138' },
+  cranberry: { a: '184, 78, 92',   b: '208, 122, 132', c: '136, 56, 70' },
+  moss:      { a: '54, 132, 86',   b: '98, 172, 126',  c: '46, 102, 74' },
+  ochre:     { a: '176, 124, 48',  b: '206, 162, 88',  c: '138, 92, 42' }
+};
+
+let uid = 0;
+const COVERS = {
+  ridge: {
+    name: 'Горные хребты', topLight: '#2F4D63',
+    aura: { a: '62, 108, 146', b: '104, 150, 184', c: '76, 104, 128' },
+    svg() {
+      const id = ++uid;
+      return `<svg viewBox="0 0 1000 186" preserveAspectRatio="none" class="cover-art">
+        <defs><linearGradient id="bR-${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#284256"/><stop offset="23%" stop-color="#2F4D63"/><stop offset="68%" stop-color="#6089A3"/><stop offset="100%" stop-color="#C8C3B1"/></linearGradient>
+        <radialGradient id="bsR-${id}" cx="74%" cy="62%" r="28%"><stop offset="0%" stop-color="#FFF2D6" stop-opacity="0.72"/><stop offset="100%" stop-color="#F1D9B0" stop-opacity="0"/></radialGradient></defs>
+        <rect width="1000" height="186" fill="url(#bR-${id})"/><rect width="1000" height="186" fill="url(#bsR-${id})"/>
+        <path d="M0 118 Q240 86 510 112 T1000 102 L1000 186 L0 186 Z" fill="#46657A" opacity="0.65"/>
+        <path d="M0 144 Q290 106 590 136 T1000 124 L1000 186 L0 186 Z" fill="#2E4757" opacity="0.88"/>
+        <path d="M0 164 Q260 144 560 160 T1000 150 L1000 186 L0 186 Z" fill="#213441"/>
+      </svg>`;
+    }
+  },
+  aurora: {
+    name: 'Северное сияние', topLight: '#2A4A4D',
+    aura: { a: '52, 124, 112', b: '94, 168, 146', c: '48, 98, 94' },
+    svg() {
+      const id = ++uid;
+      return `<svg viewBox="0 0 1000 186" preserveAspectRatio="none" class="cover-art">
+        <defs><linearGradient id="bA-${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#223B3E"/><stop offset="23%" stop-color="#2A4A4D"/><stop offset="68%" stop-color="#4F817B"/><stop offset="100%" stop-color="#C8C4A0"/></linearGradient>
+        <radialGradient id="bgA-${id}" cx="58%" cy="64%" r="34%"><stop offset="0%" stop-color="#87DFB7" stop-opacity="0.56"/><stop offset="100%" stop-color="#F1CB84" stop-opacity="0"/></radialGradient></defs>
+        <rect width="1000" height="186" fill="url(#bA-${id})"/><rect width="1000" height="186" fill="url(#bgA-${id})"/>
+        <path d="M0 128 Q270 96 560 124 T1000 108 L1000 186 L0 186 Z" fill="#325352" opacity="0.72"/>
+        <path d="M0 154 Q320 132 620 150 T1000 136 L1000 186 L0 186 Z" fill="#213939"/>
+      </svg>`;
+    }
+  },
+  dunes: {
+    name: 'Песчаные дюны', topLight: '#9C5C3E',
+    aura: { a: '172, 106, 68', b: '204, 148, 98', c: '132, 76, 54' },
+    svg() {
+      const id = ++uid;
+      return `<svg viewBox="0 0 1000 186" preserveAspectRatio="none" class="cover-art">
+        <defs><linearGradient id="bD-${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#8B4F35"/><stop offset="23%" stop-color="#9C5C3E"/><stop offset="68%" stop-color="#CE8E5E"/><stop offset="100%" stop-color="#F0D1A5"/></linearGradient></defs>
+        <rect width="1000" height="186" fill="url(#bD-${id})"/>
+        <path d="M0 126 Q260 94 540 122 T1000 108 L1000 186 L0 186 Z" fill="#B76A45" opacity="0.78"/>
+        <path d="M0 154 Q310 126 640 148 T1000 134 L1000 186 L0 186 Z" fill="#7D4231"/>
+      </svg>`;
+    }
+  }
+};
+
+const PAGES = [
+  { idx: 0, title: 'Начало работы', emoji: '👋', icon: IC.doc, cover: 'ridge', paperLight: '#FAF8F3', paperDark: '#23211E', spineLight: '#ECE8DF', spineDark: '#2D2A26', dot: '#4E7996', aura: { a: '62, 108, 146', b: '104, 150, 184', c: '76, 104, 128' } },
+  { idx: 1, title: 'Идеи и заметки', emoji: '🌿', icon: IC.bulb, cover: 'aurora', paperLight: '#EEF6EA', paperDark: '#1E251C', spineLight: '#DCEAD6', spineDark: '#181F16', dot: '#4C9A74', aura: { a: '52, 124, 112', b: '94, 168, 146', c: '48, 98, 94' } },
+  { idx: 2, title: 'Трекер задач', emoji: '📋', icon: IC.table, cover: 'dunes', paperLight: '#FCF5EB', paperDark: '#28221B', spineLight: '#F0E2CF', spineDark: '#211B14', dot: '#C27A50', aura: { a: '172, 106, 68', b: '204, 148, 98', c: '132, 76, 54' } },
+  { idx: 3, title: 'Дневник', emoji: '🌸', icon: IC.doc, cover: 'none', paperLight: '#FBF0F1', paperDark: '#2C2022', spineLight: '#F2DFE1', spineDark: '#23181A', dot: '#C87882', aura: { a: '176, 102, 114', b: '198, 134, 142', c: '132, 74, 86' } }
+];
+
+const CONCEPTS = {
+  b1: {
+    id: 'b1', num: 'B1', name: 'Парящая Стопка',
+    tag: 'Выступ листа +10 dp + стопка сверху + меню A2',
+    desc: 'Чёткая 4-слойная глубина: компактный 4 dp край фона L0, вжатая на 10 dp обложка L1 с тонким выглядывающим корешком предыдущей страницы, широкий хлопковый лист L3, выступающий слева и справа над обложкой с тенью вверх, и двухъярусное нижнее меню A2 в зоне большого пальца.',
+    traits: [
+      'Рабочий лист шире обложки на +10 dp с каждой стороны (и на телефоне, и на планшете)',
+      'Тонкий край соседней карточки над обложкой — ощущается живая стопка',
+      'Управляемая аура L0 (от обложки / от акцента / нейтрал)',
+      'Проверенное однорукое меню A2: веер вкладок + 4 кнопки в капсуле'
+    ]
+  },
+  b2: {
+    id: 'b2', num: 'B2', name: 'Единый Док-Колодец',
+    tag: 'Монолитный 2-этажный стеклянный пульт + островное дерево',
+    desc: 'Вместо двух отдельных полосок внизу телефона веер вкладок и 4 кнопки объединены в единый стеклянный остров One UI 9.5: сверху утопленный колодец с бегущей «таблеткой» активной страницы, снизу 4 крупные кнопки. Обложка вжата на 12 dp — максимальный боковой выступ листа!',
+    traits: [
+      'Единый двухъярусный пульт внизу — цельный силуэт без визуального шума',
+      'Утопленный колодец вкладок с приподнятой светлой таблеткой активной страницы',
+      'Максимальный выступ листа (+12 dp) слева и справа над обложкой',
+      'На планшете — мягкий стеклянный остров дерева страниц поверх ауры L0'
+    ]
+  },
+  b3: {
+    id: 'b3', num: 'B3', name: 'Каскадный Рельеф',
+    tag: 'Скульптурная бумага + веер A2 + отдельный FAB + S-Pen',
+    desc: 'Самый тактильный и объёмный вариант: выраженная верхняя световая фаска бумажного листа, хлопковое зерно 5.4%, выступ +11 dp над обложкой и гибрид лучшего из A2 и A3 — однорукий веер вкладок прямо над разделённым доком с отдельным сквиркл-FAB «+» справа и кнопкой S-Pen на обложке.',
+    traits: [
+      'Гибрид A2 + A3: веер вкладок над разделённым доком + сквиркл-FAB «+»',
+      'Верхняя световая фаска листа L3 — ощущается толщина плотной бумаги',
+      'Кнопка пера S-Pen прямо в действиях страницы на телефоне и планшете',
+      'Свободная адаптация под Fold 1:1, портрет 3:4 и split-screen'
+    ]
+  },
+  b4: {
+    id: 'b4', num: 'B4', name: 'Живая Картотека',
+    tag: 'Мини-корешки с обложками внизу + мягкая акцентная вуаль',
+    desc: 'Переносит самую харизматичную деталь Windows 4A прямо под большой палец: в нижнем веере каждая вкладка — это мини-корешок со своей приглушённой обложкой/цветом бумаги, а нижняя капсула окрашена в деликатную акцентную вуаль (родная сестра подвала Windows 4A).',
+    traits: [
+      'Нижние вкладки на телефоне носят мини-обложки страниц (как корешки Windows 4A!)',
+      'Мягкая акцентная вуаль нижней капсулы (16% тинт, ноль резких обводок)',
+      'Собранные радиусы 22 / 16 / 12 dp и выступ листа +10 dp над обложкой',
+      'Максимально бесшовный переход Телефон ↔ Fold ↔ Планшет ↔ DeX'
+    ]
+  },
+  b5: {
+    id: 'b5', num: 'B5', name: 'Шторка-Картотека',
+    tag: 'Потяни обложку вниз ↓ · Живая стопка вкладок вместо верхней полосы',
+    desc: 'Мобильный эквивалент картотеки широких экранов! В обычном виде над обложкой едва выглядывают 2 тонких краешка соседних обложек и невесомая ручка-пилюля — ноль визуального шума. Потяните обложку (или верх листа) вниз — и рабочий лист мягко уйдёт вниз, раскрыв живую 3D-стопку обложек с подписями всех открытых вкладок!',
+    traits: [
+      'Потяните обложку вниз мышкой/пальцем (или тапните на 2 краешка сверху)',
+      'Тихий не мешающий намёк: 2 выглядывающих слоя обложек + микро-ручка 30×3 dp',
+      'Каждая вкладка раскрывается со своей обложкой, подписью и статусом',
+      'Чистая 1-ярусная нижняя капсула One UI 9.5 — больше места для текста!'
+    ]
+  }
+};
+
+const state = {
+  concept: 'b5',
+  view: 'pair',
+  theme: 'dark',
+  aura: 'cover', // cover | accent | neutral
+  accent: 'slate',
+  activeTab: 0,
+  deckOpen: false,
+  tabletCompact: false,
+  tasks: [
+    { text: 'Потянуть обложку на телефоне B5 вниз — раскрыть стопку вкладок', done: false },
+    { text: 'Проверить планшет: ноль шва между активным корешком и обложкой', done: true },
+    { text: 'Выступ листа L3 (+10 dp) и управляемая аура L0 (От обложки)', done: true }
+  ]
+};
+state.theme = 'dark';
+
+function getAuraVars(p) {
+  const src = state.aura === 'accent'
+    ? ACCENT_AURAS[state.accent]
+    : (p.cover !== 'none' ? COVERS[p.cover].aura : p.aura);
+  return `--aura-a:${src.a};--aura-b:${src.b};--aura-c:${src.c};`;
+}
+
+function blendDark(hex, a) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  return `rgb(${Math.round(r*(1-a)+11*a)}, ${Math.round(g*(1-a)+14*a)}, ${Math.round(b*(1-a)+20*a)})`;
+}
+function fillet(side, fill) {
+  const d = side === 'left' ? 'M10 0 A10 10 0 0 1 0 10 L10 10 Z' : 'M0 0 A10 10 0 0 0 10 10 L0 10 Z';
+  return `<svg class="t-fillet ${side}" viewBox="0 0 10 10"><path d="${d}" fill="${fill}"/></svg>`;
+}
+
+function renderStatusBar() {
+  return `
+    <div class="status-bar">
+      <span>17:42</span>
+      <span class="camera-dot"></span>
+      <span class="status-icons"><span>5G</span><span>92%</span></span>
+    </div>
+  `;
+}
+
+function renderDocInner(p, compact = false) {
+  const auraLabels = { cover: 'Аура: от обложки', accent: 'Аура: от акцента', neutral: 'Аура: нейтрал' };
+  return `
+    <div class="doc-emoji">${p.emoji}</div>
+    <h1 class="doc-h1" style="${compact ? 'font-size:22px' : ''}">${p.title}</h1>
+    <div class="doc-chips">
+      <span class="chip accent">${p.cover !== 'none' ? COVERS[p.cover].name : 'Цветная бумага'}</span>
+      <span class="chip">${auraLabels[state.aura]}</span>
+      <span class="chip live">● LAN P2P</span>
+    </div>
+    <p class="doc-p">
+      Рабочий хлопковый лист <strong>L3</strong> теперь ощутимо выступает слева и справа над вжатой обложкой <strong>L1</strong> и отбрасывает тень наверх и на фон <strong>L0</strong>.
+    </p>
+    <div class="doc-h2">Чек-лист Раунда 2</div>
+    ${state.tasks.map((t, i) => `
+      <div class="chk-row ${t.done ? 'checked' : ''}" data-action="toggle-task" data-i="${i}">
+        <span class="chk-box">${t.done ? IC.check : ''}</span>
+        <span class="chk-txt">${t.text}</span>
+      </div>
+    `).join('')}
+    <div class="callout-box">
+      <span style="color:var(--c-accent);margin-top:1px">${IC.bulb}</span>
+      <span>Переключите вкладку на «Идеи и заметки» или «Трекер задач» — фоновый отлив L0 мягко подстроится под обложку, без случайных оттенков.</span>
+    </div>
+  `;
+}
+
+function renderPhoneThumbZone(conceptId) {
+  const isDark = state.theme === 'dark';
+  if (conceptId === 'b2') {
+    return `
+      <div class="phone-thumb-zone">
+        <div class="b2-island">
+          <div class="b2-well">
+            ${PAGES.map(pg => `
+              <button class="fan-chip ${pg.idx === state.activeTab ? 'active' : ''}" data-action="tab" data-idx="${pg.idx}">
+                <span class="chip-dot" style="background:${pg.dot}"></span>
+                <span>${pg.title}</span>
+              </button>
+            `).join('')}
+          </div>
+          <div class="b2-actions">
+            <button class="cap-btn" title="Меню">${IC.menu}</button>
+            <button class="cap-btn" title="Поиск">${IC.search}</button>
+            <button class="cap-btn primary" title="Создать">${IC.plus}</button>
+            <button class="cap-btn" title="Сеть P2P">${IC.wifi}<span class="p2p-badge-dot"></span></button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+  if (conceptId === 'b3') {
+    return `
+      <div class="phone-thumb-zone">
+        <div class="b1-fan">
+          ${PAGES.map(pg => `
+            <button class="fan-chip ${pg.idx === state.activeTab ? 'active' : ''}" data-action="tab" data-idx="${pg.idx}">
+              <span class="chip-dot" style="background:${pg.dot}"></span>
+              <span>${pg.title}</span>
+            </button>
+          `).join('')}
+        </div>
+        <div class="b3-split">
+          <div class="b3-left-pill">
+            <button class="cap-btn" title="Меню">${IC.menu}</button>
+            <button class="cap-btn" title="Поиск">${IC.search}</button>
+            <button class="cap-btn" title="Сеть P2P">${IC.wifi}<span class="p2p-badge-dot"></span></button>
+          </div>
+          <button class="b3-fab" title="Новая страница">${IC.plus}</button>
+        </div>
+      </div>
+    `;
+  }
+  if (conceptId === 'b4') {
+    return `
+      <div class="phone-thumb-zone">
+        <div class="b4-spines">
+          ${PAGES.map(pg => {
+            const isAct = pg.idx === state.activeTab;
+            const hasC = pg.cover !== 'none';
+            return `
+              <button class="b4-spine-chip ${isAct ? 'active' : ''} ${hasC ? '' : 'plain-spine'}" style="${hasC ? '' : `background:${isDark ? pg.spineDark : pg.spineLight}`}" data-action="tab" data-idx="${pg.idx}">
+                ${hasC ? `<div class="b4-spine-bg">${COVERS[pg.cover].svg()}<div class="b4-spine-veil"></div></div>` : ''}
+                <span class="b4-spine-txt">
+                  <span class="chip-dot" style="background:${pg.dot};box-shadow:0 0 0 1px rgba(255,255,255,0.45)"></span>
+                  <span>${pg.title}</span>
+                </span>
+              </button>
+            `;
+          }).join('')}
+        </div>
+        <div class="b4-capsule">
+          <button class="cap-btn" title="Меню">${IC.menu}</button>
+          <button class="cap-btn" title="Поиск">${IC.search}</button>
+          <button class="cap-btn primary" title="Создать">${IC.plus}</button>
+          <button class="cap-btn" title="Сеть P2P">${IC.wifi}<span class="p2p-badge-dot"></span></button>
+        </div>
+      </div>
+    `;
+  }
+  // B1: Floating Stack
+  return `
+    <div class="phone-thumb-zone">
+      <div class="b1-fan">
+        ${PAGES.map(pg => `
+          <button class="fan-chip ${pg.idx === state.activeTab ? 'active' : ''}" data-action="tab" data-idx="${pg.idx}">
+            <span class="chip-dot" style="background:${pg.dot}"></span>
+            <span>${pg.title}</span>
+          </button>
+        `).join('')}
+      </div>
+      <div class="b1-capsule">
+        <button class="cap-btn" title="Меню">${IC.menu}</button>
+        <button class="cap-btn" title="Поиск">${IC.search}</button>
+        <button class="cap-btn primary" title="Создать">${IC.plus}</button>
+        <button class="cap-btn" title="Сеть P2P">${IC.wifi}<span class="p2p-badge-dot"></span></button>
+      </div>
+    </div>
+  `;
+}
+
+function renderPhoneB5(mode = 'doc') {
+  const p = PAGES[state.activeTab];
+  const next1 = PAGES[(state.activeTab + 1) % PAGES.length];
+  const next2 = PAGES[(state.activeTab + 2) % PAGES.length];
+  const isDark = state.theme === 'dark';
+  const pageBg = isDark ? p.paperDark : p.paperLight;
+  const hasCov = p.cover !== 'none' && mode !== 'board';
+  const subLabels = ['Горные хребты · Сейчас', 'Северное сияние · 2 мин', 'Песчаные дюны · Канбан', 'Цветная бумага · Заметка'];
+
+  const renderHintArt = (pg) => pg.cover !== 'none'
+    ? COVERS[pg.cover].svg()
+    : `<div style="position:absolute;inset:0;background:${isDark ? pg.spineDark : pg.spineLight}"></div>`;
+
+  return `
+    <div class="hw-bezel phone">
+      <div class="hw-screen" style="${getAuraVars(p)}" data-concept="b5" data-theme="${state.theme}" data-aura="${state.aura}" data-accent="${state.accent}" data-glass="on" data-grain="on">
+        <div class="ambient-bg"></div>
+        ${renderStatusBar()}
+        <div class="b5-phone-stage ${state.deckOpen ? 'deck-open' : ''}" data-b5-stage="1">
+          <!-- Quiet 2-layer stack hint peeking behind active cover -->
+          <div class="b5-hint-stack" data-b5-drag="hint" title="Потяните вниз или нажмите, чтобы раскрыть другие вкладки">
+            <div class="b5-hint-edge back2">${renderHintArt(next2)}</div>
+            <div class="b5-hint-edge back1">${renderHintArt(next1)}</div>
+          </div>
+
+          <!-- Revealed Pull-Down Cover Deck (all open tabs with covers & titles) -->
+          <div class="b5-deck-layer">
+            <div class="b5-deck-hdr">
+              <span>Открытые вкладки · ${PAGES.length}</span>
+              <div class="b5-deck-hdr-actions">
+                <button class="b5-deck-chip accent" data-action="b5-toggle">${IC.plus}<span>Новая</span></button>
+                <button class="b5-deck-chip" data-action="b5-toggle">Свернуть ↑</button>
+              </div>
+            </div>
+            <div class="b5-deck-cards">
+              ${PAGES.map((pg, i) => {
+                const isAct = pg.idx === state.activeTab;
+                const pgHasCov = pg.cover !== 'none';
+                const collapsePx = -(i * 58 + 18);
+                return `
+                  <div class="b5-deck-card ${pgHasCov ? '' : 'plain-card'}" style="z-index:${i + 2};--card-collapse:${collapsePx}px;${pgHasCov ? '' : `background:${isDark ? pg.paperDark : pg.paperLight}`}" data-action="b5-pick" data-idx="${pg.idx}">
+                    ${pgHasCov ? COVERS[pg.cover].svg() : ''}
+                    <div class="b5-deck-card-scrim"></div>
+                    <div class="b5-deck-card-body">
+                      <div class="b5-deck-card-left">
+                        <div class="b5-deck-card-title">
+                          <span>${pg.emoji}</span>
+                          <span>${pg.title}</span>
+                        </div>
+                        <div class="b5-deck-card-sub">
+                          <span class="chip-dot" style="background:${pg.dot};box-shadow:0 0 0 1px rgba(255,255,255,0.45)"></span>
+                          <span>${subLabels[pg.idx]}</span>
+                        </div>
+                      </div>
+                      <div class="b5-deck-card-right">
+                        ${isAct ? `<span class="b5-active-pill">Активна</span>` : ''}
+                        <span class="b5-close-x" title="Закрыть">×</span>
+                      </div>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+
+          <!-- Active Front Assembly (Cover + Wider L3 Sheet) that glides smoothly down when pulled -->
+          <div class="b5-front-assembly" data-b5-front="1">
+            ${hasCov ? `
+              <div class="phone-cover-slot b5-cover-drag" data-b5-drag="cover" title="Потяните обложку вниз ↓">
+                ${COVERS[p.cover].svg()}
+                <div class="cover-dark-veil"></div>
+                <div class="cover-recess-shade"></div>
+                <div class="b5-pull-pill"></div>
+                <div class="phone-top-actions">
+                  <span class="phone-crumb-pill">Пространство</span>
+                  <div class="phone-top-right">
+                    <button class="phone-mini-ic is-active">${IC.star}</button>
+                    <button class="phone-mini-ic">${IC.palette}</button>
+                    <button class="phone-mini-ic">${IC.more}</button>
+                  </div>
+                </div>
+              </div>
+            ` : `
+              <div class="phone-cover-slot b5-cover-drag" data-b5-drag="cover" style="height:48px;background:${isDark ? p.spineDark : p.spineLight}" title="Потяните вниз ↓">
+                <div class="b5-pull-pill" style="background:color-mix(in srgb, var(--c-ink) 32%, transparent);box-shadow:none"></div>
+              </div>
+            `}
+
+            <div class="phone-paper" style="--page-bg:${pageBg}">
+              <div class="paper-grain"></div>
+              <div class="phone-scroll">
+                ${mode === 'board' ? `
+                  <h1 class="doc-h1" style="margin-top:4px">Трекер задач</h1>
+                  <div class="doc-chips"><span class="chip accent">Доска</span><span class="chip">Таблица</span><span class="chip">Календарь</span></div>
+                  <div class="mobile-lanes">
+                    <div class="m-lane">
+                      <div style="font-size:12px;font-weight:660;display:flex;justify-content:space-between"><span>● В работе</span><span style="color:var(--c-ink-ter)">2</span></div>
+                      <div class="m-card"><div class="m-card-t">Жест pull-down на обложке в Compose</div><div style="display:flex;justify-content:space-between"><span class="chip accent" style="height:20px;font-size:10px">Жесты</span><span style="font-size:10.5px;color:var(--c-ink-ter)">Сегодня</span></div></div>
+                    </div>
+                  </div>
+                ` : renderDocInner(p, true)}
+              </div>
+              <div class="phone-bottom-scrim"></div>
+            </div>
+          </div>
+
+          <!-- Clean single-tier One UI 9.5 bottom capsule (tabs live inside pull-down deck!) -->
+          <div class="phone-thumb-zone">
+            <div class="b1-capsule">
+              <button class="cap-btn" title="Меню">${IC.menu}</button>
+              <button class="cap-btn" title="Поиск">${IC.search}</button>
+              <button class="cap-btn primary" title="Создать">${IC.plus}</button>
+              <button class="cap-btn" title="Сеть P2P">${IC.wifi}<span class="p2p-badge-dot"></span></button>
+            </div>
+          </div>
+        </div>
+
+        ${mode === 'drawer' ? `
+          <div class="phone-drawer-overlay">
+            <div class="phone-drawer-panel">
+              <div style="display:flex;align-items:center;justify-content:space-between;padding:0 4px">
+                <div style="display:flex;align-items:center;gap:9px"><span class="tab-avatar">С</span><div><div style="font-size:13.5px;font-weight:660">Саша</div><div style="font-size:11px;color:var(--c-ink-sec)">Моё хранилище</div></div></div>
+                <button class="t-ic-btn" style="background:var(--c-accent-veil);color:var(--c-accent)">${IC.table}</button>
+              </div>
+              <div class="drawer-island">
+                <div class="drawer-sec-lbl">Страницы</div>
+                ${PAGES.map(pg => `<div class="t-row ${pg.idx === state.activeTab ? 'active' : ''}" data-action="tab" data-idx="${pg.idx}"><span class="t-ic">${pg.icon}</span><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${pg.title}</span><span class="t-dot" style="background:${pg.dot}"></span></div>`).join('')}
+              </div>
+              <div class="drawer-island">
+                <div class="drawer-sec-lbl">Атмосфера L0</div>
+                <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:2px">
+                  <button data-action="set-aura" data-v="cover" style="height:30px;border-radius:9px;font-size:11px;font-weight:600;background:${state.aura==='cover'?'var(--c-accent-veil)':'transparent'};color:${state.aura==='cover'?'var(--c-accent)':'var(--c-ink-sec)'}">Обложка</button>
+                  <button data-action="set-aura" data-v="accent" style="height:30px;border-radius:9px;font-size:11px;font-weight:600;background:${state.aura==='accent'?'var(--c-accent-veil)':'transparent'};color:${state.aura==='accent'?'var(--c-accent)':'var(--c-ink-sec)'}">Акцент</button>
+                  <button data-action="set-aura" data-v="neutral" style="height:30px;border-radius:9px;font-size:11px;font-weight:600;background:${state.aura==='neutral'?'var(--c-accent-veil)':'transparent'};color:${state.aura==='neutral'?'var(--c-accent)':'var(--c-ink-sec)'}">Нейтрал</button>
+                </div>
+              </div>
+              <div class="drawer-footer-veil">
+                <button>${IC.trash}<span>Корзина</span></button>
+                <button>${IC.palette}<span>Вид</span></button>
+                <button>${IC.gear}<span>Настр.</span></button>
+              </div>
+            </div>
+          </div>
+        ` : ''}
+
+        <div class="gesture-pill"></div>
+      </div>
+    </div>
+  `;
+}
+
+function renderPhone(conceptId, mode = 'doc') {
+  if (conceptId === 'b5') return renderPhoneB5(mode);
+  const p = PAGES[state.activeTab];
+  const nextP = PAGES[(state.activeTab + 1) % PAGES.length];
+  const isDark = state.theme === 'dark';
+  const pageBg = isDark ? p.paperDark : p.paperLight;
+  const hasCov = p.cover !== 'none' && mode !== 'board';
+
+  return `
+    <div class="hw-bezel phone">
+      <div class="hw-screen" style="${getAuraVars(p)}" data-concept="${conceptId}" data-theme="${state.theme}" data-aura="${state.aura}" data-accent="${state.accent}" data-glass="on" data-grain="on">
+        <div class="ambient-bg"></div>
+        ${renderStatusBar()}
+        <div class="phone-stage">
+          ${conceptId === 'b1' && hasCov ? `
+            <div class="phone-stack-peek" style="background:${nextP.cover !== 'none' ? COVERS[nextP.cover].topLight : (isDark ? nextP.spineDark : nextP.spineLight)}">
+              <div class="phone-stack-peek-veil"></div>
+            </div>
+          ` : ''}
+
+          ${hasCov ? `
+            <div class="phone-cover-slot">
+              ${COVERS[p.cover].svg()}
+              <div class="cover-dark-veil"></div>
+              <div class="cover-recess-shade"></div>
+              <div class="phone-top-actions">
+                <span class="phone-crumb-pill">Пространство</span>
+                <div class="phone-top-right">
+                  ${conceptId === 'b3' ? `<button class="phone-mini-ic" title="S-Pen">${IC.pen}</button>` : ''}
+                  <button class="phone-mini-ic is-active">${IC.star}</button>
+                  <button class="phone-mini-ic">${IC.palette}</button>
+                  <button class="phone-mini-ic">${IC.more}</button>
+                </div>
+              </div>
+            </div>
+          ` : ''}
+
+          <div class="phone-paper ${hasCov ? '' : 'no-cover'}" style="--page-bg:${pageBg}">
+            <div class="paper-grain"></div>
+            <div class="phone-scroll">
+              ${mode === 'board' ? `
+                <h1 class="doc-h1" style="margin-top:4px">Трекер задач</h1>
+                <div class="doc-chips"><span class="chip accent">Доска</span><span class="chip">Таблица</span><span class="chip">Календарь</span></div>
+                <div class="mobile-lanes">
+                  <div class="m-lane">
+                    <div style="font-size:12px;font-weight:660;display:flex;justify-content:space-between"><span>● В работе</span><span style="color:var(--c-ink-ter)">2</span></div>
+                    <div class="m-card"><div class="m-card-t">Выступ листа +10 dp над обложкой в Compose</div><div style="display:flex;justify-content:space-between"><span class="chip accent" style="height:20px;font-size:10px">Слои</span><span style="font-size:10.5px;color:var(--c-ink-ter)">Сегодня</span></div></div>
+                    <div class="m-card"><div class="m-card-t">Настройка «Аура фона L0» в разделе Вид</div><div style="display:flex;justify-content:space-between"><span class="chip" style="height:20px;font-size:10px">Темы</span><span style="font-size:10.5px;color:var(--c-ink-ter)">08.01</span></div></div>
+                  </div>
+                  <div class="m-lane">
+                    <div style="font-size:12px;font-weight:660;display:flex;justify-content:space-between"><span>● Готово</span><span style="color:var(--c-ink-ter)">1</span></div>
+                    <div class="m-card"><div class="m-card-t">Утвердить Windows 4A эталон</div><span class="chip live" style="height:20px;font-size:10px;width:fit-content">Готово</span></div>
+                  </div>
+                </div>
+              ` : renderDocInner(p, true)}
+            </div>
+            <div class="phone-bottom-scrim"></div>
+          </div>
+
+          ${renderPhoneThumbZone(conceptId)}
+        </div>
+
+        ${mode === 'drawer' ? `
+          <div class="phone-drawer-overlay">
+            <div class="phone-drawer-panel">
+              <div style="display:flex;align-items:center;justify-content:space-between;padding:0 4px">
+                <div style="display:flex;align-items:center;gap:9px"><span class="tab-avatar">С</span><div><div style="font-size:13.5px;font-weight:660">Саша</div><div style="font-size:11px;color:var(--c-ink-sec)">Моё хранилище</div></div></div>
+                <button class="t-ic-btn" style="background:var(--c-accent-veil);color:var(--c-accent)">${IC.table}</button>
+              </div>
+              <div class="drawer-island">
+                <div class="drawer-sec-lbl">Страницы</div>
+                ${PAGES.map(pg => `<div class="t-row ${pg.idx === state.activeTab ? 'active' : ''}" data-action="tab" data-idx="${pg.idx}"><span class="t-ic">${pg.icon}</span><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${pg.title}</span><span class="t-dot" style="background:${pg.dot}"></span></div>`).join('')}
+              </div>
+              <div class="drawer-island">
+                <div class="drawer-sec-lbl">Атмосфера L0</div>
+                <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:2px">
+                  <button data-action="set-aura" data-v="cover" style="height:30px;border-radius:9px;font-size:11px;font-weight:600;background:${state.aura==='cover'?'var(--c-accent-veil)':'transparent'};color:${state.aura==='cover'?'var(--c-accent)':'var(--c-ink-sec)'}">Обложка</button>
+                  <button data-action="set-aura" data-v="accent" style="height:30px;border-radius:9px;font-size:11px;font-weight:600;background:${state.aura==='accent'?'var(--c-accent-veil)':'transparent'};color:${state.aura==='accent'?'var(--c-accent)':'var(--c-ink-sec)'}">Акцент</button>
+                  <button data-action="set-aura" data-v="neutral" style="height:30px;border-radius:9px;font-size:11px;font-weight:600;background:${state.aura==='neutral'?'var(--c-accent-veil)':'transparent'};color:${state.aura==='neutral'?'var(--c-accent)':'var(--c-ink-sec)'}">Нейтрал</button>
+                </div>
+              </div>
+              <div class="drawer-footer-veil">
+                <button>${IC.trash}<span>Корзина</span></button>
+                <button>${IC.palette}<span>Вид</span></button>
+                <button>${IC.gear}<span>Настр.</span></button>
+              </div>
+            </div>
+          </div>
+        ` : ''}
+
+        <div class="gesture-pill"></div>
+      </div>
+    </div>
+  `;
+}
+
+function renderTabletOrFold(conceptId, formFactor) {
+  const p = PAGES[state.activeTab];
+  const isDark = state.theme === 'dark';
+  const pageBg = isDark ? p.paperDark : p.paperLight;
+  const hasCov = p.cover !== 'none';
+  const useRail = formFactor !== 'tab-land' || state.tabletCompact;
+  const filletColor = hasCov ? (isDark ? blendDark(COVERS[p.cover].topLight, 0.30) : COVERS[p.cover].topLight) : pageBg;
+
+  return `
+    <div class="hw-bezel ${formFactor}">
+      <div class="hw-screen" style="${getAuraVars(p)}" data-concept="${conceptId}" data-theme="${state.theme}" data-aura="${state.aura}" data-accent="${state.accent}" data-glass="on" data-grain="on">
+        <div class="ambient-bg"></div>
+        ${renderStatusBar()}
+        <div class="tab-shell">
+          ${useRail ? `
+            <aside class="tab-rail">
+              <div class="rail-grp">
+                <button class="rail-btn" data-action="toggle-rail" title="Развернуть">${IC.sidebar}</button>
+                <button class="rail-btn" title="Поиск">${IC.search}</button>
+                <button class="tab-add-btn" style="width:40px;height:38px" title="Создать">${IC.plus}</button>
+              </div>
+              <div class="rail-pages">
+                ${PAGES.map(pg => `<button class="rail-btn ${pg.idx === state.activeTab ? 'active' : ''}" data-action="tab" data-idx="${pg.idx}" title="${pg.title}">${pg.icon}<span style="position:absolute;right:5px;bottom:5px;width:5px;height:5px;border-radius:50%;background:${pg.dot}"></span></button>`).join('')}
+              </div>
+              <div class="rail-grp" style="margin-top:auto">
+                <div class="rail-bottom-veil">
+                  <button class="t-ic-btn" title="Шаблоны">${IC.templates}</button>
+                  <button class="t-ic-btn" title="Корзина">${IC.trash}</button>
+                  <button class="t-ic-btn" title="Сеть P2P">${IC.wifi}</button>
+                  <button class="t-ic-btn" title="Настройки">${IC.gear}</button>
+                </div>
+                <span class="tab-avatar" style="width:27px;height:27px;font-size:11px;margin-top:2px">С</span>
+              </div>
+            </aside>
+          ` : `
+            <aside class="tab-sidebar">
+              <div class="tab-sb-top">
+                <button class="ws-pill"><span class="ws-badge">${IC.folder}</span><span>Пространство</span></button>
+                <button class="t-ic-btn" data-action="toggle-rail" title="Свернуть в рейку">${IC.sidebar}</button>
+              </div>
+              <div class="tab-search-row">
+                <div class="tab-search-well">${IC.search}<span>Поиск</span></div>
+                <button class="tab-add-btn" title="Новая страница">${IC.plus}</button>
+              </div>
+              <div class="tab-tree-wrap">
+                <div class="tab-tree">
+                  ${PAGES.map(pg => `<div class="t-row ${pg.idx === state.activeTab ? 'active' : ''}" data-action="tab" data-idx="${pg.idx}"><span class="t-ic">${pg.icon}</span><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${pg.title}</span><span class="t-dot" style="background:${pg.dot}"></span></div>`).join('')}
+                </div>
+              </div>
+              <div class="tab-sb-footer">
+                <div style="display:flex;align-items:center;gap:8px;padding-left:2px"><span class="tab-avatar">С</span><span style="font-size:12.8px;font-weight:580">Саша</span></div>
+                <div class="tab-util-veil">
+                  <button class="t-ic-btn" title="Шаблоны">${IC.templates}</button>
+                  <button class="t-ic-btn" title="Корзина">${IC.trash}</button>
+                  <button class="t-ic-btn" title="Сеть P2P">${IC.wifi}</button>
+                  <button class="t-ic-btn" title="Настройки">${IC.gear}</button>
+                </div>
+              </div>
+            </aside>
+          `}
+
+          <div class="tab-work ${state.activeTab === 0 ? 'tab0-active' : ''}">
+            <div class="tab-strip">
+              ${PAGES.map(pg => {
+                const isAct = pg.idx === state.activeTab;
+                if (isAct) {
+                  return `
+                    <div class="t-tab active ${hasCov ? '' : 'plain-tab'}" style="${hasCov ? '' : `background:${pageBg}`}" data-action="tab" data-idx="${pg.idx}">
+                      ${pg.idx > 0 ? fillet('left', filletColor) : ''}
+                      <div class="t-tab-clip">${hasCov ? `${COVERS[p.cover].svg()}<div class="cover-dark-veil"></div>` : ''}</div>
+                      <span class="t-tab-ic">${pg.icon}</span>
+                      <span class="t-tab-lbl">${pg.title}</span>
+                      ${fillet('right', filletColor)}
+                    </div>
+                  `;
+                }
+                const rc = pg.cover !== 'none';
+                return `
+                  <div class="t-tab" style="${rc ? '' : `background:${isDark ? pg.spineDark : pg.spineLight}`}" data-action="tab" data-idx="${pg.idx}">
+                    ${rc ? `<div class="t-tab-rear-bg">${COVERS[pg.cover].svg()}<div class="t-tab-rear-veil"></div></div>` : ''}
+                    <span class="t-tab-ic">${pg.icon}</span>
+                    <span class="t-tab-lbl">${pg.title}</span>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+
+            ${hasCov ? `
+              <div class="tab-cover">
+                ${COVERS[p.cover].svg()}
+                <div class="cover-dark-veil"></div>
+                <div class="cover-recess-shade"></div>
+                <div class="phone-top-actions" style="justify-content:flex-end">
+                  <div class="phone-top-right">
+                    ${conceptId === 'b3' ? `<button class="phone-mini-ic" title="S-Pen">${IC.pen}</button>` : ''}
+                    <button class="phone-mini-ic is-active">${IC.star}</button>
+                    <button class="phone-mini-ic">${IC.palette}</button>
+                    <button class="phone-mini-ic">${IC.more}</button>
+                  </div>
+                </div>
+              </div>
+            ` : ''}
+
+            <div class="tab-paper ${hasCov ? '' : 'no-cover'}" style="--page-bg:${pageBg}">
+              <div class="paper-grain"></div>
+              <div class="tab-scroll">${renderDocInner(p, false)}</div>
+            </div>
+          </div>
+        </div>
+        <div class="gesture-pill"></div>
+      </div>
+    </div>
+  `;
+}
+
+function renderAll() {
+  document.querySelectorAll('#viewSwitch .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.view === state.view));
+  document.querySelectorAll('#themeSwitch .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.theme === state.theme));
+  document.querySelectorAll('#auraSwitch .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.aura === state.aura));
+  document.querySelectorAll('#conceptSwitch .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.concept === state.concept));
+  document.querySelectorAll('#accentSwitch .accent-swatch').forEach(b => b.classList.toggle('active', b.dataset.accent === state.accent));
+
+  const brief = document.getElementById('conceptBrief');
+  const c = CONCEPTS[state.concept];
+  if (state.view === 'compare') {
+    brief.innerHTML = `
+      <div>
+        <div class="brief-title">Сравнение Раунда 2 (B1–B5) <span class="brief-tag">Выступ L3 + Аура L0 + Шторка B5</span></div>
+        <p class="brief-desc">В B1–B4 вкладки живут внизу под большим пальцем (развитие A2), а в новом B5 «Шторка-Картотека» вкладки спрятаны за обложкой с тихим 2-слойным намёком и вытягиваются вниз живой 3D-стопкой обложек!</p>
+      </div>
+      <div class="brief-traits">
+        <div class="trait-item"><span class="trait-bullet"></span><span><strong>B1 · Парящая Стопка:</strong> край задней карточки + классический A2</span></div>
+        <div class="trait-item"><span class="trait-bullet"></span><span><strong>B2 · Единый Док-Колодец:</strong> 2-этажный стеклянный остров One UI</span></div>
+        <div class="trait-item"><span class="trait-bullet"></span><span><strong>B3 · Каскадный Рельеф:</strong> веер A2 + отдельный FAB + S-Pen</span></div>
+        <div class="trait-item"><span class="trait-bullet"></span><span><strong>B4 / B5:</strong> мини-корешки внизу (B4) vs вытяжная шторка обложек сверху (B5 ↓)</span></div>
+      </div>
+    `;
+  } else {
+    brief.innerHTML = `
+      <div>
+        <div class="brief-title">${c.num} · ${c.name} <span class="brief-tag">${c.tag}</span></div>
+        <p class="brief-desc">${c.desc}</p>
+      </div>
+      <div class="brief-traits">${c.traits.map(t => `<div class="trait-item"><span class="trait-bullet"></span><span>${t}</span></div>`).join('')}</div>
+    `;
+  }
+
+  const root = document.getElementById('stageRoot');
+  if (state.view === 'pair') {
+    root.innerHTML = `
+      <div class="device-stage">
+        <div class="device-col">
+          <div class="device-caption">
+            <strong>Телефон 20:9</strong>
+            ${state.concept === 'b5'
+              ? `<button class="b5-demo-btn" data-action="b5-toggle">${state.deckOpen ? 'Сложить картотеку ↑' : 'Потянуть обложку ↓'}</button>`
+              : `· Край 4 dp, лист L3 шире обложки L1 на +10–12 dp`}
+          </div>
+          ${renderPhone(state.concept, 'doc')}
+        </div>
+        <div class="device-col">
+          <div class="device-caption"><strong>Планшет 16:10 / DeX</strong> · Монолитный корешок (0 px шва) + выступ листа L3</div>
+          ${renderTabletOrFold(state.concept, 'tab-land')}
+        </div>
+      </div>
+    `;
+  } else if (state.view === 'fold') {
+    root.innerHTML = `
+      <div class="device-stage">
+        <div class="device-col">
+          <div class="device-caption"><strong>Складной 1:1 (Galaxy Z Fold)</strong> · Авто-рейка 54 dp + бесшовный корешок</div>
+          ${renderTabletOrFold(state.concept, 'fold')}
+        </div>
+        <div class="device-col">
+          <div class="device-caption"><strong>Планшет Портрет 3:4</strong> · Рейка пространственной памяти + глубокие слои</div>
+          ${renderTabletOrFold(state.concept, 'tab-port')}
+        </div>
+      </div>
+    `;
+  } else if (state.view === 'phone-deep') {
+    root.innerHTML = `
+      <div class="device-stage">
+        <div class="device-col">
+          <div class="device-caption"><strong>Дровер с контролем «Ауры L0»</strong> · Ноль дублей с нижним меню</div>
+          ${renderPhone(state.concept, 'drawer')}
+        </div>
+        <div class="device-col">
+          <div class="device-caption"><strong>Канбан-доска на телефоне</strong> · Тот же выступающий лист + нижний док</div>
+          ${renderPhone(state.concept, 'board')}
+        </div>
+      </div>
+    `;
+  } else {
+    root.innerHTML = `
+      <div class="compare-grid">
+        ${Object.values(CONCEPTS).map(co => `
+          <div class="compare-card">
+            <div class="compare-hdr">
+              <span class="compare-name">${co.num} · ${co.name} <span style="font-weight:400;color:var(--studio-muted);font-size:12px">— ${co.tag}</span></span>
+              <div style="display:flex;gap:6px;align-items:center">
+                ${co.id === 'b5' ? `<button class="b5-demo-btn" data-action="b5-toggle">${state.deckOpen ? 'Сложить ↑' : 'Потянуть ↓'}</button>` : ''}
+                <button class="pick-btn" data-action="zoom" data-id="${co.id}">Открыть с планшетом</button>
+              </div>
+            </div>
+            <div style="display:flex;justify-content:center">${renderPhone(co.id, 'doc')}</div>
+          </div>
+        `).join('')}
+      </div>
+    `;
+  }
+  bindB5Drag();
+}
+
+function syncB5Deck(open) {
+  state.deckOpen = open;
+  document.querySelectorAll('[data-b5-stage]').forEach(st => {
+    st.classList.remove('dragging');
+    st.style.removeProperty('--pull');
+    st.classList.toggle('deck-open', open);
+  });
+  document.querySelectorAll('.b5-demo-btn').forEach(btn => {
+    const isShort = btn.closest('.compare-card') !== null;
+    btn.textContent = open
+      ? (isShort ? 'Сложить ↑' : 'Сложить картотеку ↑')
+      : (isShort ? 'Потянуть ↓' : 'Потянуть обложку ↓');
+  });
+}
+
+/* Live 60fps interactive pointer drag for B5 Pull-Down Cover Deck */
+function bindB5Drag() {
+  document.querySelectorAll('[data-b5-stage]').forEach(stage => {
+    const startDrag = (e, mode) => {
+      if (e.target.closest('button')) return;
+      const startY = e.clientY;
+      const initiallyOpen = stage.classList.contains('deck-open');
+      let moved = false;
+      let lastPull = initiallyOpen ? 1 : 0;
+
+      const onMove = ev => {
+        const dy = ev.clientY - startY;
+        if (!moved && Math.abs(dy) > 5) {
+          moved = true;
+          stage.classList.add('dragging');
+        }
+        if (!moved) return;
+        const raw = initiallyOpen ? 1 + (dy / 200) : (dy / 190);
+        lastPull = Math.max(0, Math.min(1.06, raw));
+        stage.style.setProperty('--pull', lastPull.toFixed(4));
+      };
+
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+
+        if (!moved) {
+          stage.classList.remove('dragging');
+          stage.style.removeProperty('--pull');
+          if (mode === 'hint' || (mode === 'front' && initiallyOpen)) {
+            syncB5Deck(!initiallyOpen);
+          }
+          return;
+        }
+        const nextOpen = initiallyOpen ? lastPull > 0.72 : lastPull > 0.26;
+        syncB5Deck(nextOpen);
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+    };
+
+    stage.querySelectorAll('[data-b5-drag]').forEach(el => {
+      el.addEventListener('pointerdown', e => startDrag(e, el.dataset.b5Drag));
+    });
+    const front = stage.querySelector('[data-b5-front]');
+    if (front) {
+      front.addEventListener('pointerdown', e => {
+        if (stage.classList.contains('deck-open')) startDrag(e, 'front');
+      });
+    }
+  });
+}
+
+document.getElementById('viewSwitch').addEventListener('click', e => { const b = e.target.closest('.seg-btn'); if (!b) return; state.view = b.dataset.view; renderAll(); });
+document.getElementById('themeSwitch').addEventListener('click', e => { const b = e.target.closest('.seg-btn'); if (!b) return; state.theme = b.dataset.theme; renderAll(); });
+document.getElementById('auraSwitch').addEventListener('click', e => { const b = e.target.closest('.seg-btn'); if (!b) return; state.aura = b.dataset.aura; renderAll(); });
+document.getElementById('conceptSwitch').addEventListener('click', e => { const b = e.target.closest('.seg-btn'); if (!b) return; state.concept = b.dataset.concept; if (state.view === 'compare') state.view = 'pair'; renderAll(); });
+document.getElementById('accentSwitch').addEventListener('click', e => { const b = e.target.closest('.accent-swatch'); if (!b) return; state.accent = b.dataset.accent; renderAll(); });
+
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-action]');
+  if (!el) return;
+  const act = el.dataset.action;
+  if (act === 'tab') { state.activeTab = Number(el.dataset.idx); renderAll(); }
+  else if (act === 'b5-toggle') { syncB5Deck(!state.deckOpen); }
+  else if (act === 'b5-pick') {
+    state.activeTab = Number(el.dataset.idx);
+    state.deckOpen = true;
+    renderAll();
+    requestAnimationFrame(() => requestAnimationFrame(() => syncB5Deck(false)));
+  }
+  else if (act === 'toggle-rail') { state.tabletCompact = !state.tabletCompact; renderAll(); }
+  else if (act === 'toggle-task') { const i = Number(el.dataset.i); state.tasks[i].done = !state.tasks[i].done; renderAll(); }
+  else if (act === 'set-aura') { state.aura = el.dataset.v; renderAll(); }
+  else if (act === 'zoom') { state.concept = el.dataset.id; state.view = 'pair'; renderAll(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+});
+
+/* URL query support */
+(function applyQuery() {
+  const q = new URLSearchParams(location.search);
+  if (q.get('concept') && CONCEPTS[q.get('concept')]) state.concept = q.get('concept');
+  if (q.get('view')) state.view = q.get('view');
+  if (q.get('theme') === 'dark' || q.get('theme') === 'light') state.theme = q.get('theme');
+  if (q.get('aura') && ['cover','accent','neutral'].includes(q.get('aura'))) state.aura = q.get('aura');
+  if (q.get('accent') && ACCENT_AURAS[q.get('accent')]) state.accent = q.get('accent');
+  if (q.get('tab')) state.activeTab = Math.max(0, Math.min(PAGES.length - 1, Number(q.get('tab')) || 0));
+  if (q.get('deck') === 'open') state.deckOpen = true;
+})();
+
+renderAll();
+</script>
+</body>
+</html>
