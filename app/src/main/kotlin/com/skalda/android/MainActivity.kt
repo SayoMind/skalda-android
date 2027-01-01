@@ -219,6 +219,28 @@ class MainActivity : ComponentActivity() {
                 type = BlockType.PARAGRAPH,
                 content = listOf(RichTextSpan(startupCtx.getString(DsR.string.starter_intro_paragraph)))
             )
+            initialDb.insertBlock(
+                pageId = ideas.id,
+                type = BlockType.HEADING_2,
+                content = listOf(RichTextSpan(startupCtx.getString(DsR.string.starter_heading_tasks)))
+            )
+            initialDb.insertBlock(
+                pageId = ideas.id,
+                type = BlockType.TODO,
+                content = listOf(RichTextSpan(startupCtx.getString(DsR.string.starter_todo_slash))),
+                propsJson = """{"checked":true}"""
+            )
+            initialDb.insertBlock(
+                pageId = ideas.id,
+                type = BlockType.TODO,
+                content = listOf(RichTextSpan(startupCtx.getString(DsR.string.starter_todo_p2p))),
+                propsJson = """{"checked":false}"""
+            )
+            initialDb.insertBlock(
+                pageId = ideas.id,
+                type = BlockType.CALLOUT,
+                content = listOf(RichTextSpan(startupCtx.getString(DsR.string.starter_callout_welcome)))
+            )
 
             val tasks = initialDb.createPage(
                 title = startupCtx.getString(DsR.string.starter_page_tasks),
@@ -2365,7 +2387,7 @@ class MainActivity : ComponentActivity() {
                                                         .weight(1f)
                                                         .height(46.dp)
                                                         .b5SpringPress(menuInt, pressedScale = 0.88f)
-                                                        .clip(RoundedCornerShape(18.dp))
+                                                        .clip(RoundedCornerShape(21.dp))
                                                         .clickable(interactionSource = menuInt, indication = null) {
                                                             scope.launch { drawerState.open() }
                                                         },
@@ -2374,7 +2396,8 @@ class MainActivity : ComponentActivity() {
                                                     Icon(
                                                         Icons.Outlined.Menu,
                                                         contentDescription = stringResource(DsR.string.nav_workspace),
-                                                        tint = palette.inkPrimary
+                                                        tint = palette.inkPrimary,
+                                                        modifier = Modifier.size(21.dp)
                                                     )
                                                 }
                                                 // 2. Search (`🔍`)
@@ -2384,7 +2407,7 @@ class MainActivity : ComponentActivity() {
                                                         .weight(1f)
                                                         .height(46.dp)
                                                         .b5SpringPress(searchInt, pressedScale = 0.88f)
-                                                        .clip(RoundedCornerShape(18.dp))
+                                                        .clip(RoundedCornerShape(21.dp))
                                                         .clickable(interactionSource = searchInt, indication = null) {
                                                             destination = MainDestination.SEARCH
                                                         },
@@ -2393,16 +2416,24 @@ class MainActivity : ComponentActivity() {
                                                     Icon(
                                                         Icons.Outlined.Search,
                                                         contentDescription = stringResource(DsR.string.nav_search),
-                                                        tint = palette.inkPrimary
+                                                        tint = palette.inkPrimary,
+                                                        modifier = Modifier.size(21.dp)
                                                     )
                                                 }
-                                                // 3. Create (`+`: wide rounded accent pill matching canonical B5)
+                                                // 3. Create (`+`: wide rounded accent pill with canonical colored glow + top sheen)
                                                 val createInt = remember { MutableInteractionSource() }
-                                                Box(modifier = Modifier.weight(1.15f).height(46.dp)) {
+                                                Box(modifier = Modifier.weight(1.12f).height(46.dp)) {
                                                     Box(
                                                         modifier = Modifier
                                                             .fillMaxSize()
                                                             .b5SpringPress(createInt, pressedScale = 0.91f)
+                                                            .skaldaColoredGlow(
+                                                                glowColor = palette.accentFill,
+                                                                cornerRadius = 21.dp,
+                                                                offsetY = 5.dp,
+                                                                blurRadius = 15.dp,
+                                                                alpha = 0.42f
+                                                            )
                                                             .clip(RoundedCornerShape(21.dp))
                                                             .background(palette.accentFill)
                                                             .combinedClickable(
@@ -2419,7 +2450,8 @@ class MainActivity : ComponentActivity() {
                                                         Icon(
                                                             Icons.Outlined.Add,
                                                             contentDescription = stringResource(DsR.string.action_new_page),
-                                                            tint = palette.onAccentFill
+                                                            tint = palette.onAccentFill,
+                                                            modifier = Modifier.size(22.dp)
                                                         )
                                                     }
                                                     QuickCreateDropdownMenu(
@@ -2439,14 +2471,14 @@ class MainActivity : ComponentActivity() {
                                                         }
                                                     )
                                                 }
-                                                // 4. Nearby / P2P
+                                                // 4. Nearby / P2P (with subtle live ready dot when P2P node is running)
                                                 val p2pInt = remember { MutableInteractionSource() }
                                                 Box(
                                                     modifier = Modifier
                                                         .weight(1f)
                                                         .height(46.dp)
                                                         .b5SpringPress(p2pInt, pressedScale = 0.88f)
-                                                        .clip(RoundedCornerShape(18.dp))
+                                                        .clip(RoundedCornerShape(21.dp))
                                                         .clickable(interactionSource = p2pInt, indication = null) {
                                                             destination = MainDestination.P2P
                                                         },
@@ -2455,9 +2487,10 @@ class MainActivity : ComponentActivity() {
                                                     Icon(
                                                         Icons.Outlined.WifiTethering,
                                                         contentDescription = stringResource(DsR.string.nav_p2p),
-                                                        tint = if (hasActiveP2P) palette.accentText else palette.inkPrimary
+                                                        tint = if (hasActiveP2P) palette.accentText else palette.inkPrimary,
+                                                        modifier = Modifier.size(21.dp)
                                                     )
-                                                    if (hasActiveP2P) {
+                                                    if (hasActiveP2P || coordinator.isRunning) {
                                                         P2PActiveStatusDot(cutoutColor = barCutoutColor)
                                                     }
                                                 }

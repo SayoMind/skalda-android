@@ -229,7 +229,15 @@ fun PageEditorScreen(
         PageColors.adapt(page.background, isDark) ?: PageColors.defaultPalette(isDark)
     }
     val effectiveSheetRgb = pagePalette.background
-    val sheetBgColor = Color(effectiveSheetRgb.toComposeInt())
+    val baseSheetColor = Color(effectiveSheetRgb.toComposeInt())
+    val activeCoverTopColor = remember(page.cover) {
+        ConceptACovers.resolveOrFallback(page.cover)?.top?.let { Color(it.toComposeInt()) }
+    }
+    val sheetBgColor = if (page.background.isNullOrBlank() && activeCoverTopColor != null && !palette.disableTransparency && auraMode == AuraMode.COVER) {
+        androidx.compose.ui.graphics.lerp(baseSheetColor, activeCoverTopColor, if (isDark) 0.08f else 0.025f)
+    } else {
+        baseSheetColor
+    }
     val inkColor = Color(pagePalette.text.toComposeInt())
     val secondaryInkColor = Color(pagePalette.secondaryText.toComposeInt())
     val pageElevatedCardColor = Color(pagePalette.elevatedCard.toComposeInt())
@@ -2561,15 +2569,16 @@ private fun BlockRowItem(
                             }
                         }
                         BlockType.CALLOUT -> {
-                            // Canonical B5 borderless callout: soft accent veil + 3dp left accent bar, ZERO perimeter border!
-                            val calloutBg = pageAccentColor.copy(alpha = if (palette.isDark) 0.10f else 0.08f)
+                            // Canonical B5 callout: translucent accent wash over paper + 3dp left accent bar + hairline tint rim
+                            val calloutShape = RoundedCornerShape(14.dp)
+                            val calloutBg = pageAccentColor.copy(alpha = if (palette.isDark) 0.11f else 0.09f)
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
                                     .padding(vertical = 5.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(pageElevatedCardColor.copy(alpha = 0.72f))
+                                    .clip(calloutShape)
                                     .background(calloutBg)
+                                    .border(0.75.dp, pageAccentColor.copy(alpha = if (palette.isDark) 0.16f else 0.12f), calloutShape)
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -2605,8 +2614,8 @@ private fun BlockRowItem(
                                             textStyle = TextStyle(
                                                 color = inkColor,
                                                 fontFamily = fontFamily,
-                                                fontSize = 14.sp,
-                                                lineHeight = 20.5.sp
+                                                fontSize = 13.5.sp,
+                                                lineHeight = 20.sp
                                             ),
                                             cursorBrush = SolidColor(pageAccentColor),
                                             modifier = Modifier
@@ -2626,12 +2635,12 @@ private fun BlockRowItem(
                                 label = "todoFill"
                             )
                             val boxBorder by animateColorAsState(
-                                targetValue = if (checked) pageAccentColor else inkColor.copy(alpha = 0.28f),
+                                targetValue = if (checked) pageAccentColor else inkColor.copy(alpha = 0.26f),
                                 animationSpec = tween(180),
                                 label = "todoBorder"
                             )
                             val checkScale by animateFloatAsState(
-                                targetValue = if (checked) 1f else 0.94f,
+                                targetValue = if (checked) 1.04f else 0.96f,
                                 animationSpec = spring(dampingRatio = 0.55f, stiffness = 500f),
                                 label = "todoScale"
                             )
@@ -2650,12 +2659,21 @@ private fun BlockRowItem(
                                 Box(
                                     modifier = Modifier
                                         .padding(top = 1.dp)
-                                        .size(20.dp)
+                                        .size(19.dp)
                                         .graphicsLayer {
                                             scaleX = checkScale
                                             scaleY = checkScale
                                         }
                                         .b5SpringPress(checkInt, pressedScale = 0.85f)
+                                        .then(
+                                            if (checked) Modifier.skaldaColoredGlow(
+                                                glowColor = pageAccentColor,
+                                                cornerRadius = 6.dp,
+                                                offsetY = 3.dp,
+                                                blurRadius = 8.dp,
+                                                alpha = 0.36f
+                                            ) else Modifier
+                                        )
                                         .clip(RoundedCornerShape(6.dp))
                                         .background(boxFill)
                                         .border(1.4.dp, boxBorder, RoundedCornerShape(6.dp))
@@ -2674,7 +2692,7 @@ private fun BlockRowItem(
                                             imageVector = Icons.Rounded.Check,
                                             contentDescription = null,
                                             tint = onPageAccentColor,
-                                            modifier = Modifier.size(13.5.dp)
+                                            modifier = Modifier.size(13.dp)
                                         )
                                     }
                                 }
@@ -2686,8 +2704,8 @@ private fun BlockRowItem(
                                         color = textInk,
                                         textDecoration = if (checked) TextDecoration.LineThrough else TextDecoration.None,
                                         fontFamily = fontFamily,
-                                        fontSize = 14.5.sp,
-                                        lineHeight = 20.5.sp
+                                        fontSize = 14.sp,
+                                        lineHeight = 20.sp
                                     ),
                                     cursorBrush = SolidColor(pageAccentColor),
                                     modifier = Modifier

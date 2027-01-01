@@ -16,7 +16,9 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -325,7 +327,7 @@ fun B5PullDownCoverDeck(
                     .fillMaxWidth()
                     .height(22.dp)
                     .align(Alignment.TopCenter)
-                    .padding(top = 2.dp)
+                    .padding(top = 4.dp)
                     .graphicsLayer {
                         alpha = (1f - p * 1.45f).coerceIn(0f, 1f)
                         translationY = p * with(density) { 10.dp.toPx() }
@@ -347,9 +349,18 @@ fun B5PullDownCoverDeck(
                             .fillMaxWidth()
                             .padding(horizontal = coverInset + 22.dp)
                             .height(10.dp)
-                            .alpha(0.72f)
+                            .alpha(0.76f)
                             .clip(RoundedCornerShape(topStart = 9.dp, topEnd = 9.dp))
                             .background(Brush.verticalGradient(listOf(next2.topColor, next2.bottomColor)))
+                            .drawWithContent {
+                                drawContent()
+                                drawLine(
+                                    color = warmWhite.copy(alpha = 0.22f),
+                                    start = Offset(0f, 0.8f),
+                                    end = Offset(size.width, 0.8f),
+                                    strokeWidth = 1.dp.toPx()
+                                )
+                            }
                     ) {
                         if (bmp2 != null) {
                             Image(bmp2.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -360,7 +371,7 @@ fun B5PullDownCoverDeck(
                                 .background(
                                     Brush.verticalGradient(
                                         listOf(
-                                            warmWhite.copy(alpha = 0.08f),
+                                            warmWhite.copy(alpha = 0.10f),
                                             scrimBlack.copy(alpha = if (palette.isDark) 0.44f else 0.16f)
                                         )
                                     )
@@ -377,9 +388,18 @@ fun B5PullDownCoverDeck(
                             .fillMaxWidth()
                             .padding(horizontal = coverInset + 10.dp)
                             .height(12.dp)
-                            .alpha(0.94f)
+                            .alpha(0.95f)
                             .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
                             .background(Brush.verticalGradient(listOf(next1.topColor, next1.bottomColor)))
+                            .drawWithContent {
+                                drawContent()
+                                drawLine(
+                                    color = warmWhite.copy(alpha = 0.28f),
+                                    start = Offset(0f, 0.8f),
+                                    end = Offset(size.width, 0.8f),
+                                    strokeWidth = 1.dp.toPx()
+                                )
+                            }
                     ) {
                         if (bmp1 != null) {
                             Image(bmp1.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -390,7 +410,7 @@ fun B5PullDownCoverDeck(
                                 .background(
                                     Brush.verticalGradient(
                                         listOf(
-                                            warmWhite.copy(alpha = 0.10f),
+                                            warmWhite.copy(alpha = 0.12f),
                                             scrimBlack.copy(alpha = if (palette.isDark) 0.34f else 0.12f)
                                         )
                                     )
@@ -680,14 +700,16 @@ fun B5PullDownCoverDeck(
             val sheetTopPadding = coverHeight - 20.dp
 
             // Full 138dp recessed L1 cover (inset EXACTLY 5dp from left & right!)
+            val coverShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
                     .padding(horizontal = coverInset)
                     .height(coverHeight)
-                    .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+                    .clip(coverShape)
                     .background(Brush.verticalGradient(listOf(activeTopCol, activeBotCol)))
+                    .border(0.75.dp, warmWhite.copy(alpha = if (palette.isDark) 0.15f else 0.34f), coverShape)
                     .pointerInput(deckOpen) {
                         detectVerticalDragGestures(
                             onVerticalDrag = { _, dragAmount -> handleDragDelta(dragAmount) },
@@ -704,16 +726,16 @@ fun B5PullDownCoverDeck(
                         modifier = Modifier.fillMaxSize()
                     )
                 }
-                // Subtle inner recess shade so L1 sits behind L3
+                // Subtle inner recess shade so L1 sits physically behind L3
                 if (hasActiveCover) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(
                                 Brush.verticalGradient(
-                                    0f to scrimBlack.copy(alpha = 0.08f),
-                                    0.64f to Color.Transparent,
-                                    1f to scrimBlack.copy(alpha = 0.30f)
+                                    0f to scrimBlack.copy(alpha = 0.10f),
+                                    0.60f to Color.Transparent,
+                                    1f to scrimBlack.copy(alpha = 0.38f)
                                 )
                             )
                     )
@@ -745,6 +767,7 @@ fun B5PullDownCoverDeck(
                                 .height(29.dp)
                                 .clip(CircleShape)
                                 .background(scrimBlack.copy(alpha = 0.36f))
+                                .border(0.75.dp, warmWhite.copy(alpha = 0.14f), CircleShape)
                                 .padding(horizontal = 11.dp),
                             contentAlignment = Alignment.Center
                         ) {
@@ -767,26 +790,13 @@ fun B5PullDownCoverDeck(
                                 .skaldaAmbientShadow(
                                     isDark = palette.isDark,
                                     cornerRadius = 17.dp,
-                                    offsetY = 3.dp,
-                                    blurRadius = 10.dp,
+                                    offsetY = 4.dp,
+                                    blurRadius = 12.dp,
                                     horizontalInset = 1.dp
                                 )
                                 .clip(CircleShape)
                                 .background(pillBg)
-                                .drawWithContent {
-                                    drawContent()
-                                    drawLine(
-                                        brush = Brush.horizontalGradient(
-                                            0f to Color.Transparent,
-                                            0.2f to warmWhite.copy(alpha = if (palette.isDark) 0.16f else 0.85f),
-                                            0.8f to warmWhite.copy(alpha = if (palette.isDark) 0.16f else 0.85f),
-                                            1f to Color.Transparent
-                                        ),
-                                        start = Offset(0f, 1f),
-                                        end = Offset(size.width, 1f),
-                                        strokeWidth = 1.dp.toPx()
-                                    )
-                                }
+                                .border(0.75.dp, warmWhite.copy(alpha = if (palette.isDark) 0.16f else 0.72f), CircleShape)
                                 .padding(3.dp),
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -851,7 +861,18 @@ fun B5PullDownCoverDeck(
             }
 
             // Elevated L3 Cotton Paper Sheet — OVERHANGS cover by EXACTLY 5dp on left & right,
-            // spans cleanly to bottom edge (ZERO gap!), casts upward shadow + 1dp top specular rim!
+            // spans cleanly to bottom edge (ZERO gap!), casts deep upward shadow + 0.75dp glass rim!
+            val targetSheetBg = if (hasActiveCover && !palette.disableTransparency) {
+                lerp(palette.sheetSurface, activeTopCol, if (palette.isDark) 0.08f else 0.025f)
+            } else {
+                palette.sheetSurface
+            }
+            val animatedSheetBg by animateColorAsState(targetSheetBg, tween(380), label = "b5SheetBg")
+            val sheetPerimeterRim = if (palette.isDark) {
+                warmWhite.copy(alpha = 0.09f)
+            } else {
+                scrimBlack.copy(alpha = 0.05f)
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -862,7 +883,8 @@ fun B5PullDownCoverDeck(
                         cornerRadius = TabletIndexCardGeometry.phoneSheetCornerRadius
                     )
                     .clip(sheetShape)
-                    .background(palette.sheetSurface)
+                    .background(animatedSheetBg)
+                    .border(0.75.dp, sheetPerimeterRim, sheetShape)
             ) {
                 AnimatedContent(
                     targetState = activeCard?.pageId ?: "",
@@ -885,8 +907,8 @@ fun B5PullDownCoverDeck(
                         .background(
                             Brush.verticalGradient(
                                 0f to Color.Transparent,
-                                0.58f to palette.sheetSurface.copy(alpha = 0.72f),
-                                1f to palette.sheetSurface.copy(alpha = 0.96f)
+                                0.58f to animatedSheetBg.copy(alpha = 0.78f),
+                                1f to animatedSheetBg.copy(alpha = 0.98f)
                             )
                         )
                 )
