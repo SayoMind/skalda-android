@@ -6,8 +6,12 @@ import android.graphics.RectF
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.os.Build
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.composed
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
@@ -63,9 +67,33 @@ import kotlin.random.Random
 
 object SkaldaMotion {
     fun <T> springSpec() = spring<T>(
-        dampingRatio = 0.82f,
+        dampingRatio = 0.80f,
         stiffness = Spring.StiffnessMediumLow
     )
+
+    fun <T> tactileSpring() = spring<T>(
+        dampingRatio = 0.62f,
+        stiffness = 480f
+    )
+}
+
+/**
+ * Tactile One UI 9.5 spring press bounce (`1.0f -> pressedScale`) driven by [interactionSource].
+ */
+fun Modifier.b5SpringPress(
+    interactionSource: MutableInteractionSource,
+    pressedScale: Float = 0.93f
+): Modifier = composed {
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) pressedScale else 1f,
+        animationSpec = SkaldaMotion.tactileSpring(),
+        label = "b5SpringPress"
+    )
+    this.graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+    }
 }
 
 @Immutable
@@ -701,6 +729,7 @@ fun SkaldaTonalButton(
 
 /**
  * Single-line 48dp Selectable Pill / Mode Chip with WCAG AA >= 4.5:1 contrast in both Selected & Unselected states.
+ * Borderless accent-tinted glass veil in glass mode (canonical B5 / 4A); 1dp outline only when transparency is disabled.
  */
 @Composable
 fun SkaldaSelectablePill(
@@ -713,18 +742,33 @@ fun SkaldaSelectablePill(
     cornerRadius: Dp = 14.dp
 ) {
     val palette = LocalSkaldaPalette.current
-    val bg = if (selected) palette.accentContainer else palette.tonalSurface
-    val fg = if (selected) palette.onAccentContainer else palette.inkPrimary
+    val interaction = remember { MutableInteractionSource() }
+    val targetBg = if (selected) {
+        if (palette.disableTransparency) palette.accentContainer
+        else palette.accentFill.copy(alpha = if (palette.isDark) 0.22f else 0.16f)
+    } else {
+        palette.tonalSurface
+    }
+    val targetFg = if (selected) {
+        if (palette.disableTransparency) palette.onAccentContainer else palette.accentText
+    } else {
+        palette.inkPrimary
+    }
+    val bg by animateColorAsState(targetBg, tween(180), label = "pillBg")
+    val fg by animateColorAsState(targetFg, tween(180), label = "pillFg")
     val stroke = if (selected) palette.accentFill.copy(alpha = 0.55f) else palette.borderSubtle
 
     Surface(
         onClick = onClick,
         enabled = enabled,
+        interactionSource = interaction,
         shape = RoundedCornerShape(cornerRadius),
         color = bg,
         contentColor = if (enabled) fg else palette.inkTertiary,
-        border = if (selected || palette.disableTransparency) BorderStroke(1.dp, stroke) else null,
-        modifier = modifier.defaultMinSize(minHeight = 48.dp)
+        border = if (palette.disableTransparency) BorderStroke(1.dp, stroke) else null,
+        modifier = modifier
+            .defaultMinSize(minHeight = 48.dp)
+            .b5SpringPress(interaction, pressedScale = 0.96f)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -772,24 +816,45 @@ fun OneUiGlassyBottomBar(
     content: @Composable RowScope.() -> Unit
 ) {
     val palette = LocalSkaldaPalette.current
-    val outerRadius = 26.dp
+    val outerRadius = 28.dp
     val shape = RoundedCornerShape(outerRadius)
     val bgColor = if (palette.isDark) {
-        palette.elevatedMenuSurface.copy(alpha = if (disableTransparency) 1.0f else 0.86f)
+        palette.elevatedMenuSurface.copy(alpha = if (disableTransparency) 1.0f else 0.88f)
     } else {
         palette.glassyPlateColor
     }
+    val topSheenColor = Color(0xFFFAF6F0).copy(alpha = if (palette.isDark) 0.16f else 0.88f)
     Box(
         modifier = modifier
             .navigationBarsPadding()
-            .padding(horizontal = 10.dp, vertical = 14.dp)
-            .skaldaAmbientShadow(isDark = palette.isDark, cornerRadius = outerRadius, offsetY = 6.dp, blurRadius = 20.dp)
+            .padding(horizontal = 12.dp, vertical = 12.dp)
+            .skaldaAmbientShadow(
+                isDark = palette.isDark,
+                cornerRadius = outerRadius,
+                offsetY = 8.dp,
+                blurRadius = 24.dp,
+                horizontalInset = 2.dp
+            )
             .clip(shape)
             .then(
                 if (disableTransparency) {
                     Modifier.border(1.dp, palette.borderSubtle.copy(alpha = 0.22f), shape)
                 } else {
-                    Modifier
+                    Modifier.drawWithContent {
+                        drawContent()
+                        // Subtle 1dp top specular glass highlight (canonical B5 pill)
+                        drawLine(
+                            brush = Brush.horizontalGradient(
+                                0f to Color.Transparent,
+                                0.16f to topSheenColor,
+                                0.84f to topSheenColor,
+                                1f to Color.Transparent
+                            ),
+                            start = Offset(0f, 1f),
+                            end = Offset(size.width, 1f),
+                            strokeWidth = 1.dp.toPx()
+                        )
+                    }
                 }
             )
     ) {
@@ -799,7 +864,7 @@ fun OneUiGlassyBottomBar(
                 .then(
                     if (!disableTransparency && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                         Modifier.graphicsLayer {
-                            renderEffect = RenderEffect.createBlurEffect(20f, 20f, Shader.TileMode.CLAMP)
+                            renderEffect = RenderEffect.createBlurEffect(22f, 22f, Shader.TileMode.CLAMP)
                                 .asComposeRenderEffect()
                         }
                     } else {
@@ -811,14 +876,74 @@ fun OneUiGlassyBottomBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(56.dp)
-                .padding(horizontal = 5.dp, vertical = 5.dp),
+                .height(58.dp)
+                .padding(horizontal = 6.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
             content = content
         )
     }
 }
+
+/**
+ * Casts a soft upward + ambient shadow from the L3 Cotton Sheet onto the recessed L1 Cover,
+ * plus a crisp 1dp top specular arc sheen so L3 visibly levitates above L1.
+ */
+fun Modifier.skaldaSheetLevitation(
+    isDark: Boolean,
+    cornerRadius: Dp
+): Modifier = this
+    .drawBehind {
+        val blurUpPx = 18.dp.toPx().coerceAtLeast(1f)
+        val upAlpha = if (isDark) 0.42f else 0.15f
+        val downAlpha = if (isDark) 0.44f else 0.12f
+        val cornerPx = cornerRadius.toPx()
+        drawIntoCanvas { canvas ->
+            // Upward shadow cast onto the recessed cover
+            val upPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+                style = AndroidPaint.Style.FILL
+                color = android.graphics.Color.argb((upAlpha * 255f).toInt().coerceIn(0, 255), 0, 0, 0)
+                maskFilter = BlurMaskFilter(blurUpPx, BlurMaskFilter.Blur.NORMAL)
+            }
+            val upRect = RectF(
+                2.dp.toPx(),
+                -5.dp.toPx(),
+                (size.width - 2.dp.toPx()).coerceAtLeast(3f),
+                44.dp.toPx().coerceAtMost(size.height)
+            )
+            canvas.nativeCanvas.drawRoundRect(upRect, cornerPx, cornerPx, upPaint)
+
+            // Ambient downward drop shadow over L0 aura
+            val downPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+                style = AndroidPaint.Style.FILL
+                color = android.graphics.Color.argb((downAlpha * 255f).toInt().coerceIn(0, 255), 0, 0, 0)
+                maskFilter = BlurMaskFilter(22.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
+            }
+            val downRect = RectF(
+                3.dp.toPx(),
+                6.dp.toPx(),
+                (size.width - 3.dp.toPx()).coerceAtLeast(4f),
+                size.height + 6.dp.toPx()
+            )
+            canvas.nativeCanvas.drawRoundRect(downRect, cornerPx, cornerPx, downPaint)
+        }
+    }
+    .drawWithContent {
+        drawContent()
+        val rimColor = Color(0xFFFAF6F0).copy(alpha = if (isDark) 0.13f else 0.86f)
+        val cPx = cornerRadius.toPx()
+        drawLine(
+            brush = Brush.horizontalGradient(
+                0f to Color.Transparent,
+                0.08f to rimColor,
+                0.92f to rimColor,
+                1f to Color.Transparent
+            ),
+            start = Offset(cPx * 0.45f, 0.8f),
+            end = Offset((size.width - cPx * 0.45f).coerceAtLeast(cPx), 0.8f),
+            strokeWidth = 1.dp.toPx()
+        )
+    }
 
 /**
  * Draws a soft downward ambient levitation shadow (`offsetY = 7.dp`, `blur = 24.dp`,

@@ -357,4 +357,10 @@
     <string name="settings_aura_accent">Vurgu</string>
     <string name="settings_aura_neutral">Nötr</string>
     <string name="settings_rust_core_title">Yerel Rust çekirdeği</string>
+    <string name="b5_aura_chip_fmt">Aura: %1$s</string>
+    <string name="starter_page_ideas">Fikirler ve Notlar</string>
+    <string name="starter_page_tasks">Görev Takibi</string>
+    <string name="starter_page_journal">Günlük</string>
+    <string name="starter_intro_paragraph">Yumuşak derinlikli pamuk kâğıt, keskin kenarsız katmanlar ve akıcı tek el ergonomisi.</string>
+    <string name="starter_heading_tasks">Bugünün görevleri</string>
 </resources>

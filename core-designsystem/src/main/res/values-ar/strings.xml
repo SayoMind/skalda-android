@@ -357,4 +357,10 @@
     <string name="settings_aura_accent">اللون</string>
     <string name="settings_aura_neutral">محايد</string>
     <string name="settings_rust_core_title">نواة Rust الأصلية</string>
+    <string name="b5_aura_chip_fmt">الهالة: %1$s</string>
+    <string name="starter_page_ideas">أفكار وملاحظات</string>
+    <string name="starter_page_tasks">متتبع المهام</string>
+    <string name="starter_page_journal">اليوميات</string>
+    <string name="starter_intro_paragraph">ورق قطني بعمق لطيف، بدون حدود حادة، وتجربة استخدام سلسة بيد واحدة.</string>
+    <string name="starter_heading_tasks">مهام اليوم</string>
 </resources>

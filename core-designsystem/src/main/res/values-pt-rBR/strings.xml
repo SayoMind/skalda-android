@@ -357,4 +357,10 @@
     <string name="settings_aura_accent">Destaque</string>
     <string name="settings_aura_neutral">Neutro</string>
     <string name="settings_rust_core_title">Núcleo nativo Rust</string>
+    <string name="b5_aura_chip_fmt">Aura: %1$s</string>
+    <string name="starter_page_ideas">Ideias e notas</string>
+    <string name="starter_page_tasks">Rastreador de tarefas</string>
+    <string name="starter_page_journal">Diário</string>
+    <string name="starter_intro_paragraph">Papel de algodão com profundidade sutil, sem bordas rígidas e ergonomia fluida com uma mão.</string>
+    <string name="starter_heading_tasks">Tarefas de hoje</string>
 </resources>

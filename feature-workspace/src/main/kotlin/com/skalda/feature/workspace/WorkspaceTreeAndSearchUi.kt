@@ -1,7 +1,12 @@
 package com.skalda.feature.workspace
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.unit.sp
+import com.skalda.core.model.AuraMode
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -47,7 +52,9 @@ import com.skalda.core.model.UserProfile
 import com.skalda.core.p2p.RemoteSectionStatus
 import com.skalda.core.p2p.SectionTreeSyncPayload
 
-/** Phone drawer with one scrollable list of pages and workspace tools. */
+/** Phone drawer matching canonical B5 (`?screen=overlays`): profile header with live dot,
+ * scrollable Pages island with cover dots & accent-veil active highlight, live L0 Aura switcher,
+ * and pinned bottom 3-action accent-tinted glass veil footer (zero empty bottom void). */
 @Composable
 fun WorkspaceSidebarContent(
     vaultName: String,
@@ -58,6 +65,8 @@ fun WorkspaceSidebarContent(
     activePageId: String?,
     expandedIds: Set<String>,
     openTabsCount: Int = 1,
+    auraMode: AuraMode = AuraMode.COVER,
+    onUpdateAuraMode: (AuraMode) -> Unit = {},
     onToggleExpand: (String) -> Unit,
     onSelectPage: (String) -> Unit,
     onCreatePage: (parentId: String?, isDatabase: Boolean) -> Unit,
@@ -97,10 +106,11 @@ fun WorkspaceSidebarContent(
             .navigationBarsPadding()
             .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
-        // Keep the full row available for the profile and settings.
+        // 1. Compact Profile Header Island with live green status dot
         OneUiSquircleIsland(
             containerColor = palette.cardSurface,
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+            cornerRadius = 22.dp,
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 11.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -110,31 +120,43 @@ fun WorkspaceSidebarContent(
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(concentricInnerRadius(26.dp, 12.dp)))
+                        .clip(RoundedCornerShape(14.dp))
                         .clickable(onClick = onOpenProfile)
                         .padding(vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(11.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(42.dp)
-                            .clip(CircleShape)
-                            .background(palette.accentContainer),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = profile?.avatarEmoji ?: "🦊",
-                            style = MaterialTheme.typography.titleMedium
+                    Box(modifier = Modifier.size(40.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(palette.accentFill.copy(alpha = if (palette.isDark) 0.24f else 0.16f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = profile?.avatarEmoji ?: "🦊",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .size(11.dp)
+                                .clip(CircleShape)
+                                .background(palette.cardSurface)
+                                .padding(2.dp)
+                                .clip(CircleShape)
+                                .background(palette.successFill)
                         )
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = profile?.displayName?.ifBlank { vaultName } ?: vaultName,
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = palette.inkPrimary,
-                            maxLines = 2,
+                            maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Row(
@@ -143,30 +165,46 @@ fun WorkspaceSidebarContent(
                         ) {
                             SkaldaAppIcon(
                                 skin = SkaldaAppIconSkin.fromKey(appIconKey),
-                                size = 16.dp
+                                size = 14.dp
                             )
                             Text(
                                 text = vaultName,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = palette.inkSecondary,
-                                maxLines = 2,
+                                maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
                 }
-                IconButton(onClick = onOpenSettings) {
-                    Icon(Icons.Outlined.Settings, stringResource(DsR.string.nav_settings), tint = palette.inkPrimary)
+                if (openTabsCount > 1 && onOpenTabSwitcher != null) {
+                    val tabBtnInt = remember { MutableInteractionSource() }
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .b5SpringPress(tabBtnInt, pressedScale = 0.88f)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(palette.tonalSurface)
+                            .clickable(interactionSource = tabBtnInt, indication = null, onClick = onOpenTabSwitcher),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = openTabsCount.toString(),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.accentText
+                        )
+                    }
                 }
             }
         }
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
 
-        // Center: Scrollable Squircle Islands ("Pages" + "Shared over network")
+        // 2. Scrollable Pages & Create Tools
         LazyColumn(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             workspaceIslandsItems(
                 favorites = favorites,
@@ -189,19 +227,141 @@ fun WorkspaceSidebarContent(
             item {
                 OneUiSquircleIsland(
                     containerColor = palette.cardSurface,
-                    contentPadding = PaddingValues(vertical = 6.dp)
+                    cornerRadius = 22.dp,
+                    contentPadding = PaddingValues(vertical = 4.dp)
                 ) {
-                    if (openTabsCount > 1 && onOpenTabSwitcher != null) {
-                        WorkspaceTool(Icons.Outlined.Layers, stringResource(DsR.string.nav_tabs_fmt, openTabsCount), onOpenTabSwitcher)
-                    }
                     WorkspaceTool(Icons.Outlined.Draw, stringResource(DsR.string.action_new_ink_page)) { onCreateInkPage(null) }
+                    OneUiIslandDivider()
                     WorkspaceTool(Icons.Outlined.TableChart, stringResource(DsR.string.action_new_database)) { onCreatePage(null, true) }
-                    HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = palette.borderSubtle)
-                    WorkspaceTool(Icons.Outlined.DeleteOutline, stringResource(DsR.string.nav_trash), onOpenTrash)
-                    WorkspaceTool(Icons.Outlined.Palette, stringResource(DsR.string.nav_appearance), onOpenAppearance)
                 }
             }
         }
+
+        Spacer(Modifier.height(10.dp))
+
+        // 3. Dedicated L0 Backdrop Aura live selector island
+        OneUiSquircleIsland(
+            containerColor = palette.cardSurface,
+            cornerRadius = 20.dp,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 9.dp)
+        ) {
+            Text(
+                text = stringResource(DsR.string.settings_aura_title),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.inkSecondary,
+                modifier = Modifier.padding(start = 4.dp, bottom = 7.dp)
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                listOf(
+                    AuraMode.COVER to stringResource(DsR.string.settings_aura_cover),
+                    AuraMode.ACCENT to stringResource(DsR.string.settings_aura_accent),
+                    AuraMode.NEUTRAL to stringResource(DsR.string.settings_aura_neutral)
+                ).forEach { (mode, label) ->
+                    val selected = auraMode == mode
+                    val modeInt = remember(mode) { MutableInteractionSource() }
+                    val bg by animateColorAsState(
+                        targetValue = if (selected) palette.accentFill.copy(alpha = if (palette.isDark) 0.24f else 0.16f)
+                        else palette.tonalSurface,
+                        animationSpec = tween(180),
+                        label = "drawerAuraBg"
+                    )
+                    val fg by animateColorAsState(
+                        targetValue = if (selected) palette.accentText else palette.inkSecondary,
+                        animationSpec = tween(180),
+                        label = "drawerAuraFg"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(34.dp)
+                            .b5SpringPress(modeInt, pressedScale = 0.94f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(bg)
+                            .clickable(interactionSource = modeInt, indication = null) {
+                                onUpdateAuraMode(mode)
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            fontSize = 11.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = fg,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        // 4. Pinned Bottom 3-Action Accent-Tinted Glass Veil Footer (Trash | Appearance | Settings)
+        val footerBg = palette.accentFill.copy(alpha = if (palette.isDark) 0.14f else 0.10f)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(palette.cardSurface)
+                .background(footerBg)
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            DrawerFooterAction(
+                icon = Icons.Outlined.DeleteOutline,
+                label = stringResource(DsR.string.nav_trash),
+                onClick = onOpenTrash,
+                modifier = Modifier.weight(1f)
+            )
+            DrawerFooterAction(
+                icon = Icons.Outlined.Palette,
+                label = stringResource(DsR.string.nav_appearance),
+                onClick = onOpenAppearance,
+                modifier = Modifier.weight(1f)
+            )
+            DrawerFooterAction(
+                icon = Icons.Outlined.Settings,
+                label = stringResource(DsR.string.nav_settings),
+                onClick = onOpenSettings,
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun DrawerFooterAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalSkaldaPalette.current
+    val interaction = remember { MutableInteractionSource() }
+    Column(
+        modifier = modifier
+            .b5SpringPress(interaction, pressedScale = 0.92f)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(vertical = 8.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Icon(icon, contentDescription = label, tint = palette.accentText, modifier = Modifier.size(19.dp))
+        Text(
+            text = label,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = palette.inkPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -905,6 +1065,7 @@ private fun LazyListScope.workspaceIslandsItems(
                         ),
                         rawTitle = fav.title,
                         icon = fav.icon,
+                        coverSpec = fav.cover,
                         isDatabase = isDb,
                         isSelected = fav.id == activePageId,
                         depth = 0,
@@ -1092,6 +1253,7 @@ private fun SidebarTreeBranch(
         ),
         rawTitle = node.page.title,
         icon = node.page.icon,
+        coverSpec = node.page.cover,
         isDatabase = node.isDatabase,
         isSelected = node.page.id == activePageId,
         depth = depth,
@@ -1132,6 +1294,7 @@ private fun SidebarRowItem(
     title: String,
     rawTitle: String = title,
     icon: String?,
+    coverSpec: String? = null,
     isDatabase: Boolean,
     isSelected: Boolean,
     depth: Int,
@@ -1146,9 +1309,18 @@ private fun SidebarRowItem(
 ) {
     val palette = LocalSkaldaPalette.current
     val haptics = LocalHapticFeedback.current
-    val bg = if (isSelected) palette.accentContainer else Color.Transparent
-    val fg = if (isSelected) palette.onAccentContainer else palette.inkPrimary
-    val mutedFg = if (isSelected) palette.onAccentContainer else palette.inkSecondary
+    val targetBg = if (isSelected) {
+        if (palette.disableTransparency) palette.accentContainer
+        else palette.accentFill.copy(alpha = if (palette.isDark) 0.20f else 0.14f)
+    } else {
+        Color.Transparent
+    }
+    val bg by animateColorAsState(targetBg, tween(180), label = "sidebarRowBg")
+    val fg = if (isSelected && palette.disableTransparency) palette.onAccentContainer else palette.inkPrimary
+    val mutedFg = if (isSelected) palette.accentText else palette.inkSecondary
+    val coverDotColor = remember(coverSpec) {
+        ConceptACovers.resolveOrFallback(coverSpec)?.accentA?.let { Color(it.toComposeInt()) }
+    }
     var showContextMenu by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
 
@@ -1156,9 +1328,9 @@ private fun SidebarRowItem(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .defaultMinSize(minHeight = 48.dp)
+                .defaultMinSize(minHeight = 46.dp)
                 .padding(vertical = 1.dp)
-                .clip(RoundedCornerShape(concentricInnerRadius(26.dp, 6.dp)))
+                .clip(RoundedCornerShape(14.dp))
                 .background(bg)
                 .combinedClickable(
                     onClick = onClick,
@@ -1167,11 +1339,11 @@ private fun SidebarRowItem(
                         showContextMenu = true
                     }
                 )
-                .padding(start = (6 + depth * 14).dp, end = 4.dp),
+                .padding(start = (6 + depth * 14).dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (hasChildren) {
-                IconButton(onClick = onToggleExpand, modifier = Modifier.size(44.dp)) {
+                IconButton(onClick = onToggleExpand, modifier = Modifier.size(40.dp)) {
                     Icon(
                         imageVector = if (isExpanded) Icons.Outlined.ExpandMore else Icons.Outlined.ChevronRight,
                         contentDescription = stringResource(DsR.string.action_expand),
@@ -1180,35 +1352,44 @@ private fun SidebarRowItem(
                     )
                 }
             } else {
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(10.dp))
             }
             if (!icon.isNullOrBlank() && !icon.startsWith("asset:")) {
-                Text(text = icon, modifier = Modifier.padding(end = 10.dp))
+                Text(text = icon, modifier = Modifier.padding(end = 9.dp))
             } else {
                 Icon(
                     imageVector = if (isDatabase) Icons.Outlined.TableChart else Icons.AutoMirrored.Outlined.InsertDriveFile,
                     contentDescription = null,
                     modifier = Modifier
-                        .padding(end = 10.dp)
+                        .padding(end = 9.dp)
                         .size(18.dp),
                     tint = mutedFg
                 )
             }
             Text(
                 text = title,
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.bodyMedium,
                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                 color = fg,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            IconButton(onClick = onAddChild, modifier = Modifier.size(44.dp)) {
+            if (coverDotColor != null) {
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 6.dp)
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(coverDotColor)
+                )
+            }
+            IconButton(onClick = onAddChild, modifier = Modifier.size(36.dp)) {
                 Icon(
                     Icons.Outlined.Add,
                     contentDescription = stringResource(DsR.string.action_add_subpage),
-                    tint = mutedFg,
-                    modifier = Modifier.size(18.dp)
+                    tint = mutedFg.copy(alpha = 0.72f),
+                    modifier = Modifier.size(16.dp)
                 )
             }
         }

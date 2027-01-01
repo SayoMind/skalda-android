@@ -2,16 +2,23 @@ package com.skalda.core.designsystem
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -33,18 +40,24 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -52,6 +65,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -142,16 +156,16 @@ fun AmbientAuraBackdrop(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalSkaldaPalette.current
-    val animSpec = tween<Color>(durationMillis = 360)
+    val animSpec = tween<Color>(durationMillis = 420, easing = FastOutSlowInEasing)
     val cA by animateColorAsState(auraA, animSpec, label = "auraA")
     val cB by animateColorAsState(auraB, animSpec, label = "auraB")
     val cC by animateColorAsState(auraC, animSpec, label = "auraC")
 
     Box(modifier = modifier.background(palette.shellBackdrop)) {
         if (auraMode != AuraMode.NEUTRAL && !disableTransparency) {
-            val alphaA = if (isDark) 0.30f else 0.34f
-            val alphaB = if (isDark) 0.24f else 0.28f
-            val alphaC = if (isDark) 0.20f else 0.24f
+            val alphaA = if (isDark) 0.34f else 0.36f
+            val alphaB = if (isDark) 0.26f else 0.28f
+            val alphaC = if (isDark) 0.22f else 0.24f
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val maxDim = max(size.width, size.height)
                 drawRect(
@@ -183,9 +197,11 @@ fun AmbientAuraBackdrop(
 /**
  * Canonical B5 "Шторка-Картотека" (1:1 parity with `skalda-android-canonical.html`).
  *
- * The FULL `138.dp` recessed `L1` cover lives directly inside this composable (outside the
- * `LazyColumn` scroller!), so pulling down anywhere on the cover smoothly drags the active
- * `Cover + L3 Sheet` assembly down and reveals the stacked cover deck of all open tabs.
+ * - Full `138.dp` recessed `L1` cover lives directly inside this composable with EXACT `5.dp` inset.
+ * - `L3` Cotton Paper Sheet sits in a `Box` at `top = coverHeight - 20.dp` and fills to the bottom
+ *   edge with ZERO gap, casting an upward shadow onto `L1` and a `1.dp` top specular rim.
+ * - Pulling down on the peek hint, the cover, OR overscrolling downward on the document itself
+ *   smoothly drags the active assembly down and cascades open the stacked cover deck.
  */
 @Composable
 fun B5PullDownCoverDeck(
@@ -209,6 +225,7 @@ fun B5PullDownCoverDeck(
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val pull = remember { Animatable(if (deckOpen) 1f else 0f) }
+    var isDragging by remember { mutableStateOf(false) }
 
     val activeCard = remember(tabs) { tabs.firstOrNull { it.isActive } ?: tabs.firstOrNull() }
     val hasActiveCover = activeCard?.coverDef != null || activeCard?.coverFile?.exists() == true
@@ -219,13 +236,15 @@ fun B5PullDownCoverDeck(
     }
     val openOffsetPx = with(density) { openOffsetDp.toPx() }
     val dragRangePx = with(density) { 185.dp.toPx() }
-    val springSpec = spring<Float>(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow)
+    val springSpec = spring<Float>(dampingRatio = 0.78f, stiffness = 280f)
 
     LaunchedEffect(deckOpen) {
-        pull.animateTo(if (deckOpen) 1f else 0f, animationSpec = springSpec)
+        if (!isDragging) {
+            pull.animateTo(if (deckOpen) 1f else 0f, animationSpec = springSpec)
+        }
     }
 
-    val p = pull.value.coerceIn(0f, 1.06f)
+    val p = pull.value.coerceIn(0f, 1.08f)
     val coverInset = TabletIndexCardGeometry.coverInset
     val outerGap = TabletIndexCardGeometry.phoneOuterHorizontalGap
     val sheetShape = TabletIndexCardGeometry.phoneSheetCorners().toShape()
@@ -242,26 +261,69 @@ fun B5PullDownCoverDeck(
     }
 
     val handleDragDelta: (Float) -> Unit = { dy ->
-        val next = (pull.value + dy / dragRangePx).coerceIn(0f, 1.06f)
+        isDragging = true
+        val next = (pull.value + dy / dragRangePx).coerceIn(0f, 1.08f)
         scope.launch { pull.snapTo(next) }
     }
     val handleDragEnd: () -> Unit = {
+        isDragging = false
         val shouldOpen = if (deckOpen) pull.value > 0.72f else pull.value > 0.22f
         onDeckOpenChange(shouldOpen)
         scope.launch { pull.animateTo(if (shouldOpen) 1f else 0f, animationSpec = springSpec) }
     }
+
+    // Allow pulling down from the top of the document sheet itself (when scrolled to 0) to reveal B5 deck!
+    val sheetNestedScroll = remember(deckOpen, dragRangePx) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && pull.value > 0.001f && available.y < 0f) {
+                    val consumedY = available.y
+                    handleDragDelta(consumedY)
+                    return Offset(0f, consumedY)
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                if (source == NestedScrollSource.UserInput && available.y > 0f && !deckOpen) {
+                    handleDragDelta(available.y * 0.85f)
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (pull.value > 0.001f && pull.value < 0.999f) {
+                    handleDragEnd()
+                    return available
+                }
+                return Velocity.Zero
+            }
+        }
+    }
+
+    val handleWidth by animateDpAsState(
+        targetValue = if (isDragging || p > 0.05f) 46.dp else 30.dp,
+        animationSpec = spring(dampingRatio = 0.70f, stiffness = 420f),
+        label = "b5HandleWidth"
+    )
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .padding(horizontal = outerGap)
     ) {
-        // Layer 1: Quiet 2-layer peek hint (fades out cleanly as deck pulls open)
+        // Layer 1: Quiet 2-layer peek hint (muted dark-veiled strips strictly above active cover)
         if (tabs.size > 1 && p < 0.92f) {
-            Column(
+            Box(
                 modifier = Modifier
                     .zIndex(1f)
                     .fillMaxWidth()
+                    .height(22.dp)
                     .align(Alignment.TopCenter)
                     .padding(top = 2.dp)
                     .graphicsLayer {
@@ -275,34 +337,46 @@ fun B5PullDownCoverDeck(
                             onDragEnd = { handleDragEnd() },
                             onDragCancel = { handleDragEnd() }
                         )
-                    },
-                horizontalAlignment = Alignment.CenterHorizontally
+                    }
             ) {
                 if (next2 != null) {
                     val bmp2 = rememberConceptACoverBitmap(next2.coverDef, 480, 32)
                     Box(
                         modifier = Modifier
+                            .align(Alignment.TopCenter)
                             .fillMaxWidth()
                             .padding(horizontal = coverInset + 22.dp)
-                            .height(8.dp)
-                            .offset(y = 3.dp)
-                            .alpha(0.76f)
+                            .height(10.dp)
+                            .alpha(0.72f)
                             .clip(RoundedCornerShape(topStart = 9.dp, topEnd = 9.dp))
                             .background(Brush.verticalGradient(listOf(next2.topColor, next2.bottomColor)))
                     ) {
                         if (bmp2 != null) {
                             Image(bmp2.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                         }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            warmWhite.copy(alpha = 0.08f),
+                                            scrimBlack.copy(alpha = if (palette.isDark) 0.44f else 0.16f)
+                                        )
+                                    )
+                                )
+                        )
                     }
                 }
                 if (next1 != null) {
                     val bmp1 = rememberConceptACoverBitmap(next1.coverDef, 560, 40)
                     Box(
                         modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 5.dp)
                             .fillMaxWidth()
                             .padding(horizontal = coverInset + 10.dp)
-                            .height(10.dp)
-                            .offset(y = 2.dp)
+                            .height(12.dp)
                             .alpha(0.94f)
                             .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
                             .background(Brush.verticalGradient(listOf(next1.topColor, next1.bottomColor)))
@@ -310,6 +384,18 @@ fun B5PullDownCoverDeck(
                         if (bmp1 != null) {
                             Image(bmp1.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                         }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            warmWhite.copy(alpha = 0.10f),
+                                            scrimBlack.copy(alpha = if (palette.isDark) 0.34f else 0.12f)
+                                        )
+                                    )
+                                )
+                        )
                     }
                 }
             }
@@ -342,17 +428,20 @@ fun B5PullDownCoverDeck(
                         color = palette.inkSecondary
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val newTabInt = remember { MutableInteractionSource() }
                         Surface(
                             onClick = {
                                 onDeckOpenChange(false)
                                 onNewTab()
                             },
+                            interactionSource = newTabInt,
                             shape = CircleShape,
                             color = palette.accentFill,
-                            contentColor = palette.onAccentFill
+                            contentColor = palette.onAccentFill,
+                            modifier = Modifier.b5SpringPress(newTabInt)
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
@@ -365,14 +454,17 @@ fun B5PullDownCoverDeck(
                                 )
                             }
                         }
+                        val closeDeckInt = remember { MutableInteractionSource() }
                         Surface(
                             onClick = { onDeckOpenChange(false) },
+                            interactionSource = closeDeckInt,
                             shape = CircleShape,
-                            color = palette.elevatedMenuSurface.copy(alpha = 0.88f),
-                            contentColor = palette.inkPrimary
+                            color = palette.elevatedMenuSurface.copy(alpha = 0.90f),
+                            contentColor = palette.inkPrimary,
+                            modifier = Modifier.b5SpringPress(closeDeckInt)
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
@@ -397,7 +489,7 @@ fun B5PullDownCoverDeck(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = openOffsetDp - 36.dp),
+                        .heightIn(max = openOffsetDp - 34.dp),
                     verticalArrangement = Arrangement.spacedBy((-14).dp),
                     contentPadding = PaddingValues(bottom = 18.dp)
                 ) {
@@ -407,6 +499,9 @@ fun B5PullDownCoverDeck(
                         val artBmp = photoBmp ?: cardBmp
                         val textInk = if (card.isLightSurface) palette.inkPrimary else warmWhite
                         val subInk = textInk.copy(alpha = 0.86f)
+                        val cardInt = remember(card.pageId) { MutableInteractionSource() }
+                        val cardProgress = ((p - idx * 0.04f) / 0.88f).coerceIn(0f, 1f)
+
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -414,12 +509,37 @@ fun B5PullDownCoverDeck(
                                 .height(90.dp)
                                 .zIndex(idx.toFloat())
                                 .graphicsLayer {
-                                    val collapse = (idx * 48f + 12f) * (1f - min(1f, p))
+                                    val collapse = (idx * 46f + 12f) * (1f - min(1f, p))
                                     translationY = -collapse
+                                    val s = 0.94f + 0.06f * cardProgress
+                                    scaleX = s
+                                    scaleY = s
                                 }
+                                .b5SpringPress(cardInt, pressedScale = 0.97f)
+                                .skaldaAmbientShadow(
+                                    isDark = palette.isDark,
+                                    cornerRadius = 18.dp,
+                                    offsetY = 4.dp,
+                                    blurRadius = 14.dp,
+                                    horizontalInset = 4.dp
+                                )
                                 .clip(RoundedCornerShape(18.dp))
                                 .background(Brush.verticalGradient(listOf(card.topColor, card.bottomColor)))
-                                .clickable {
+                                .drawWithContent {
+                                    drawContent()
+                                    drawLine(
+                                        brush = Brush.horizontalGradient(
+                                            0f to Color.Transparent,
+                                            0.12f to warmWhite.copy(alpha = 0.22f),
+                                            0.88f to warmWhite.copy(alpha = 0.22f),
+                                            1f to Color.Transparent
+                                        ),
+                                        start = Offset(0f, 1f),
+                                        end = Offset(size.width, 1f),
+                                        strokeWidth = 1.dp.toPx()
+                                    )
+                                }
+                                .clickable(interactionSource = cardInt, indication = null) {
                                     onSelectTab(card.pageId)
                                     onDeckOpenChange(false)
                                 }
@@ -557,177 +677,241 @@ fun B5PullDownCoverDeck(
             val activeTopCol = activeCard?.topColor ?: Color(0xFF284256)
             val activeBotCol = activeCard?.bottomColor ?: Color(0xFF213441)
             val coverHeight = if (hasActiveCover) 138.dp else 46.dp
+            val sheetTopPadding = coverHeight - 20.dp
 
-            Column(modifier = Modifier.fillMaxSize()) {
-                // Full 138dp recessed L1 cover (inset EXACTLY 5dp from left & right!)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = coverInset)
-                        .height(coverHeight)
-                        .clip(RoundedCornerShape(topStart = 19.dp, topEnd = 19.dp))
-                        .background(Brush.verticalGradient(listOf(activeTopCol, activeBotCol)))
-                        .pointerInput(deckOpen) {
-                            detectVerticalDragGestures(
-                                onVerticalDrag = { _, dragAmount -> handleDragDelta(dragAmount) },
-                                onDragEnd = { handleDragEnd() },
-                                onDragCancel = { handleDragEnd() }
-                            )
-                        }
-                ) {
-                    if (hasActiveCover && activeDisplayBmp != null) {
-                        Image(
-                            bitmap = activeDisplayBmp.asImageBitmap(),
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
+            // Full 138dp recessed L1 cover (inset EXACTLY 5dp from left & right!)
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = coverInset)
+                    .height(coverHeight)
+                    .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+                    .background(Brush.verticalGradient(listOf(activeTopCol, activeBotCol)))
+                    .pointerInput(deckOpen) {
+                        detectVerticalDragGestures(
+                            onVerticalDrag = { _, dragAmount -> handleDragDelta(dragAmount) },
+                            onDragEnd = { handleDragEnd() },
+                            onDragCancel = { handleDragEnd() }
                         )
                     }
-                    // Subtle inner recess shade so L1 sits behind L3
-                    if (hasActiveCover) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.verticalGradient(
-                                        0f to scrimBlack.copy(alpha = 0.08f),
-                                        0.68f to Color.Transparent,
-                                        1f to scrimBlack.copy(alpha = 0.28f)
-                                    )
-                                )
-                        )
-                    }
-                    // Quiet top micro-handle (30 x 3.5 dp)
+            ) {
+                if (hasActiveCover && activeDisplayBmp != null) {
+                    Image(
+                        bitmap = activeDisplayBmp.asImageBitmap(),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                // Subtle inner recess shade so L1 sits behind L3
+                if (hasActiveCover) {
                     Box(
                         modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(top = 6.dp)
-                            .width(32.dp)
-                            .height(3.5.dp)
-                            .clip(CircleShape)
+                            .fillMaxSize()
                             .background(
-                                if (hasActiveCover) warmWhite.copy(alpha = 0.56f)
-                                else palette.inkPrimary.copy(alpha = 0.30f)
+                                Brush.verticalGradient(
+                                    0f to scrimBlack.copy(alpha = 0.08f),
+                                    0.64f to Color.Transparent,
+                                    1f to scrimBlack.copy(alpha = 0.30f)
+                                )
                             )
                     )
-                    // Top floating micro-pills (vault label left + [★ | 🎨 | •••] right)
-                    if (hasActiveCover) {
+                }
+                // Animated top micro-handle (30 -> 46 dp while dragging)
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 6.dp)
+                        .width(handleWidth)
+                        .height(3.5.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (hasActiveCover) warmWhite.copy(alpha = if (isDragging) 0.88f else 0.56f)
+                            else palette.inkPrimary.copy(alpha = 0.32f)
+                        )
+                )
+                // Top floating micro-pills (vault label left + frosted [★ | 🎨 | •••] right)
+                if (hasActiveCover) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .height(29.dp)
+                                .clip(CircleShape)
+                                .background(scrimBlack.copy(alpha = 0.36f))
+                                .padding(horizontal = 11.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = vaultLabel,
+                                color = warmWhite.copy(alpha = 0.94f),
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1
+                            )
+                        }
+                        val pillBg = if (palette.isDark) {
+                            palette.elevatedMenuSurface.copy(alpha = 0.86f)
+                        } else {
+                            palette.glassyPlateColor
+                        }
                         Row(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 10.dp, vertical = 14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                                .height(34.dp)
+                                .skaldaAmbientShadow(
+                                    isDark = palette.isDark,
+                                    cornerRadius = 17.dp,
+                                    offsetY = 3.dp,
+                                    blurRadius = 10.dp,
+                                    horizontalInset = 1.dp
+                                )
+                                .clip(CircleShape)
+                                .background(pillBg)
+                                .drawWithContent {
+                                    drawContent()
+                                    drawLine(
+                                        brush = Brush.horizontalGradient(
+                                            0f to Color.Transparent,
+                                            0.2f to warmWhite.copy(alpha = if (palette.isDark) 0.16f else 0.85f),
+                                            0.8f to warmWhite.copy(alpha = if (palette.isDark) 0.16f else 0.85f),
+                                            1f to Color.Transparent
+                                        ),
+                                        start = Offset(0f, 1f),
+                                        end = Offset(size.width, 1f),
+                                        strokeWidth = 1.dp.toPx()
+                                    )
+                                }
+                                .padding(3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            val favInt = remember { MutableInteractionSource() }
+                            val favBg by animateColorAsState(
+                                targetValue = if (activeIsFavorite) palette.accentFill.copy(alpha = if (palette.isDark) 0.24f else 0.18f) else Color.Transparent,
+                                animationSpec = tween(180),
+                                label = "favBg"
+                            )
                             Box(
                                 modifier = Modifier
-                                    .height(30.dp)
+                                    .size(28.dp)
+                                    .b5SpringPress(favInt, pressedScale = 0.86f)
                                     .clip(CircleShape)
-                                    .background(scrimBlack.copy(alpha = 0.34f))
-                                    .padding(horizontal = 11.dp),
+                                    .background(favBg)
+                                    .clickable(interactionSource = favInt, indication = null) { onToggleFavorite() },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(
-                                    text = vaultLabel,
-                                    color = warmWhite.copy(alpha = 0.94f),
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1
+                                Icon(
+                                    imageVector = if (activeIsFavorite) Icons.Outlined.Star else Icons.Outlined.StarOutline,
+                                    contentDescription = stringResource(R.string.editor_favorite),
+                                    tint = if (activeIsFavorite) palette.accentText else palette.inkSecondary,
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
-                            Row(
+                            val coverInt = remember { MutableInteractionSource() }
+                            Box(
                                 modifier = Modifier
-                                    .height(34.dp)
+                                    .size(28.dp)
+                                    .b5SpringPress(coverInt, pressedScale = 0.86f)
                                     .clip(CircleShape)
-                                    .background(palette.glassyPlateColor)
-                                    .padding(3.dp),
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                    .clickable(interactionSource = coverInt, indication = null) { onPickCover() },
+                                contentAlignment = Alignment.Center
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(28.dp)
-                                        .clip(CircleShape)
-                                        .background(if (activeIsFavorite) palette.accentContainer else Color.Transparent)
-                                        .clickable { onToggleFavorite() },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = if (activeIsFavorite) Icons.Outlined.Star else Icons.Outlined.StarOutline,
-                                        contentDescription = stringResource(R.string.editor_favorite),
-                                        tint = if (activeIsFavorite) palette.accentText else palette.inkSecondary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .size(28.dp)
-                                        .clip(CircleShape)
-                                        .clickable { onPickCover() },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Palette,
-                                        contentDescription = stringResource(R.string.editor_change_cover),
-                                        tint = palette.inkSecondary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .size(28.dp)
-                                        .clip(CircleShape)
-                                        .clickable { onOpenPageMenu() },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.MoreHoriz,
-                                        contentDescription = stringResource(R.string.editor_block_options),
-                                        tint = palette.inkSecondary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
+                                Icon(
+                                    imageVector = Icons.Outlined.Palette,
+                                    contentDescription = stringResource(R.string.editor_change_cover),
+                                    tint = palette.inkSecondary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            val moreInt = remember { MutableInteractionSource() }
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .b5SpringPress(moreInt, pressedScale = 0.86f)
+                                    .clip(CircleShape)
+                                    .clickable(interactionSource = moreInt, indication = null) { onOpenPageMenu() },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.MoreHoriz,
+                                    contentDescription = stringResource(R.string.editor_block_options),
+                                    tint = palette.inkSecondary,
+                                    modifier = Modifier.size(16.dp)
+                                )
                             }
                         }
                     }
                 }
+            }
 
-                // Elevated L3 Cotton Paper Sheet — OVERHANGS cover by EXACTLY 5dp on left & right!
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .offset(y = (-20).dp)
-                        .skaldaAmbientShadow(
-                            isDark = palette.isDark,
-                            cornerRadius = TabletIndexCardGeometry.phoneSheetCornerRadius
-                        )
-                        .clip(sheetShape)
-                        .background(palette.sheetSurface)
+            // Elevated L3 Cotton Paper Sheet — OVERHANGS cover by EXACTLY 5dp on left & right,
+            // spans cleanly to bottom edge (ZERO gap!), casts upward shadow + 1dp top specular rim!
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = sheetTopPadding)
+                    .nestedScroll(sheetNestedScroll)
+                    .skaldaSheetLevitation(
+                        isDark = palette.isDark,
+                        cornerRadius = TabletIndexCardGeometry.phoneSheetCornerRadius
+                    )
+                    .clip(sheetShape)
+                    .background(palette.sheetSurface)
+            ) {
+                AnimatedContent(
+                    targetState = activeCard?.pageId ?: "",
+                    transitionSpec = {
+                        (fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                            slideInVertically(tween(240, easing = FastOutSlowInEasing)) { it / 28 })
+                            .togetherWith(fadeOut(tween(130)))
+                    },
+                    label = "b5SheetPageSwap"
                 ) {
                     content()
+                }
 
-                    // When deck is open, tapping or dragging up on the pushed-down sheet closes it cleanly
-                    if (deckOpen || p > 0.4f) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clickable { onDeckOpenChange(false) }
-                                .pointerInput(deckOpen) {
-                                    detectVerticalDragGestures(
-                                        onVerticalDrag = { _, dragAmount -> handleDragDelta(dragAmount) },
-                                        onDragEnd = { handleDragEnd() },
-                                        onDragCancel = { handleDragEnd() }
-                                    )
-                                }
+                // Soft 88dp phone-bottom-scrim so document content gently fades under floating capsule
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(88.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                0f to Color.Transparent,
+                                0.58f to palette.sheetSurface.copy(alpha = 0.72f),
+                                1f to palette.sheetSurface.copy(alpha = 0.96f)
+                            )
                         )
-                    }
+                )
+
+                // When deck is open, tapping or dragging up on the pushed-down sheet closes it cleanly
+                if (deckOpen || p > 0.4f) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clickable { onDeckOpenChange(false) }
+                            .pointerInput(deckOpen) {
+                                detectVerticalDragGestures(
+                                    onVerticalDrag = { _, dragAmount -> handleDragDelta(dragAmount) },
+                                    onDragEnd = { handleDragEnd() },
+                                    onDragCancel = { handleDragEnd() }
+                                )
+                            }
+                    )
                 }
             }
         }
 
         // Layer 4: Soft bottom vignette fading the pushed-down anchor sheet while deck is open
         if (p > 0.02f) {
+            val vignetteInt = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
                     .zIndex(4f)
@@ -744,6 +928,9 @@ fun B5PullDownCoverDeck(
                             )
                         )
                     )
+                    .clickable(interactionSource = vignetteInt, indication = null) {
+                        onDeckOpenChange(false)
+                    }
             )
         }
 

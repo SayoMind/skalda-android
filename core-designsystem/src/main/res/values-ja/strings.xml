@@ -357,4 +357,10 @@
     <string name="settings_aura_accent">アクセント</string>
     <string name="settings_aura_neutral">ニュートラル</string>
     <string name="settings_rust_core_title">ネイティブ Rust コア</string>
+    <string name="b5_aura_chip_fmt">オーラ: %1$s</string>
+    <string name="starter_page_ideas">アイデアとメモ</string>
+    <string name="starter_page_tasks">タスク管理</string>
+    <string name="starter_page_journal">日記</string>
+    <string name="starter_intro_paragraph">柔らかな奥行きを持つコットン紙、枠線のない階層、快適な片手操作。</string>
+    <string name="starter_heading_tasks">今日のタスク</string>
 </resources>

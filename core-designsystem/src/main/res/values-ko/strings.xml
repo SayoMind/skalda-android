@@ -357,4 +357,10 @@
     <string name="settings_aura_accent">강조색</string>
     <string name="settings_aura_neutral">중립</string>
     <string name="settings_rust_core_title">네이티브 Rust 코어</string>
+    <string name="b5_aura_chip_fmt">오라: %1$s</string>
+    <string name="starter_page_ideas">아이디어 및 메모</string>
+    <string name="starter_page_tasks">작업 추적기</string>
+    <string name="starter_page_journal">일기</string>
+    <string name="starter_intro_paragraph">부드러운 깊이감의 코튼 페이퍼, 날카로운 테두리 없는 계층, 한 손에 편안한 사용성.</string>
+    <string name="starter_heading_tasks">오늘의 할 일</string>
 </resources>

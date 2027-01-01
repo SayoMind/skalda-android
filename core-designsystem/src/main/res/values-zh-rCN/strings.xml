@@ -357,4 +357,10 @@
     <string name="settings_aura_accent">强调色</string>
     <string name="settings_aura_neutral">中性</string>
     <string name="settings_rust_core_title">原生 Rust 核心</string>
+    <string name="b5_aura_chip_fmt">光晕：%1$s</string>
+    <string name="starter_page_ideas">灵感与笔记</string>
+    <string name="starter_page_tasks">任务追踪</string>
+    <string name="starter_page_journal">日记</string>
+    <string name="starter_intro_paragraph">柔和层次的棉纸质感、零生硬边框与流畅单手操控体验。</string>
+    <string name="starter_heading_tasks">今日任务</string>
 </resources>

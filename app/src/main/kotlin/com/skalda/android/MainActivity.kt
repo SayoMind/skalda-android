@@ -14,10 +14,19 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -161,7 +170,7 @@ class MainActivity : ComponentActivity() {
             profileStore.loadOrRegenerateSeed(picked)
         }
 
-        // Create 3 localized starter pages on fresh install so the B5 2-layer peek hint & Cover Deck are alive immediately
+        // Create 4 canonical localized starter pages on fresh install so B5 peek hint & Cover Deck match canonical HTML 1:1
         if (initialDb.getPageTree().isEmpty()) {
             val welcome = initialDb.createPage(
                 title = startupCtx.getString(DsR.string.starter_page_title),
@@ -171,15 +180,21 @@ class MainActivity : ComponentActivity() {
             initialDb.updateBlock(welcome.id, propsJson = """{"starter":true}""")
             initialDb.insertBlock(
                 pageId = welcome.id,
-                type = BlockType.CALLOUT,
-                content = listOf(RichTextSpan(startupCtx.getString(DsR.string.starter_callout_welcome))),
-                propsJson = """{"starter_slot":"welcome"}"""
+                type = BlockType.PARAGRAPH,
+                content = listOf(RichTextSpan(startupCtx.getString(DsR.string.starter_intro_paragraph))),
+                propsJson = """{"starter_slot":"intro"}"""
+            )
+            initialDb.insertBlock(
+                pageId = welcome.id,
+                type = BlockType.HEADING_2,
+                content = listOf(RichTextSpan(startupCtx.getString(DsR.string.starter_heading_tasks))),
+                propsJson = """{"starter_slot":"heading"}"""
             )
             initialDb.insertBlock(
                 pageId = welcome.id,
                 type = BlockType.TODO,
                 content = listOf(RichTextSpan(startupCtx.getString(DsR.string.starter_todo_slash))),
-                propsJson = """{"starter_slot":"slash","checked":false}"""
+                propsJson = """{"starter_slot":"slash","checked":true}"""
             )
             initialDb.insertBlock(
                 pageId = welcome.id,
@@ -187,18 +202,46 @@ class MainActivity : ComponentActivity() {
                 content = listOf(RichTextSpan(startupCtx.getString(DsR.string.starter_todo_p2p))),
                 propsJson = """{"starter_slot":"p2p","checked":false}"""
             )
+            initialDb.insertBlock(
+                pageId = welcome.id,
+                type = BlockType.CALLOUT,
+                content = listOf(RichTextSpan(startupCtx.getString(DsR.string.starter_callout_welcome))),
+                propsJson = """{"starter_slot":"welcome"}"""
+            )
 
             val ideas = initialDb.createPage(
-                title = startupCtx.getString(DsR.string.block_callout),
+                title = startupCtx.getString(DsR.string.starter_page_ideas),
                 icon = "🌿"
             )
             initialDb.updatePageMeta(ideas.copy(cover = "cover:aurora-whisper"))
+            initialDb.insertBlock(
+                pageId = ideas.id,
+                type = BlockType.PARAGRAPH,
+                content = listOf(RichTextSpan(startupCtx.getString(DsR.string.starter_intro_paragraph)))
+            )
 
-            val plan = initialDb.createPage(
-                title = startupCtx.getString(DsR.string.db_view_board),
+            val tasks = initialDb.createPage(
+                title = startupCtx.getString(DsR.string.starter_page_tasks),
                 icon = "📋"
             )
-            initialDb.updatePageMeta(plan.copy(cover = "cover:ochre-dunes"))
+            initialDb.updatePageMeta(tasks.copy(cover = "cover:rowan-ember"))
+            initialDb.insertBlock(
+                pageId = tasks.id,
+                type = BlockType.TODO,
+                content = listOf(RichTextSpan(startupCtx.getString(DsR.string.starter_todo_slash))),
+                propsJson = """{"checked":false}"""
+            )
+
+            val journal = initialDb.createPage(
+                title = startupCtx.getString(DsR.string.starter_page_journal),
+                icon = "🌸"
+            )
+            initialDb.updatePageMeta(journal.copy(cover = "cover:espresso-velvet"))
+            initialDb.insertBlock(
+                pageId = journal.id,
+                type = BlockType.CALLOUT,
+                content = listOf(RichTextSpan(startupCtx.getString(DsR.string.starter_callout_welcome)))
+            )
         }
 
         var initialPageId: String? = null
@@ -375,6 +418,8 @@ class MainActivity : ComponentActivity() {
                 var showQuickAppearanceSheet by remember { mutableStateOf(false) }
                 var showBottomCreateMenu by remember { mutableStateOf(false) }
                 var b5DeckOpen by rememberSaveable { mutableStateOf(false) }
+                var editorCoverSignal by remember { mutableIntStateOf(0) }
+                var editorMoreSignal by remember { mutableIntStateOf(0) }
                 var isSidebarCollapsed by rememberSaveable {
                     mutableStateOf(windowSize.widthSizeClass == WindowWidthSizeClass.Medium)
                 }
@@ -1160,8 +1205,8 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    val destinationContent: @Composable (Boolean) -> Unit = { hasFloatingBottomBar ->
-                        when (destination) {
+                    val destinationContent: @Composable (MainDestination, Boolean) -> Unit = { targetDest, hasFloatingBottomBar ->
+                        when (targetDest) {
                             MainDestination.SEARCH -> {
                                 var q by remember { mutableStateOf("") }
                                 var incTrash by remember { mutableStateOf(false) }
@@ -1509,6 +1554,18 @@ class MainActivity : ComponentActivity() {
                                         presencePeers = pagePresence,
                                         hasFloatingBottomBar = hasFloatingBottomBar,
                                         showEmbeddedCover = isExpandedScreen,
+                                        auraMode = settings.auraMode,
+                                        isP2PActive = hasActiveP2P,
+                                        openCoverSignal = editorCoverSignal,
+                                        openMoreActionsSignal = editorMoreSignal,
+                                        onCycleAuraMode = {
+                                            val nextAura = when (settings.auraMode) {
+                                                AuraMode.COVER -> AuraMode.ACCENT
+                                                AuraMode.ACCENT -> AuraMode.NEUTRAL
+                                                AuraMode.NEUTRAL -> AuraMode.COVER
+                                            }
+                                            updateAndPersistSettings(settings.copy(auraMode = nextAura))
+                                        },
                                         onTopBarDarkSurfaceChanged = { isDarkCover ->
                                             editorTopHasDarkCover = isDarkCover
                                         },
@@ -2094,7 +2151,16 @@ class MainActivity : ComponentActivity() {
                                             .clip(sheetShape)
                                             .background(activeSheetBg)
                                     ) {
-                                        destinationContent(false)
+                                        AnimatedContent(
+                                            targetState = destination,
+                                            transitionSpec = {
+                                                fadeIn(tween(200, easing = FastOutSlowInEasing))
+                                                    .togetherWith(fadeOut(tween(120)))
+                                            },
+                                            label = "expandedDestinationSwap"
+                                        ) { targetDest ->
+                                            destinationContent(targetDest, false)
+                                        }
                                     }
                                 }
                             }
@@ -2130,6 +2196,10 @@ class MainActivity : ComponentActivity() {
                                         activePageId = activePageId,
                                         expandedIds = expandedIds,
                                         openTabsCount = openTabs.size,
+                                        auraMode = settings.auraMode,
+                                        onUpdateAuraMode = { mode ->
+                                            updateAndPersistSettings(settings.copy(auraMode = mode))
+                                        },
                                         onToggleExpand = { id ->
                                             expandedIdsList = if (expandedIds.contains(id)) {
                                                 (expandedIds - id).toList()
@@ -2214,7 +2284,7 @@ class MainActivity : ComponentActivity() {
                                     coverFile = coverFile,
                                     topColor = if (isLight) palette.inactiveTabSpine else fallbackTop,
                                     bottomColor = if (isLight) palette.sheetSurface else fallbackBottom,
-                                    dotColor = palette.accentFill,
+                                    dotColor = coverDef?.accentA?.let { Color(it.toComposeInt()) } ?: palette.accentFill,
                                     isActive = tabId == activePageId,
                                     isLightSurface = isLight
                                 )
@@ -2238,7 +2308,17 @@ class MainActivity : ComponentActivity() {
                                 modifier = Modifier.fillMaxSize()
                             )
 
-                            if (destination == MainDestination.EDITOR) {
+                            AnimatedContent(
+                                targetState = destination,
+                                transitionSpec = {
+                                    (fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                                        scaleIn(tween(240, easing = FastOutSlowInEasing), initialScale = 0.975f) +
+                                        slideInVertically(tween(240, easing = FastOutSlowInEasing)) { it / 28 })
+                                        .togetherWith(fadeOut(tween(130)))
+                                },
+                                label = "compactDestinationSwap"
+                            ) { targetDest ->
+                            if (targetDest == MainDestination.EDITOR) {
                                 B5PullDownCoverDeck(
                                     tabs = b5Tabs,
                                     vaultLabel = vaultDefaultName,
@@ -2264,8 +2344,8 @@ class MainActivity : ComponentActivity() {
                                             dbVersion++
                                         }
                                     },
-                                    onPickCover = { showQuickAppearanceSheet = true },
-                                    onOpenPageMenu = { scope.launch { drawerState.open() } },
+                                    onPickCover = { editorCoverSignal++ },
+                                    onOpenPageMenu = { editorMoreSignal++ },
                                     canCloseTabs = openTabs.size > 1,
                                     modifier = Modifier
                                         .fillMaxSize()
@@ -2279,45 +2359,55 @@ class MainActivity : ComponentActivity() {
                                                 disableTransparency = settings.disableTransparency
                                             ) {
                                                 // 1. Menu (`☰`)
+                                                val menuInt = remember { MutableInteractionSource() }
                                                 Box(
-                                                    modifier = Modifier.weight(1f).height(46.dp),
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .height(46.dp)
+                                                        .b5SpringPress(menuInt, pressedScale = 0.88f)
+                                                        .clip(RoundedCornerShape(18.dp))
+                                                        .clickable(interactionSource = menuInt, indication = null) {
+                                                            scope.launch { drawerState.open() }
+                                                        },
                                                     contentAlignment = Alignment.Center
                                                 ) {
-                                                    IconButton(
-                                                        onClick = { scope.launch { drawerState.open() } },
-                                                        modifier = Modifier.fillMaxSize()
-                                                    ) {
-                                                        Icon(
-                                                            Icons.Outlined.Menu,
-                                                            contentDescription = stringResource(DsR.string.nav_workspace),
-                                                            tint = palette.inkPrimary
-                                                        )
-                                                    }
+                                                    Icon(
+                                                        Icons.Outlined.Menu,
+                                                        contentDescription = stringResource(DsR.string.nav_workspace),
+                                                        tint = palette.inkPrimary
+                                                    )
                                                 }
                                                 // 2. Search (`🔍`)
+                                                val searchInt = remember { MutableInteractionSource() }
                                                 Box(
-                                                    modifier = Modifier.weight(1f).height(46.dp),
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .height(46.dp)
+                                                        .b5SpringPress(searchInt, pressedScale = 0.88f)
+                                                        .clip(RoundedCornerShape(18.dp))
+                                                        .clickable(interactionSource = searchInt, indication = null) {
+                                                            destination = MainDestination.SEARCH
+                                                        },
                                                     contentAlignment = Alignment.Center
                                                 ) {
-                                                    IconButton(
-                                                        onClick = { destination = MainDestination.SEARCH },
-                                                        modifier = Modifier.fillMaxSize()
-                                                    ) {
-                                                        Icon(
-                                                            Icons.Outlined.Search,
-                                                            contentDescription = stringResource(DsR.string.nav_search),
-                                                            tint = palette.inkPrimary
-                                                        )
-                                                    }
+                                                    Icon(
+                                                        Icons.Outlined.Search,
+                                                        contentDescription = stringResource(DsR.string.nav_search),
+                                                        tint = palette.inkPrimary
+                                                    )
                                                 }
                                                 // 3. Create (`+`: wide rounded accent pill matching canonical B5)
-                                                Box(modifier = Modifier.weight(1.1f).height(46.dp)) {
+                                                val createInt = remember { MutableInteractionSource() }
+                                                Box(modifier = Modifier.weight(1.15f).height(46.dp)) {
                                                     Box(
                                                         modifier = Modifier
                                                             .fillMaxSize()
+                                                            .b5SpringPress(createInt, pressedScale = 0.91f)
                                                             .clip(RoundedCornerShape(21.dp))
                                                             .background(palette.accentFill)
                                                             .combinedClickable(
+                                                                interactionSource = createInt,
+                                                                indication = null,
                                                                 onClick = { createPage(null, false) },
                                                                 onLongClick = {
                                                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -2350,20 +2440,23 @@ class MainActivity : ComponentActivity() {
                                                     )
                                                 }
                                                 // 4. Nearby / P2P
+                                                val p2pInt = remember { MutableInteractionSource() }
                                                 Box(
-                                                    modifier = Modifier.weight(1f).height(46.dp),
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .height(46.dp)
+                                                        .b5SpringPress(p2pInt, pressedScale = 0.88f)
+                                                        .clip(RoundedCornerShape(18.dp))
+                                                        .clickable(interactionSource = p2pInt, indication = null) {
+                                                            destination = MainDestination.P2P
+                                                        },
                                                     contentAlignment = Alignment.Center
                                                 ) {
-                                                    IconButton(
-                                                        onClick = { destination = MainDestination.P2P },
-                                                        modifier = Modifier.fillMaxSize()
-                                                    ) {
-                                                        Icon(
-                                                            Icons.Outlined.WifiTethering,
-                                                            contentDescription = stringResource(DsR.string.nav_p2p),
-                                                            tint = if (hasActiveP2P) palette.accentText else palette.inkPrimary
-                                                        )
-                                                    }
+                                                    Icon(
+                                                        Icons.Outlined.WifiTethering,
+                                                        contentDescription = stringResource(DsR.string.nav_p2p),
+                                                        tint = if (hasActiveP2P) palette.accentText else palette.inkPrimary
+                                                    )
                                                     if (hasActiveP2P) {
                                                         P2PActiveStatusDot(cutoutColor = barCutoutColor)
                                                     }
@@ -2372,11 +2465,12 @@ class MainActivity : ComponentActivity() {
                                         }
                                     },
                                     content = {
-                                        destinationContent(!isImeVisible)
+                                        destinationContent(targetDest, !isImeVisible)
                                     }
                                 )
                             } else {
-                                destinationContent(false)
+                                destinationContent(targetDest, false)
+                            }
                             }
 
                             floatingInviteOverlay()
