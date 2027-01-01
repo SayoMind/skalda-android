@@ -161,11 +161,11 @@ class MainActivity : ComponentActivity() {
             profileStore.loadOrRegenerateSeed(picked)
         }
 
-        // Create localized starter page on fresh install with flagship Concept A cover
+        // Create 3 localized starter pages on fresh install so the B5 2-layer peek hint & Cover Deck are alive immediately
         if (initialDb.getPageTree().isEmpty()) {
             val welcome = initialDb.createPage(
                 title = startupCtx.getString(DsR.string.starter_page_title),
-                icon = "✨"
+                icon = "👋"
             )
             initialDb.updatePageMeta(welcome.copy(cover = ConceptACovers.DEFAULT_WELCOME_COVER_ID))
             initialDb.updateBlock(welcome.id, propsJson = """{"starter":true}""")
@@ -187,6 +187,18 @@ class MainActivity : ComponentActivity() {
                 content = listOf(RichTextSpan(startupCtx.getString(DsR.string.starter_todo_p2p))),
                 propsJson = """{"starter_slot":"p2p","checked":false}"""
             )
+
+            val ideas = initialDb.createPage(
+                title = startupCtx.getString(DsR.string.block_callout),
+                icon = "🌿"
+            )
+            initialDb.updatePageMeta(ideas.copy(cover = "cover:aurora-whisper"))
+
+            val plan = initialDb.createPage(
+                title = startupCtx.getString(DsR.string.db_view_board),
+                icon = "📋"
+            )
+            initialDb.updatePageMeta(plan.copy(cover = "cover:ochre-dunes"))
         }
 
         var initialPageId: String? = null
@@ -244,7 +256,12 @@ class MainActivity : ComponentActivity() {
                 var openTabs by rememberSaveable {
                     mutableStateOf(
                         savedSession.tabs.map { it.pageId }.filter { db.getPageMeta(it) != null }.ifEmpty {
-                            listOfNotNull(initialPageId ?: pageTree.firstOrNull()?.page?.id)
+                            val defaults = pageTree.take(4).map { it.page.id }
+                            if (initialPageId != null && !defaults.contains(initialPageId)) {
+                                listOf(initialPageId!!) + defaults
+                            } else {
+                                defaults.ifEmpty { listOfNotNull(initialPageId) }
+                            }
                         }
                     )
                 }
@@ -1491,6 +1508,7 @@ class MainActivity : ComponentActivity() {
                                         remoteMeta = remoteMeta,
                                         presencePeers = pagePresence,
                                         hasFloatingBottomBar = hasFloatingBottomBar,
+                                        showEmbeddedCover = isExpandedScreen,
                                         onTopBarDarkSurfaceChanged = { isDarkCover ->
                                             editorTopHasDarkCover = isDarkCover
                                         },
@@ -2170,13 +2188,21 @@ class MainActivity : ComponentActivity() {
                                 val meta = db.getPageMeta(tabId)
                                 val isDb = db.getBlock(tabId)?.type == BlockType.DATABASE
                                 val title = SkaldaLocaleManager.resolveDisplayTitle(meta?.title, untitledStr, isDb, untitledDbStr)
-                                val coverDef = meta?.cover?.let { ConceptACovers.resolveOrFallback(it) }
-                                val tabAura = SkaldaRustBridge.resolveAuraPalette("cover", meta?.cover.orEmpty(), compactAccentHex)
+                                val coverSpec = meta?.cover.orEmpty()
+                                val coverFile = if (coverSpec.startsWith("asset:")) {
+                                    assetStore.findAssetFile(coverSpec.removePrefix("asset:"))
+                                } else null
+                                val coverDef = if (coverSpec.startsWith("asset:") || coverSpec.startsWith("color:")) {
+                                    null
+                                } else {
+                                    ConceptACovers.resolveOrFallback(coverSpec)
+                                }
+                                val tabAura = SkaldaRustBridge.resolveAuraPalette("cover", coverSpec, compactAccentHex)
                                 val fallbackTop = if (coverDef != null) Color(coverDef.top.toComposeInt())
                                     else Color(tabAura.a.getOrElse(0) { 62 }, tabAura.a.getOrElse(1) { 108 }, tabAura.a.getOrElse(2) { 146 })
                                 val fallbackBottom = if (coverDef != null) Color(coverDef.bottom.toComposeInt())
                                     else Color(tabAura.c.getOrElse(0) { 42 }, tabAura.c.getOrElse(1) { 72 }, tabAura.c.getOrElse(2) { 96 })
-                                val isLight = coverDef == null && !palette.isDark
+                                val isLight = coverDef == null && coverFile == null && !palette.isDark
                                 B5CoverCardModel(
                                     pageId = tabId,
                                     title = title,
@@ -2184,6 +2210,8 @@ class MainActivity : ComponentActivity() {
                                         else if (isDb) untitledDbStr else untitledStr,
                                     emoji = meta?.icon?.takeIf { it.isNotBlank() && !it.startsWith("asset:") }
                                         ?: if (isDb) "🗂️" else "📄",
+                                    coverDef = coverDef,
+                                    coverFile = coverFile,
                                     topColor = if (isLight) palette.inactiveTabSpine else fallbackTop,
                                     bottomColor = if (isLight) palette.sheetSurface else fallbackBottom,
                                     dotColor = palette.accentFill,
@@ -2192,7 +2220,9 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                         }
-                        val activeB5Card = b5Tabs.firstOrNull { it.isActive }
+                        val activePageMetaCompact = activePageId?.let { db.getPageMeta(it) }
+                        val activeIsFavoriteCompact = activePageMetaCompact?.favoriteKey != null
+                        val vaultDefaultName = stringResource(DsR.string.vault_default_name)
                         BackHandler(enabled = b5DeckOpen && !drawerVisible) { b5DeckOpen = false }
 
                         Box(
@@ -2211,8 +2241,8 @@ class MainActivity : ComponentActivity() {
                             if (destination == MainDestination.EDITOR) {
                                 B5PullDownCoverDeck(
                                     tabs = b5Tabs,
-                                    activeCoverTop = activeB5Card?.topColor ?: Color(0xFF284256),
-                                    activeCoverBottom = activeB5Card?.bottomColor ?: Color(0xFF213441),
+                                    vaultLabel = vaultDefaultName,
+                                    activeIsFavorite = activeIsFavoriteCompact,
                                     deckOpen = b5DeckOpen && !isImeVisible && !drawerVisible && !inlineFullscreen,
                                     onDeckOpenChange = { b5DeckOpen = it },
                                     onSelectTab = { tabId ->
@@ -2225,6 +2255,17 @@ class MainActivity : ComponentActivity() {
                                         if (activePageId == tabId) activePageId = remaining.firstOrNull()
                                     },
                                     onNewTab = { createPage(null, false) },
+                                    onToggleFavorite = {
+                                        val pid = activePageId
+                                        val cur = pid?.let { db.getPageMeta(it) }
+                                        if (pid != null && cur != null) {
+                                            val nextFav = if (cur.favoriteKey == null) "a" else null
+                                            db.updatePageMeta(cur.copy(favoriteKey = nextFav))
+                                            dbVersion++
+                                        }
+                                    },
+                                    onPickCover = { showQuickAppearanceSheet = true },
+                                    onOpenPageMenu = { scope.launch { drawerState.open() } },
                                     canCloseTabs = openTabs.size > 1,
                                     modifier = Modifier
                                         .fillMaxSize()
@@ -2238,33 +2279,43 @@ class MainActivity : ComponentActivity() {
                                                 disableTransparency = settings.disableTransparency
                                             ) {
                                                 // 1. Menu (`☰`)
-                                                IconButton(
-                                                    onClick = { scope.launch { drawerState.open() } },
-                                                    modifier = Modifier.size(48.dp)
+                                                Box(
+                                                    modifier = Modifier.weight(1f).height(46.dp),
+                                                    contentAlignment = Alignment.Center
                                                 ) {
-                                                    Icon(
-                                                        Icons.Outlined.Menu,
-                                                        contentDescription = stringResource(DsR.string.nav_workspace),
-                                                        tint = palette.inkPrimary
-                                                    )
+                                                    IconButton(
+                                                        onClick = { scope.launch { drawerState.open() } },
+                                                        modifier = Modifier.fillMaxSize()
+                                                    ) {
+                                                        Icon(
+                                                            Icons.Outlined.Menu,
+                                                            contentDescription = stringResource(DsR.string.nav_workspace),
+                                                            tint = palette.inkPrimary
+                                                        )
+                                                    }
                                                 }
                                                 // 2. Search (`🔍`)
-                                                IconButton(
-                                                    onClick = { destination = MainDestination.SEARCH },
-                                                    modifier = Modifier.size(48.dp)
+                                                Box(
+                                                    modifier = Modifier.weight(1f).height(46.dp),
+                                                    contentAlignment = Alignment.Center
                                                 ) {
-                                                    Icon(
-                                                        Icons.Outlined.Search,
-                                                        contentDescription = stringResource(DsR.string.nav_search),
-                                                        tint = palette.inkPrimary
-                                                    )
+                                                    IconButton(
+                                                        onClick = { destination = MainDestination.SEARCH },
+                                                        modifier = Modifier.fillMaxSize()
+                                                    ) {
+                                                        Icon(
+                                                            Icons.Outlined.Search,
+                                                            contentDescription = stringResource(DsR.string.nav_search),
+                                                            tint = palette.inkPrimary
+                                                        )
+                                                    }
                                                 }
-                                                // 3. Create (`+`: tap = New Page, long-press = New Page / New Database)
-                                                Box {
+                                                // 3. Create (`+`: wide rounded accent pill matching canonical B5)
+                                                Box(modifier = Modifier.weight(1.1f).height(46.dp)) {
                                                     Box(
                                                         modifier = Modifier
-                                                            .size(48.dp)
-                                                            .clip(CircleShape)
+                                                            .fillMaxSize()
+                                                            .clip(RoundedCornerShape(21.dp))
                                                             .background(palette.accentFill)
                                                             .combinedClickable(
                                                                 onClick = { createPage(null, false) },
@@ -2299,10 +2350,13 @@ class MainActivity : ComponentActivity() {
                                                     )
                                                 }
                                                 // 4. Nearby / P2P
-                                                Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                                                Box(
+                                                    modifier = Modifier.weight(1f).height(46.dp),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
                                                     IconButton(
                                                         onClick = { destination = MainDestination.P2P },
-                                                        modifier = Modifier.size(48.dp)
+                                                        modifier = Modifier.fillMaxSize()
                                                     ) {
                                                         Icon(
                                                             Icons.Outlined.WifiTethering,
@@ -2317,7 +2371,7 @@ class MainActivity : ComponentActivity() {
                                             }
                                         }
                                     },
-                                    content = { _, _ ->
+                                    content = {
                                         destinationContent(!isImeVisible)
                                     }
                                 )

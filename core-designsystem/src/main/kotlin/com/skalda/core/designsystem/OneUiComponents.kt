@@ -772,25 +772,26 @@ fun OneUiGlassyBottomBar(
     content: @Composable RowScope.() -> Unit
 ) {
     val palette = LocalSkaldaPalette.current
-    val outerRadius = 30.dp
+    val outerRadius = 26.dp
     val shape = RoundedCornerShape(outerRadius)
     val bgColor = if (palette.isDark) {
-        palette.elevatedMenuSurface.copy(alpha = if (disableTransparency) 1.0f else 0.88f)
+        palette.elevatedMenuSurface.copy(alpha = if (disableTransparency) 1.0f else 0.86f)
     } else {
         palette.glassyPlateColor
-    }
-    val rimColor = if (disableTransparency && palette.isDark) {
-        palette.borderSubtle.copy(alpha = 0.18f)
-    } else {
-        palette.borderSubtle
     }
     Box(
         modifier = modifier
             .navigationBarsPadding()
-            .padding(horizontal = 18.dp, vertical = 12.dp)
-            .skaldaAmbientShadow(isDark = palette.isDark, cornerRadius = outerRadius, offsetY = 5.dp, blurRadius = 18.dp)
+            .padding(horizontal = 10.dp, vertical = 14.dp)
+            .skaldaAmbientShadow(isDark = palette.isDark, cornerRadius = outerRadius, offsetY = 6.dp, blurRadius = 20.dp)
             .clip(shape)
-            .border(1.dp, rimColor, shape)
+            .then(
+                if (disableTransparency) {
+                    Modifier.border(1.dp, palette.borderSubtle.copy(alpha = 0.22f), shape)
+                } else {
+                    Modifier
+                }
+            )
     ) {
         Box(
             modifier = Modifier
@@ -798,7 +799,7 @@ fun OneUiGlassyBottomBar(
                 .then(
                     if (!disableTransparency && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                         Modifier.graphicsLayer {
-                            renderEffect = RenderEffect.createBlurEffect(18f, 18f, Shader.TileMode.CLAMP)
+                            renderEffect = RenderEffect.createBlurEffect(20f, 20f, Shader.TileMode.CLAMP)
                                 .asComposeRenderEffect()
                         }
                     } else {
@@ -810,8 +811,9 @@ fun OneUiGlassyBottomBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
+                .height(56.dp)
+                .padding(horizontal = 5.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
             content = content
         )

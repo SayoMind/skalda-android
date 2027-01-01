@@ -168,6 +168,7 @@ fun PageEditorScreen(
     remoteMeta: RemotePageMetadata? = null,
     presencePeers: List<PeerPresenceState> = emptyList(),
     hasFloatingBottomBar: Boolean = true,
+    showEmbeddedCover: Boolean = true,
     onTopBarDarkSurfaceChanged: (Boolean) -> Unit = {},
     onTitleChange: (String) -> Unit,
     onBlockTextChange: (blockId: String, newText: String) -> Unit,
@@ -370,19 +371,21 @@ fun PageEditorScreen(
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(bottom = bottomScrollPadding)
             ) {
-                // Cover Banner cleanly clipped inside the floating ContentSheet (`5776b3e` fallback: hidden while `asset:` is not yet cached, smoothly revealed once chunks finish downloading)
-                item(key = "page_cover") {
-                    AnimatedVisibility(visible = hasRenderableCover) {
-                        CoverWithSheetCap(
-                            cover = page.cover,
-                            coverFile = coverFile,
-                            assetVersion = assetVersion,
-                            sheetColor = sheetBgColor,
-                            themeHue = palette.tokens.themeHue,
-                            isDark = isDark,
-                            readOnly = isReadOnly,
-                            onPickCover = { showCoverSheet = true }
-                        )
+                // Cover Banner cleanly clipped inside the floating ContentSheet (hidden on phones where B5PullDownCoverDeck owns the draggable L1 cover)
+                if (showEmbeddedCover) {
+                    item(key = "page_cover") {
+                        AnimatedVisibility(visible = hasRenderableCover) {
+                            CoverWithSheetCap(
+                                cover = page.cover,
+                                coverFile = coverFile,
+                                assetVersion = assetVersion,
+                                sheetColor = sheetBgColor,
+                                themeHue = palette.tokens.themeHue,
+                                isDark = isDark,
+                                readOnly = isReadOnly,
+                                onPickCover = { showCoverSheet = true }
+                            )
+                        }
                     }
                 }
 
@@ -433,16 +436,42 @@ fun PageEditorScreen(
                                     } else null
                                 }
                                 val iconBitmap = rememberSampledBitmap(iconAssetFile, assetVersion, 128, 128)
-                                Surface(
-                                    shape = RoundedCornerShape(20.dp),
-                                    color = pageElevatedCardColor,
-                                    border = BorderStroke(1.dp, pageBorderColor),
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(20.dp))
-                                        .then(if (!isReadOnly) Modifier.clickable { showStyleSheet = true } else Modifier)
-                                ) {
+                                if (showEmbeddedCover) {
+                                    Surface(
+                                        shape = RoundedCornerShape(20.dp),
+                                        color = pageElevatedCardColor,
+                                        border = BorderStroke(1.dp, pageBorderColor),
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(20.dp))
+                                            .then(if (!isReadOnly) Modifier.clickable { showStyleSheet = true } else Modifier)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.size(52.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            if (iconBitmap != null) {
+                                                Image(
+                                                    bitmap = iconBitmap.asImageBitmap(),
+                                                    contentDescription = stringResource(DsR.string.editor_pick_icon),
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier
+                                                        .size(44.dp)
+                                                        .clip(RoundedCornerShape(concentricInnerRadius(20.dp, 4.dp)))
+                                                )
+                                            } else {
+                                                Text(
+                                                    text = page.icon?.takeIf { !it.startsWith("asset:") } ?: "📄",
+                                                    fontSize = 28.sp
+                                                )
+                                            }
+                                        }
+                                    }
+                                } else {
                                     Box(
-                                        modifier = Modifier.size(52.dp),
+                                        modifier = Modifier
+                                            .size(42.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .then(if (!isReadOnly) Modifier.clickable { showStyleSheet = true } else Modifier),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         if (iconBitmap != null) {
@@ -451,13 +480,13 @@ fun PageEditorScreen(
                                                 contentDescription = stringResource(DsR.string.editor_pick_icon),
                                                 contentScale = ContentScale.Crop,
                                                 modifier = Modifier
-                                                    .size(44.dp)
-                                                    .clip(RoundedCornerShape(concentricInnerRadius(20.dp, 4.dp)))
+                                                    .size(38.dp)
+                                                    .clip(RoundedCornerShape(10.dp))
                                             )
                                         } else {
                                             Text(
                                                 text = page.icon?.takeIf { !it.startsWith("asset:") } ?: "📄",
-                                                fontSize = 28.sp
+                                                fontSize = 31.sp
                                             )
                                         }
                                     }
